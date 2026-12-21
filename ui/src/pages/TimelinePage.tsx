@@ -1,6 +1,7 @@
 import type { World } from '../data/types';
 import { rowsOf } from '../lib/lookup';
-import { currentRoute, useMi } from '../store';
+import { useMi } from '../store';
+import { useRoute } from '../route';
 import { ProjectSelect, TimelineLanes } from '../views/lists';
 
 export function WorldSelect({ projectId, value, onChange }: { projectId: string; value: string; onChange: (v: string) => void }) {
@@ -15,7 +16,7 @@ export function WorldSelect({ projectId, value, onChange }: { projectId: string;
 }
 
 export function TimelinePage() {
-  const route = useMi(currentRoute);
+  const route = useRoute();
   const setParams = useMi((s) => s.setParams);
   const pid = route.params?.project || 'all';
   const wid = route.params?.world || 'all';

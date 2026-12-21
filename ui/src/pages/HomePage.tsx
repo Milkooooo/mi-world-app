@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { m, type Variants } from 'motion/react';
 import { Icon } from '../components/Icon';
 import { displayNameOf } from '../data/session';
 import type { Project } from '../data/types';
@@ -6,6 +7,10 @@ import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickT
 import { recentSearches, rememberSearch } from '../lib/recent';
 import { useMi } from '../store';
 import { Shelf } from '../views/Shelf';
+import { Counter, SplitTitle } from '../motion/anime';
+
+const listV: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.12 } } };
+const itemV: Variants = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 260, damping: 26 } } };
 
 export function HomePage() {
   const { archive, session, go } = useMi();
@@ -36,7 +41,7 @@ export function HomePage() {
       <div className="hero">
         <div className="eyebrow">{name ? `${name}的私人世界档案馆` : '私人世界档案馆'}</div>
         <div className="hero-star" aria-hidden="true">✧</div>
-        <h1>今天，翻开哪个世界？</h1>
+        <SplitTitle text="今天，翻开哪个世界？" delay={80} />
         <p className="hero-note">把灵感收好，让每一个故事都有迹可循。</p>
         <form className="search" onSubmit={(e) => { e.preventDefault(); search(q); }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜人物、剧情、CP、伏笔、台词、设定……" aria-label="搜索档案" />
@@ -71,7 +76,7 @@ export function HomePage() {
         ] as const).map(([label, value]) => (
           <div className="card stat" key={label}>
             <div className="stat-label">{label}</div>
-            <div className="num">{value}</div>
+            <div className="num">{ready ? <Counter value={value} delay={150} /> : <span className="shimmer-block" aria-label="正在统计" />}</div>
           </div>
         ))}
       </div>
@@ -85,10 +90,11 @@ export function HomePage() {
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="找一个世界" aria-label="筛选世界项目" />
         </label>
       </div>
-      <div className="grid">
+      <m.div className="grid" variants={listV} initial="hidden" animate="show" key={ready ? 'ready' : 'wait'}>
         {projects.map((p) => <ProjectCard key={p.id} p={p} />)}
+        {!ready && !projects.length && [0, 1].map((i) => <div key={i} className="card project-card skeleton-card" aria-hidden="true"><span className="shimmer-block w60" /><span className="shimmer-block w90" /><span className="shimmer-block w40" /></div>)}
         {ready && !projects.length && <div className="empty">{filter ? '没有找到这个世界' : '还没有世界项目，从第一个故事开始吧'}</div>}
-      </div>
+      </m.div>
 
       <div className="section">
         <h2>待核对修改</h2>
@@ -119,7 +125,7 @@ function ProjectCard({ p }: { p: Project }) {
   const c = projectCounts(archive, p.id);
   const label = projectLabel(p);
   return (
-    <article className="card project-card click" style={{ ['--project-hue' as string]: projectHue(p) }} onClick={() => go('project', { id: p.id })} role="button" tabIndex={0}
+    <m.article variants={itemV} whileTap={{ scale: 0.98 }} className="card project-card click" style={{ ['--project-hue' as string]: projectHue(p) }} onClick={() => go('project', { id: p.id })} role="button" tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter') go('project', { id: p.id }); }}>
       <div className="project-sigil" aria-hidden="true">{monogram(label)}</div>
       <div className="kind">WORLD STUDIO · 专属入口</div>
@@ -131,7 +137,7 @@ function ProjectCard({ p }: { p: Project }) {
         <span>{c.people}<small>人物</small></span>
         <span>{c.cp}<small>关系</small></span>
       </div>
-      <div className="project-enter">打开人物、时间线与资料柜 →</div>
-    </article>
+      <div className="project-enter">打开星图、人物与时间线 →</div>
+    </m.article>
   );
 }

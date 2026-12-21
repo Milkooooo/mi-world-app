@@ -21,8 +21,10 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--t); font-family: var(--sans); -webkit-tap-highlight-color: transparent; }
-body { min-height: 100vh; transition: background-color .3s ease; }
+html, body { margin: 0; color: var(--t); font-family: var(--sans); -webkit-tap-highlight-color: transparent; }
+/* 背景色放在 html 上，body 透明：星空画布（z-index:-1）才能透出来 */
+html { background: var(--bg); transition: background-color .3s ease; }
+body { min-height: 100vh; background: transparent; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
@@ -31,9 +33,7 @@ button:disabled { opacity: .55; cursor: default; }
 .app { max-width: 980px; margin: 0 auto; min-height: 100vh; padding-bottom: 104px; }
 main { padding: 12px 15px 0; }
 .page { display: none; }
-.page.active { display: block; animation: mi-page-in .28s ease both; }
-@keyframes mi-page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .page.active { animation: none; } }
+.page.active { display: block; } /* 页面切换动画由 motion 负责 */
 
 /* 顶栏 */
 .top {
@@ -179,7 +179,11 @@ label { display: grid; gap: 6px; margin: 12px 0; font-size: 12px; color: var(--m
 }
 .nav { display: grid; place-items: center; gap: 3px; min-height: 52px; padding: 5px 2px; border: 0; border-radius: 15px; background: transparent; color: var(--m); transition: background-color .2s, color .2s; }
 .nav b { font-size: 10px; font-weight: 500; line-height: 1.4; }
-.nav.active { color: var(--a); background: var(--as); }
+.nav { position: relative; }
+.nav.active { color: var(--a); }
+.nav-pill { position: absolute; inset: 0; border-radius: 15px; background: var(--as); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 18%, transparent); }
+.nav-icon, .nav b { position: relative; }
+.nav-icon { display: grid; }
 .nav.active b { font-weight: 700; }
 
 /* 弹层 */
@@ -188,9 +192,30 @@ dialog {
   background: var(--p); color: var(--t); box-shadow: var(--strong-shadow);
 }
 dialog.wide { width: min(94vw, 760px); }
-dialog[open] { animation: mi-dialog-in .24s ease both; }
-@keyframes mi-dialog-in { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
-dialog::backdrop { background: #1a1424a6; backdrop-filter: blur(2px); }
+/* 开场动画不留 fill：结束后把 transform 交还给拖拽（motion 写在行内） */
+dialog[open] { animation: mi-dialog-in .3s cubic-bezier(.2, .9, .3, 1); }
+dialog.closing { animation: mi-dialog-out .19s ease-in forwards; pointer-events: none; }
+@keyframes mi-dialog-in { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes mi-dialog-out { to { opacity: 0; transform: translateY(14px) scale(.98); } }
+dialog::backdrop { background: #1a1424a6; backdrop-filter: blur(2px); animation: mi-fade-in .3s ease; }
+dialog.closing::backdrop { animation: mi-fade-out .19s ease forwards; }
+@keyframes mi-fade-in { from { opacity: 0; } }
+@keyframes mi-fade-out { to { opacity: 0; } }
+.grab { display: none; }
+/* 手机：底部滑出的面板，按住顶部横条往下拖可收起 */
+@media (max-width: 719px) {
+  dialog, dialog.wide {
+    margin: auto auto 0; width: 100%; max-width: 100%; max-height: 90vh; border-radius: 26px 26px 0 0; border-bottom: 0;
+    padding-top: 24px; padding-bottom: calc(26px + env(safe-area-inset-bottom));
+  }
+  dialog[open] { animation-name: mi-sheet-in; animation-duration: .36s; }
+  dialog.closing { animation-name: mi-sheet-out; }
+  .grab { display: grid; place-items: center; position: sticky; top: -24px; height: 24px; margin: -24px -20px 0; touch-action: none; z-index: 3; cursor: grab; }
+  .grab span { width: 42px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--m) 45%, transparent); }
+  .dhead { touch-action: none; }
+}
+@keyframes mi-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes mi-sheet-out { to { transform: translateY(100%); } }
 .close { position: absolute; right: 10px; top: 8px; border: 0; background: transparent; color: var(--m); font-size: 26px; line-height: 1; padding: 8px 10px; }
 .dtitle { font: 700 20px/1.35 var(--serif); margin-right: 36px; }
 .dsec { margin-top: 18px; }
@@ -288,8 +313,9 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px;
 .project-hero .project-mini-stats { margin: 14px 0 0; }
 .tabs { display: flex; gap: 6px; overflow-x: auto; margin: 14px -15px 12px; padding: 2px 15px 4px; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.tabs button { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 13px; background: var(--p); }
-.tabs button.on { background: var(--a); border-color: var(--a); color: #fff; font-weight: 700; }
+.tabs button { flex: none; padding: 7px 12px; border-radius: 999px; font-size: 13px; background: var(--p); position: relative; isolation: isolate; transition: color .2s; }
+.tabs button.on { background: transparent; border-color: var(--a); color: #fff; font-weight: 700; }
+.tab-pill { position: absolute; inset: -1px; border-radius: 999px; background: var(--a); z-index: -1; }
 :root[data-mi-theme="night"] .tabs button.on { color: #1b1726; }
 .story-card p { margin: 4px 0 0; font-size: var(--reading-size); line-height: 1.8; white-space: pre-wrap; }
 .shortcut-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
@@ -390,3 +416,87 @@ dialog.record:has(.close.back) .rhead { padding-left: 30px; }
   .photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .shortcut-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* ───────── 阶段 2 · 动效与星图 ───────── */
+/* 星空 / 光尘背景（two.js） */
+.ambient { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .95; }
+:root[data-mi-theme="paper"] .ambient { opacity: .9; }
+:root[data-mi-motion="off"] .ambient { opacity: .55; }
+/* 星夜主题下卡片稍微透一点，星空若隐若现 */
+:root[data-mi-theme="night"] .hero, :root[data-mi-theme="night"] .card, :root[data-mi-theme="night"] .panel { background: color-mix(in srgb, var(--p) 88%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* 骨架屏的流光（借鉴 affectUI 的 Shimmer Loader，MIT）：所有骨架共用一道光，一起扫过去 */
+.shimmer-block {
+  display: block; height: 14px; width: 100%; border-radius: 7px; margin: 4px 0;
+  background-color: var(--p2);
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--p) 80%, #fff) 50%, transparent 70%);
+  background-size: 150vw 100%; background-attachment: fixed; animation: mi-shimmer 2.2s linear infinite;
+}
+.num .shimmer-block { height: 22px; width: 60%; }
+.shimmer-block.w40 { width: 40%; } .shimmer-block.w60 { width: 60%; height: 20px; } .shimmer-block.w90 { width: 90%; }
+.skeleton-card { min-height: 150px; }
+@keyframes mi-shimmer { from { background-position: -50vw 0; } to { background-position: 100vw 0; } }
+.counter { font-variant-numeric: tabular-nums; }
+
+/* 按下的手感 */
+.card.click, .shortcut, .chip, .primary, .nav, .icon { transition: transform .16s cubic-bezier(.3, .7, .4, 1.4), background-color .2s, color .2s, box-shadow .2s; }
+.card.click:active, .shortcut:active, .chip:active, .primary:active, .icon:active { transform: scale(.96); }
+.nav:active .nav-icon { transform: scale(.9); }
+
+/* 首页标题 */
+.hero h1 { min-height: 1.35em; }
+.hero-star { display: inline-block; animation: mi-twinkle 3.6s ease-in-out infinite; transform-origin: center; }
+@keyframes mi-twinkle { 0%, 100% { transform: rotate(0) scale(1); opacity: .85; } 50% { transform: rotate(18deg) scale(1.18); opacity: 1; } }
+
+/* 登录页星标（anime.js 一笔笔画出来） */
+.auth-sigil { display: block; margin: -4px 0 6px -6px; overflow: visible; }
+.sigil .sg-orbit, .sigil .sg-ray { fill: none; stroke: var(--a); stroke-width: 2.2; stroke-linecap: round; }
+.sigil .sg-orbit { stroke: var(--gold); stroke-width: 1.4; opacity: .85; }
+.sigil .sg-core { fill: var(--gold); transform-box: fill-box; transform-origin: center; }
+.sigil .sg-spark { fill: var(--a); transform-box: fill-box; transform-origin: center; }
+:root[data-mi-motion="full"] .auth-sigil { animation: mi-float 6s ease-in-out infinite 2.2s; }
+@keyframes mi-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+/* 星图（Konva） */
+.starmap { margin-top: 4px; }
+.starmap-frame {
+  position: relative; border-radius: 22px; overflow: hidden; border: 1px solid var(--l);
+  background: radial-gradient(120% 90% at 50% 40%, color-mix(in srgb, var(--as) 70%, var(--p)) 0%, var(--p) 70%);
+  box-shadow: var(--shadow);
+}
+:root[data-mi-theme="night"] .starmap-frame { background: radial-gradient(120% 90% at 50% 40%, #2a2340 0%, #14121c 75%); }
+.starmap-canvas { height: min(62vh, 500px); min-height: 340px; width: 100%; touch-action: none; }
+.starmap-tools { position: absolute; right: 10px; top: 10px; display: flex; gap: 6px; }
+.starmap-legend { position: absolute; left: 12px; bottom: 9px; pointer-events: none; font-size: 11px; }
+.starmap-hint { text-align: center; margin: 10px 0 0; }
+.starmap-pick { margin-top: 10px; animation: mi-pop .32s cubic-bezier(.2, .9, .3, 1.2); }
+.starmap-pick .title { font: 700 18px/1.35 var(--serif); }
+.pick-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.starmap-pick .primary { margin-top: 6px; }
+@keyframes mi-pop { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+
+.map-seg { margin: 2px 0 10px; }
+.map-seg button { position: relative; isolation: isolate; background: var(--p); }
+.map-seg button.on { background: transparent; border-color: transparent; }
+.seg-pill { position: absolute; inset: -1px; border-radius: 12px; background: var(--as); border: 1px solid var(--a); z-index: -1; }
+
+/* 动效关闭：所有 CSS 动画、过渡停下 */
+:root[data-mi-motion="off"] *, :root[data-mi-motion="off"] *::before, :root[data-mi-motion="off"] *::after, :root[data-mi-motion="off"] dialog::backdrop { animation: none !important; transition: none !important; }
+:root[data-mi-motion="soft"] .hero-star, :root[data-mi-motion="soft"] .shimmer-block { animation: none; }
+@media (prefers-reduced-motion: reduce) { .hero-star, .auth-sigil { animation: none !important; } }
+
+/* 项目总览里的星图入口 */
+.map-teaser { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; margin: 10px 0; padding: 14px 16px; overflow: hidden; color: var(--t); }
+.map-teaser > svg { color: var(--a); flex: none; }
+.map-teaser-text { flex: 1; display: grid; gap: 3px; }
+.map-teaser-text b { font: 700 16px/1.3 var(--serif); }
+.map-teaser-text small { color: var(--m); font-size: 11px; }
+.map-teaser-sky { position: relative; width: 54px; height: 40px; flex: none; }
+.map-teaser-sky i { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--a); opacity: .75;
+  left: calc(4px + var(--i) * 6.5px); top: calc(16px + sin(var(--i) * 1.7rad) * 13px); box-shadow: 0 0 8px var(--a); }
+.map-teaser-sky i:nth-child(3n) { background: var(--gold); box-shadow: 0 0 8px var(--gold); }
+.map-teaser-sky i:nth-child(4n+1) { background: var(--b); box-shadow: 0 0 8px var(--b); width: 8px; height: 8px; }
+:root[data-mi-motion="full"] .map-teaser-sky i { animation: mi-twinkle-dot 2.8s ease-in-out infinite; animation-delay: calc(var(--i) * -.4s); }
+@keyframes mi-twinkle-dot { 0%, 100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }

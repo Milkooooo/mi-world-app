@@ -1,9 +1,9 @@
 {
   "name": "mi-world-ui",
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0-alpha.2",
   "private": true,
   "type": "module",
-  "description": "米の世界 · React 界面（阶段 1）。打包成 {version, html, css, js} 界面包，由安卓外壳热更新加载。",
+  "description": "米の世界 · React 界面（阶段 1～2）。打包成 {version, html, css, js} 界面包，由安卓外壳热更新加载。",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
@@ -11,8 +11,12 @@
     "test": "node scripts/ui-smoke.mjs"
   },
   "dependencies": {
+    "animejs": "5.1.0",
+    "konva": "10.14.0",
+    "motion": "15.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "two.js": "0.8.26",
     "zustand": "^5.1.0"
   },
   "devDependencies": {

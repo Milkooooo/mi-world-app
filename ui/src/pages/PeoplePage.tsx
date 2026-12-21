@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { currentRoute, useMi } from '../store';
+import { useMi } from '../store';
+import { useRoute } from '../route';
 import { PeopleGrid, ProjectSelect } from '../views/lists';
 
 export function PeoplePage() {
-  const route = useMi(currentRoute);
+  const route = useRoute();
   const setParams = useMi((s) => s.setParams);
   const pid = route.params?.project || 'all';
   const [q, setQ] = useState('');

@@ -1,8 +1,9 @@
-import { currentRoute, useMi } from '../store';
+import { useMi } from '../store';
+import { useRoute } from '../route';
 import { ProjectSelect, WorldGroups } from '../views/lists';
 
 export function WorldsPage() {
-  const route = useMi(currentRoute);
+  const route = useRoute();
   const setParams = useMi((s) => s.setParams);
   const pid = route.params?.project || 'all';
   return (

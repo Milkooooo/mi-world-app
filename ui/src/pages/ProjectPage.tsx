@@ -1,18 +1,23 @@
 // 项目主页：每个世界项目一间自己的档案室。
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { m } from 'motion/react';
 import { Value } from '../components/Fields';
 import { Icon } from '../components/Icon';
 import type { Project, Row, World } from '../data/types';
 import { monogram, projectCounts, projectHue, projectLabel } from '../lib/derive';
 import { preview } from '../lib/format';
 import { isMainWorld, rowBy, rowsOf, wname } from '../lib/lookup';
-import { currentRoute, useMi } from '../store';
+import { useMi } from '../store';
+import { useRoute } from '../route';
 import { CPGrid, PeopleGrid, TimelineLanes, WorldGroups } from '../views/lists';
+import { StarMap } from '../views/StarMap';
+import { characterGraph, worldGraph } from '../lib/graph';
 import { RecordRow } from '../views/RecordLink';
 import { WorldSelect } from './TimelinePage';
 
 const TABS = [
   ['overview', '总览'],
+  ['map', '星图'],
   ['timeline', '时间线'],
   ['people', '人物'],
   ['cp', 'CP'],
@@ -22,7 +27,7 @@ const TABS = [
 type Tab = (typeof TABS)[number][0];
 
 export function ProjectPage() {
-  const route = useMi(currentRoute);
+  const route = useRoute();
   const { archive: a, setParams, go } = useMi();
   const p = rowBy<Project>(a, 'projects', route.params?.id);
   const tab = (route.params?.tab as Tab) || 'overview';
@@ -51,11 +56,15 @@ export function ProjectPage() {
       </div>
       <div className="tabs" role="tablist" aria-label="项目分栏">
         {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} data-project-tab={k} onClick={() => setTab(k)}>{label}</button>
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} data-project-tab={k} onClick={() => setTab(k)}>
+            {tab === k && <m.span className="tab-pill" layoutId="project-tab-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} aria-hidden="true" />}
+            <span>{label}</span>
+          </button>
         ))}
       </div>
       <div className="tab-body">
         {tab === 'overview' && <Overview p={p} onJump={setTab} />}
+        {tab === 'map' && <MapTab p={p} />}
         {tab === 'timeline' && (
           <>
             <div className="filters"><WorldSelect projectId={p.id} value={world} onChange={setWorld} /></div>
@@ -81,6 +90,28 @@ export function ProjectPage() {
   );
 }
 
+/** 星图：人物关系网 / 世界线网 */
+function MapTab({ p }: { p: Project }) {
+  const a = useMi((s) => s.archive);
+  const route = useRoute();
+  const setParams = useMi((s) => s.setParams);
+  const mode = route.params?.map === 'worlds' ? 'worlds' : 'people';
+  const graph = useMemo(() => (mode === 'people' ? characterGraph(a, p.id) : worldGraph(a, p.id)), [a, p.id, mode]);
+  return (
+    <>
+      <div className="seg map-seg" role="tablist" aria-label="星图种类">
+        {([['people', '人物关系'], ['worlds', '世界线']] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => setParams({ map: k })}>
+            {mode === k && <m.span className="seg-pill" layoutId="map-seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} aria-hidden="true" />}
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <StarMap key={mode} graph={graph} kind={mode === 'people' ? '人物关系' : '世界线'} empty={mode === 'people' ? '这个世界还没有人物，星空空荡荡的' : '这个世界还没有世界线'} />
+    </>
+  );
+}
+
 function Overview({ p, onJump }: { p: Project; onJump: (t: Tab) => void }) {
   const a = useMi((s) => s.archive);
   const n = projectCounts(a, p.id);
@@ -93,6 +124,14 @@ function Overview({ p, onJump }: { p: Project; onJump: (t: Tab) => void }) {
         <div className="kind">这个世界的故事</div>
         <p>{p.description || '这里收好了这个世界的人物、剧情与设定。'}</p>
       </article>
+      <button className="card map-teaser click" onClick={() => onJump('map')}>
+        <span className="map-teaser-sky" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <i key={i} style={{ ['--i' as string]: i }} />)}</span>
+        <span className="map-teaser-text">
+          <b>打开星图</b>
+          <small>{n.people} 颗人物星 · {n.cp} 条关系线 · {n.worlds} 条世界线</small>
+        </span>
+        <Icon name="orbit" size={22} />
+      </button>
       <div className="shortcut-grid">
         {([['timeline', '故事时间线', n.events, '按世界线翻阅剧情'], ['people', '人物图鉴', n.people, '设定、状态与相关故事'], ['cp', 'CP 与关系', n.cp, '感情与关系的变化'], ['worlds', '世界分支', n.worlds, '正史、番外与各条 IF']] as const).map(([t, title, count, desc]) => (
           <button key={t} className="shortcut" onClick={() => onJump(t)}><b>{count}</b><span>{title}</span><small>{desc}</small></button>

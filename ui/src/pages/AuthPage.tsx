@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { lastEmail, lastName } from '../data/session';
 import { useMi } from '../store';
+import { Sigil, SplitTitle } from '../motion/anime';
 
 export function AuthPage() {
   const login = useMi((s) => s.login);
@@ -27,9 +28,9 @@ export function AuthPage() {
   return (
     <div className="authwrap">
       <form className="panel auth" onSubmit={submit}>
+        <Sigil className="auth-sigil" />
         <div className="eyebrow">私人世界档案馆</div>
-        <span className="auth-star" aria-hidden="true">✦</span>
-        <h1>{name ? `回来啦，${name}。` : '欢迎回来。'}</h1>
+        <SplitTitle text={name ? `回来啦，${name}。` : '欢迎回来。'} delay={500} />
         <p className="lead">那些人，那些故事，都在这里等你。</p>
         <label>
           邮箱

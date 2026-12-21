@@ -10,6 +10,7 @@ import { loadShelf, saveShelf, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
 import { rowBy } from './lib/lookup';
 import { APP_VERSION } from './data/config';
+import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
 
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
 export type Route = { page: PageName; params?: Record<string, string> };
@@ -28,6 +29,9 @@ type State = {
   stack: Route[];
   theme: Theme;
   readingSize: number;
+  motion: MotionLevel;
+  /** 页面切换方向：1 往里走，-1 返回（决定滑入方向） */
+  navDir: 1 | -1;
   /** 打开的档案弹层（可以一层层点进去，返回键一层层退） */
   records: RecordRef[];
   recent: ShelfItem[];
@@ -44,10 +48,16 @@ type State = {
   toggleFavorite: (table: string, id: string) => boolean;
   setTheme: (t: Theme) => void;
   setReadingSize: (n: number) => void;
+  setMotion: (m: MotionLevel) => void;
   setDisplayName: (name: string) => Promise<void>;
 };
 
 let syncRun: Promise<void> | null = null;
+/** 每一层页面离开时的滚动位置，返回时滚回原处 */
+const scrollMemo: number[] = [];
+let pendingScroll = 0;
+/** 新页面进场后要滚到的位置（返回时是原来的位置，往里走是顶部） */
+export const takePendingScroll = () => { const y = pendingScroll; pendingScroll = 0; return y; };
 
 export const useMi = create<State>((set, get) => {
   const setSession = (s: Session | null) => {
@@ -65,6 +75,8 @@ export const useMi = create<State>((set, get) => {
     stack: [{ page: 'home' }],
     theme: loadTheme(),
     readingSize: loadReadingSize(),
+    motion: loadMotion(),
+    navDir: 1,
     records: [],
     recent: [],
     favorites: [],
@@ -139,20 +151,23 @@ export const useMi = create<State>((set, get) => {
 
     go(page, params, opts) {
       const route: Route = { page, params };
+      const before = get().stack;
+      scrollMemo[before.length - 1] = window.scrollY;
       set(({ stack }) => {
-        if (page === 'home') return { stack: [route], records: [] };
-        if (opts?.root) return { stack: [{ page: 'home' }, route], records: [] };
+        if (page === 'home') return { stack: [route], records: [], navDir: stack.length > 1 ? -1 : 1 };
+        if (opts?.root) return { stack: [{ page: 'home' }, route], records: [], navDir: 1 };
         const top = stack[stack.length - 1];
         if (top.page === page && JSON.stringify(top.params || {}) === JSON.stringify(params || {})) return { stack, records: [] };
-        return { stack: [...stack, route], records: [] };
+        return { stack: [...stack, route], records: [], navDir: 1 };
       });
-      window.scrollTo({ top: 0 });
+      pendingScroll = 0;
     },
 
     back() {
       const { stack } = get();
       if (stack.length <= 1) return false;
-      set({ stack: stack.slice(0, -1) });
+      pendingScroll = scrollMemo[stack.length - 2] || 0;
+      set({ stack: stack.slice(0, -1), navDir: -1 });
       return true;
     },
 
@@ -200,6 +215,10 @@ export const useMi = create<State>((set, get) => {
     setReadingSize(readingSize) {
       set({ readingSize });
       applyTheme(get().theme, readingSize);
+    },
+    setMotion(motion) {
+      set({ motion });
+      applyMotion(motion);
     },
     async setDisplayName(name) {
       await updateUserMeta({ display_name: name.trim() });

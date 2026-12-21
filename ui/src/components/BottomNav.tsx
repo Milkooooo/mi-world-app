@@ -1,3 +1,4 @@
+import { m } from 'motion/react';
 import { PAGE_ID, currentRoute, useMi, type PageName } from '../store';
 import { Icon } from './Icon';
 
@@ -22,7 +23,10 @@ export function BottomNav() {
           aria-current={route.page === t.page ? 'page' : undefined}
           onClick={() => go(t.page, undefined, { root: true })}
         >
-          <Icon name={t.icon} size={22} />
+          {route.page === t.page && <m.span className="nav-pill" layoutId="nav-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} aria-hidden="true" />}
+          <m.span className="nav-icon" animate={route.page === t.page ? { y: -1, scale: 1.08 } : { y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 30 }}>
+            <Icon name={t.icon} size={22} />
+          </m.span>
           <b>{t.label}</b>
         </button>
       ))}

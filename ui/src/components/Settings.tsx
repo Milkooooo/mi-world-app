@@ -4,6 +4,7 @@ import { APP_VERSION } from '../data/config';
 import { displayNameOf } from '../data/session';
 import { revisionOf } from '../data/sync';
 import { READING_SIZES } from '../lib/theme';
+import { MOTION_LEVELS } from '../motion/level';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
 
@@ -11,7 +12,7 @@ type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => v
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
 
 export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session, archive, theme, readingSize, setTheme, setReadingSize, setDisplayName, logout } = useMi();
+  const { session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi();
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +58,15 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
             <button key={x.px} role="radio" aria-checked={readingSize === x.px} className={readingSize === x.px ? 'on' : ''} onClick={() => setReadingSize(x.px)}>{x.label}</button>
           ))}
         </div>
+      </div>
+      <div className="dsec" id="miMotion">
+        <h4>动效</h4>
+        <div className="seg" role="radiogroup" aria-label="动效强度">
+          {MOTION_LEVELS.map((x) => (
+            <button key={x.id} role="radio" aria-checked={motion === x.id} className={motion === x.id ? 'on' : ''} onClick={() => setMotion(x.id)}>{x.label}</button>
+          ))}
+        </div>
+        <p className="muted small">{MOTION_LEVELS.find((x) => x.id === motion)?.note}</p>
       </div>
       <div className="dsec">
         <h4>版本</h4>

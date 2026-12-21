@@ -149,6 +149,8 @@ await page.fill('#authPage input[type=password]', PASSWORD);
 await page.click('#authPage button[type=submit]');
 check('登录后进入书房', await waitPage('homePage'), await activeId());
 check('首次同步完成', await waitSynced(), await syncText());
+// 数字是从 0 数上去的，等它们数完
+check('统计数字会数到终点', await page.waitForFunction(() => { const xs = [...document.querySelectorAll('.stat .counter')]; return xs.length === 6 && xs.every((e) => e.textContent === e.dataset.value); }, null, { timeout: 5000 }).then(() => true, () => false));
 const home = await page.evaluate(() => ({
   stats: Object.fromEntries([...document.querySelectorAll('.stat')].map((e) => [e.querySelector('.stat-label').textContent, e.querySelector('.num').textContent])),
   projects: [...document.querySelectorAll('.project-card .title')].map((e) => e.textContent),
@@ -178,7 +180,7 @@ await page.fill('.filter input', '');
 /* 5 主题切换：页面、theme-color、系统栏一起变 */
 await page.click('#miThemeBtn');
 await settle(300);
-const th = await page.evaluate(() => ({ t: document.documentElement.dataset.miTheme, c: document.querySelector('meta[name="theme-color"]')?.content, bars: window.__barsCalls.slice(-1)[0], bg: getComputedStyle(document.body).backgroundColor, saved: localStorage.getItem('mi_theme_v12') }));
+const th = await page.evaluate(() => ({ t: document.documentElement.dataset.miTheme, c: document.querySelector('meta[name="theme-color"]')?.content, bars: window.__barsCalls.slice(-1)[0], bg: getComputedStyle(document.documentElement).backgroundColor, saved: localStorage.getItem('mi_theme_v12') }));
 check('切到星夜主题', th.t === 'night' && th.c === '#171621' && th.saved === 'night' && th.bg === 'rgb(23, 22, 33)', JSON.stringify(th));
 check('系统栏颜色跟着变', th.bars?.color === '#171621' && th.bars?.light === false, JSON.stringify(th.bars));
 await shot('ui-3-home-night');
@@ -193,15 +195,17 @@ check('点项目卡进入项目页', await waitPage('projectPage'));
 const stepped = await page.evaluate(() => window.__MI_UI__.back());
 check('界面自己的返回栈退一步', stepped === true && (await waitPage('homePage')));
 check('在书房时界面不再拦返回', (await page.evaluate(() => window.__MI_UI__.back())) === false);
-await page.click('.project-card');
+// 书房往下翻一点再进项目：进去从顶部开始，回来回到原来的位置
+await page.evaluate(() => { window.scrollTo(0, 150); document.querySelector('.project-card').click(); });
 await waitPage('projectPage');
+check('进入新页面从顶部开始', await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 }).then(() => true, () => false), String(await page.evaluate(() => window.scrollY)));
 await page.click('.top-tools .icon[aria-label="搜索全部档案"]');
 check('从项目页再去搜索页', await waitPage('searchPage'));
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('返回键先退回项目页（新外壳）', await waitPage('projectPage'), await activeId());
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('再按一次回书房', await waitPage('homePage'), await activeId());
-check('回到页面时滚到顶部', (await page.evaluate(() => window.scrollY)) === 0);
+check('返回书房时回到离开时的位置', await page.waitForFunction(() => Math.abs(window.scrollY - 150) < 3, null, { timeout: 3000 }).then(() => true, () => false), String(await page.evaluate(() => window.scrollY)));
 
 /* 7 设置弹层：返回键先关弹层；改称呼 */
 await page.click('#miSettingsBtn');
@@ -211,6 +215,12 @@ await settle(200);
 check('返回键先关弹层', await page.evaluate(() => !document.querySelector('dialog[open]') && document.querySelector('.page.active')?.id === 'homePage'));
 await page.click('#miSettingsBtn');
 check('设置里有“界面版本”可以切换渠道', /你在用正式版界面/.test((await text('#miChannel'))[0] || ''), (await text('#miChannel'))[0]);
+check('星空背景在动（默认完整动效）', await page.evaluate(() => document.querySelector('canvas.ambient')?.dataset.ambient === 'live' && document.documentElement.dataset.miMotion === 'full'));
+await page.click('#miMotion button:has-text("关闭")');
+const still = await page.evaluate(() => ({ m: document.documentElement.dataset.miMotion, saved: localStorage.getItem('mi_motion'), bg: document.querySelector('canvas.ambient')?.dataset.ambient }));
+check('动效可以关掉（存在本机，背景静止）', still.m === 'off' && still.saved === 'off' && still.bg === 'still', JSON.stringify(still));
+await page.click('#miMotion button:has-text("完整")');
+check('动效再打开', await page.evaluate(() => document.documentElement.dataset.miMotion === 'full' && document.querySelector('canvas.ambient')?.dataset.ambient === 'live'));
 await page.fill('dialog[open] input[aria-label="称呼"]', '小测');
 await page.click('dialog[open] .row .primary');
 await page.waitForFunction(() => /以后就叫你/.test(document.querySelector('dialog[open]')?.textContent || ''), null, { timeout: 4000 }).catch(() => {});
@@ -338,6 +348,29 @@ await page.click('[data-project-tab="cp"]');
 check('项目里的 CP', (await text('#projectPage .cp-card h3')).join('|') === '角色1×角色2');
 await page.click('[data-project-tab="archive"]');
 check('资料柜里的伏笔', (await text('#projectPage .rrow b')).join('|') === '没寄出的信');
+await page.click('[data-project-tab="map"]');
+check('星图画出来了（人物关系）', await page.waitForFunction(() => document.querySelectorAll('#projectPage .starmap-canvas canvas').length > 0, null, { timeout: 4000 }).then(() => true, () => false));
+const stars = await page.evaluate(() => ({ list: [...document.querySelectorAll('#projectPage [data-star]')].map((e) => e.textContent), label: document.querySelector('.starmap-canvas')?.getAttribute('aria-label') }));
+check('星图里是这个项目的 3 个人物、1 条关系线', stars.list.length === 3 && stars.list.includes('角色1') && /3 颗星，1 条连线/.test(stars.label || ''), JSON.stringify(stars));
+await settle(1200);
+await shot('ui-8-starmap');
+await page.evaluate(() => document.querySelector('#projectPage [data-star="c1"]').click());
+await settle(400);
+d = await dlg();
+check('从星图打开人物档案', d?.title === '角色1', JSON.stringify(d?.title));
+// 按住顶部小横条往下拖，面板收起
+const grab = await page.evaluate(() => { const r = [...document.querySelectorAll('dialog[open] .grab')].pop()?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+if (grab) {
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(grab.x, grab.y + i * 40, { steps: 2 });
+  await page.mouse.up();
+}
+check('往下拖就能收起面板', !!grab && (await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).then(() => true, () => false)));
+check('收起后还在项目页的星图', await page.evaluate(() => document.querySelector('.page.active')?.id === 'projectPage' && !!document.querySelector('.starmap')));
+await page.click('.map-seg button:has-text("世界线")');
+check('切到世界线星图', await page.waitForFunction(() => /2 颗星，2 条连线/.test(document.querySelector('.starmap-canvas')?.getAttribute('aria-label') || ''), null, { timeout: 4000 }).then(() => true, () => false),
+  await page.evaluate(() => document.querySelector('.starmap-canvas')?.getAttribute('aria-label')));
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('切分栏不占返回栈，返回直接回书房', await waitPage('homePage'), await activeId());
 
