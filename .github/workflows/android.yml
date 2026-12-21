@@ -63,8 +63,18 @@ jobs:
           umask 077
           if [ -n "${UNLOCK:-}" ] && [ -f signing/mi-signing.tgz.enc ]; then
             # 方式一：仓库里的加密钥匙包 + 一个解锁口令
+            # 容错：手机复制常会多带空格、换行或前面的说明文字，只取其中 40 位的字母数字串
+            RAW_LEN=${#UNLOCK}
+            CLEAN=$(printf '%s' "$UNLOCK" | grep -oE '[A-Za-z0-9]+' | awk 'length==40' | tail -n 1 || true)
+            CODE=$(printf '%s' "${CLEAN:-$UNLOCK}" | sha256sum | cut -c1-6)
+            if [ "$CODE" != "612244" ]; then
+              HAS_SPACE=no; printf '%s' "$UNLOCK" | grep -q '[[:space:]]' && HAS_SPACE=yes
+              NON_ASCII=no; printf '%s' "$UNLOCK" | LC_ALL=C grep -q '[^ -~]' && NON_ASCII=yes
+              echo "::error::解锁口令对不上（校验码应为 612244，实际 $CODE）。填进去的内容长 $RAW_LEN 个字符，含空白：$HAS_SPACE，含中文或全角字符：$NON_ASCII，找到 40 位口令：$([ -n "$CLEAN" ] && echo yes || echo no)。请重新填写 Secret MI_SIGNING_UNLOCK"
+              exit 1
+            fi
             mkdir -p "$RUNNER_TEMP/signing"
-            printf '%s' "$UNLOCK" > "$RUNNER_TEMP/unlock"
+            printf '%s' "$CLEAN" > "$RUNNER_TEMP/unlock"
             openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
               -in signing/mi-signing.tgz.enc -pass file:"$RUNNER_TEMP/unlock" \
               | tar -xzf - -C "$RUNNER_TEMP/signing"
