@@ -4,14 +4,24 @@ import type { Archive, Project, Row, SortPref } from '../data/types';
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 export const compareText = (a: string, b: string) => collator.compare(a, b);
 
-/** 按“我拖出来的顺序”排；没排过的按名字。scope 对应 ui_sort_preferences 的 scope_type / scope_key。 */
-export function withUserOrder<T extends Row>(rows: T[], prefs: SortPref[] | undefined, type: string, key: string, label: (r: T) => string): T[] {
-  const pos = new Map((prefs || []).filter((p) => p.scope_type === type && p.scope_key === key).map((p) => [p.item_id, Number(p.position)]));
+/** 排序用的比较：数字按大小（空值排最后），文字按中文顺序 */
+export function sortValueCompare(a: string | number, b: string | number): number {
+  if (typeof a === 'number' || typeof b === 'number') {
+    const x = Number.isFinite(Number(a)) ? Number(a) : Infinity;
+    const y = Number.isFinite(Number(b)) ? Number(b) : Infinity;
+    return x === y ? 0 : x - y;
+  }
+  return compareText(String(a ?? ''), String(b ?? ''));
+}
+
+/** 按“我拖出来的顺序”排；没排过的按 label。scope 对应 ui_sort_preferences 的 scope_type / scope_key。 */
+export function withUserOrder<T extends Row>(rows: T[], prefs: SortPref[] | undefined, type: string, key: string, label: (r: T) => string | number): T[] {
+  const pos = new Map((prefs || []).filter((p) => p.scope_type === type && p.scope_key === String(key)).map((p) => [String(p.item_id), Number(p.position)]));
   return [...rows].sort((a, b) => {
     const ap = pos.get(String(a.id));
     const bp = pos.get(String(b.id));
-    if (ap !== undefined || bp !== undefined) return (ap ?? Infinity) - (bp ?? Infinity) || compareText(label(a), label(b));
-    return compareText(label(a), label(b));
+    if (ap !== undefined || bp !== undefined) return (ap ?? Infinity) - (bp ?? Infinity) || sortValueCompare(label(a), label(b));
+    return sortValueCompare(label(a), label(b));
   });
 }
 

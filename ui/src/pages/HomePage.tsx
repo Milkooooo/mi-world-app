@@ -5,6 +5,7 @@ import type { Project } from '../data/types';
 import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickTerms, withUserOrder } from '../lib/derive';
 import { recentSearches, rememberSearch } from '../lib/recent';
 import { useMi } from '../store';
+import { Shelf } from '../views/Shelf';
 
 export function HomePage() {
   const { archive, session, go } = useMi();
@@ -74,6 +75,8 @@ export function HomePage() {
           </div>
         ))}
       </div>
+
+      <Shelf />
 
       <div className="section">
         <h2>我的世界</h2>

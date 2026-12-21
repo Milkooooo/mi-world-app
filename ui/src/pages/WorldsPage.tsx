@@ -1,0 +1,15 @@
+import { currentRoute, useMi } from '../store';
+import { ProjectSelect, WorldGroups } from '../views/lists';
+
+export function WorldsPage() {
+  const route = useMi(currentRoute);
+  const setParams = useMi((s) => s.setParams);
+  const pid = route.params?.project || 'all';
+  return (
+    <>
+      <div className="head"><div><div className="eyebrow">WORLDLINES</div><h1>世界</h1></div></div>
+      <div className="filters"><ProjectSelect value={pid} onChange={(v) => setParams({ project: v })} /></div>
+      <WorldGroups projectId={pid} />
+    </>
+  );
+}

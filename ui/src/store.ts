@@ -6,10 +6,14 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { isUpToDate, pullArchive, revisionOf } from './data/sync';
 import type { Archive } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
+import { loadShelf, saveShelf, type ShelfItem } from './lib/personal';
+import { titleOf } from './lib/format';
+import { rowBy } from './lib/lookup';
 import { APP_VERSION } from './data/config';
 
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
 export type Route = { page: PageName; params?: Record<string, string> };
+export type RecordRef = { table: string; id: string };
 /** 和旧界面相同的页面 id，外壳的返回键靠它判断“是不是在首页” */
 export const PAGE_ID: Record<PageName | 'auth', string> = {
   auth: 'authPage', home: 'homePage', worlds: 'worldPage', timeline: 'timelinePage', people: 'peoplePage',
@@ -24,12 +28,20 @@ type State = {
   stack: Route[];
   theme: Theme;
   readingSize: number;
+  /** 打开的档案弹层（可以一层层点进去，返回键一层层退） */
+  records: RecordRef[];
+  recent: ShelfItem[];
+  favorites: ShelfItem[];
   boot: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   sync: (force?: boolean) => Promise<void>;
   go: (page: PageName, params?: Record<string, string>, opts?: { root?: boolean }) => void;
   back: () => boolean;
+  setParams: (params: Record<string, string>) => void;
+  openRecord: (table: string, id: string) => void;
+  closeRecord: (all?: boolean) => void;
+  toggleFavorite: (table: string, id: string) => boolean;
   setTheme: (t: Theme) => void;
   setReadingSize: (n: number) => void;
   setDisplayName: (name: string) => Promise<void>;
@@ -53,11 +65,15 @@ export const useMi = create<State>((set, get) => {
     stack: [{ page: 'home' }],
     theme: loadTheme(),
     readingSize: loadReadingSize(),
+    records: [],
+    recent: [],
+    favorites: [],
 
     async boot() {
       const s = get().session;
       if (!s) { set({ syncText: '登录后会自动同步。' }); return; }
       const owner = s.user.id;
+      set({ recent: loadShelf(owner, 'recent'), favorites: loadShelf(owner, 'favorites') });
       let cached = await readArchive(owner);
       if (!cached) {
         const legacy = legacyLocalArchive<Archive>();
@@ -81,7 +97,7 @@ export const useMi = create<State>((set, get) => {
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [{ page: 'home' }], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [{ page: 'home' }], records: [], recent: [], favorites: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -124,11 +140,11 @@ export const useMi = create<State>((set, get) => {
     go(page, params, opts) {
       const route: Route = { page, params };
       set(({ stack }) => {
-        if (page === 'home') return { stack: [route] };
-        if (opts?.root) return { stack: [{ page: 'home' }, route] };
+        if (page === 'home') return { stack: [route], records: [] };
+        if (opts?.root) return { stack: [{ page: 'home' }, route], records: [] };
         const top = stack[stack.length - 1];
-        if (top.page === page && JSON.stringify(top.params || {}) === JSON.stringify(params || {})) return { stack };
-        return { stack: [...stack, route] };
+        if (top.page === page && JSON.stringify(top.params || {}) === JSON.stringify(params || {})) return { stack, records: [] };
+        return { stack: [...stack, route], records: [] };
       });
       window.scrollTo({ top: 0 });
     },
@@ -138,6 +154,43 @@ export const useMi = create<State>((set, get) => {
       if (stack.length <= 1) return false;
       set({ stack: stack.slice(0, -1) });
       return true;
+    },
+
+    setParams(params) {
+      set(({ stack }) => {
+        const top = stack[stack.length - 1];
+        return { stack: [...stack.slice(0, -1), { ...top, params: { ...(top.params || {}), ...params } }] };
+      });
+    },
+
+    openRecord(table, id) {
+      const { records, archive, session } = get();
+      const top = records[records.length - 1];
+      if (top?.table === table && top.id === id) return;
+      set({ records: [...records, { table, id }] });
+      const row = rowBy(archive, table, id);
+      const owner = session?.user.id;
+      if (row && owner) {
+        const item: ShelfItem = { table, id, title: titleOf(row), project_id: (row.project_id as string) || null, at: Date.now() };
+        const recent = [item, ...get().recent.filter((x) => !(x.table === table && x.id === id))].slice(0, 18);
+        set({ recent });
+        saveShelf(owner, 'recent', recent);
+      }
+    },
+
+    closeRecord(all) {
+      set(({ records }) => ({ records: all ? [] : records.slice(0, -1) }));
+    },
+
+    toggleFavorite(table, id) {
+      const { favorites, archive, session } = get();
+      const owner = session?.user.id;
+      const has = favorites.some((x) => x.table === table && x.id === id);
+      const row = rowBy(archive, table, id);
+      const next = has ? favorites.filter((x) => !(x.table === table && x.id === id)) : row ? [{ table, id, title: titleOf(row), project_id: (row.project_id as string) || null }, ...favorites] : favorites;
+      set({ favorites: next });
+      if (owner) saveShelf(owner, 'favorites', next);
+      return !has;
     },
 
     setTheme(theme) {

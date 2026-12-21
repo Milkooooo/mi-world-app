@@ -108,3 +108,21 @@ export async function updateUserMeta(data: Record<string, unknown>) {
   const user = JSON.parse(t);
   if (current) accept({ ...current, user });
 }
+
+/** 私有存储桶里文件的临时地址（默认 1 小时有效），同一个文件 50 分钟内复用 */
+const signed = new Map<string, { url: string; until: number }>();
+export async function signedUrl(bucket: string, path: string, expiresIn = 3600): Promise<string> {
+  const key = bucket + '/' + path;
+  const hit = signed.get(key);
+  if (hit && hit.until > Date.now()) return hit.url;
+  const enc = path.split('/').map(encodeURIComponent).join('/');
+  const r = await authed(`${SB}/storage/v1/object/sign/${bucket}/${enc}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn }) });
+  const t = await r.text();
+  if (!r.ok) throw new ApiError(readable(t, r.status), r.status);
+  const j = JSON.parse(t);
+  const rel = String(j.signedURL || j.signedUrl || '');
+  if (!rel) throw new ApiError('没拿到图片地址', r.status);
+  const url = /^https?:/.test(rel) ? rel : SB + '/storage/v1' + (rel.startsWith('/') ? rel : '/' + rel);
+  signed.set(key, { url, until: Date.now() + Math.min(expiresIn, 3000) * 1000 });
+  return url;
+}
