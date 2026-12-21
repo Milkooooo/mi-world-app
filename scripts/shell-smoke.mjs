@@ -37,6 +37,11 @@ await ctx.route('**/*', async r => {
   }
   return r.abort();
 });
+// 模拟原生外壳插件：记录外壳要求的系统栏颜色
+await ctx.addInitScript(() => {
+  window.__barsCalls = [];
+  window.Capacitor = { isNativePlatform: () => false, Plugins: { MiShell: { setBarsColor: o => { window.__barsCalls.push(o); return Promise.resolve(); } } } };
+});
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
@@ -51,6 +56,27 @@ check('界面渲染出登录页', s.page === 'authPage', s.page);
 check('启动图已收起', !s.splash);
 check('云端同版本时不弹提示', !s.toastShown, s.toast);
 await page.screenshot({ path: process.env.SHOT_DIR ? path.join(process.env.SHOT_DIR, 'shell-1-builtin.png') : '/dev/null' }).catch(() => {});
+
+// 1b 视口：界面包会强行写 viewport-fit=cover，外壳要摘掉（否则 App 里状态栏会压住顶栏）
+const vp = await page.evaluate(async () => {
+  const all = () => [...document.querySelectorAll('meta[name="viewport"]')].map(m => m.content);
+  const afterBoot = all();
+  // 模拟界面包在 pageshow 时再写一次 cover，隔一个任务再看（原生那边就是隔任务检查的）
+  document.querySelector('meta[name="viewport"]').setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover');
+  await new Promise(r => setTimeout(r, 0));
+  return { afterBoot, afterReset: all() };
+});
+check('视口里没有 viewport-fit=cover', [...vp.afterBoot, ...vp.afterReset].every(c => !/cover/.test(c)) && vp.afterReset.every(c => /width=device-width/.test(c)), JSON.stringify(vp));
+
+// 1c 系统栏颜色跟着主题走
+const bars = async () => page.evaluate(() => window.__barsCalls.slice(-1)[0]);
+const theme = () => page.evaluate(() => ({ t: document.documentElement.dataset.miTheme, c: document.querySelector('meta[name="theme-color"]')?.content }));
+let th = await theme(), b1 = await bars();
+check('系统栏颜色 = 当前主题色', b1 && th.c && b1.color.toLowerCase() === th.c.toLowerCase() && b1.light === (th.t === 'paper'), JSON.stringify({ th, b1 }));
+await page.click('#miThemeBtn'); await settle(300);
+th = await theme(); const b2 = await bars();
+check('切换主题后系统栏跟着变', b2 && b2.color.toLowerCase() === (th.c || '').toLowerCase() && b2.light === (th.t === 'paper') && b2.color !== b1?.color, JSON.stringify({ th, b2 }));
+await page.click('#miThemeBtn'); await settle(300);
 
 // 2 云端出现新版本：后台下载 → 提示 → 切换
 releaseMode = 'newer';

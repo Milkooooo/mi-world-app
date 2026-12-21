@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 星夜底色：启动时系统栏背后的颜色，界面载入后由外壳按主题改写 -->
+    <color name="mi_night">#111318</color>
+</resources>

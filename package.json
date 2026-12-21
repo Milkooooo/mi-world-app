@@ -1,6 +1,6 @@
 {
   "name": "mi-world-app",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "private": true,
   "description": "米の世界 安卓独立 App（阶段 0：原生外壳 + 云端界面热更新）",
   "scripts": {
@@ -13,8 +13,7 @@
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.0",
     "@capacitor/core": "^9.2.0",
-    "@capacitor/splash-screen": "^9.0.0",
-    "@capacitor/status-bar": "^9.0.0"
+    "@capacitor/splash-screen": "^9.0.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0"

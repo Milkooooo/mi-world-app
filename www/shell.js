@@ -5,13 +5,13 @@
  *  1. 启动：优先用已下载的云端界面，没有就用安装包自带的界面，保证断网也能打开。
  *  2. 热更新：后台查询云端启用版本（mi-world-release），下载、校验后存进本机，提示切换。
  *  3. 兜底：云端界面启动失败时，自动退回安装包自带版本，并暂时屏蔽那个坏版本。
- *  4. 原生手感：启动图、状态栏颜色跟随星夜/云笺主题、安卓返回键。
+ *  4. 原生手感：启动图、系统栏不压住界面且颜色跟随星夜/云笺主题、安卓返回键。
  *
  * 界面本身（登录、同步、离线快照、编辑）全部由云端界面包负责，外壳不碰任何资料。
  */
 'use strict';
 (function () {
-  const SHELL_VERSION = '0.12.0';
+  const SHELL_VERSION = '0.12.1';
   const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
   const BUILTIN_URL = 'builtin/bundle.json';
   const IDB_NAME = 'mi-shell';
@@ -32,6 +32,22 @@
   const toastEl = document.getElementById('mi-shell-toast');
   let running = null; // { version, source: 'builtin' | 'cloud' }
   let checking = false;
+
+  /* ---------- 视口：网页不许钻到系统栏底下 ----------
+   * 界面包为浏览器 PWA 写死了 viewport-fit=cover（载入时和每次 pageshow 都会再设一遍）。
+   * 在 App 里它会让 Capacitor 把网页铺到状态栏下面，而界面顶栏没留位置，时间和信号就压在标题上。
+   * 外壳把 cover 摘掉，交给原生把网页让到状态栏和手势条之外（和在浏览器里的样子一致）。
+   * MutationObserver 在同一轮微任务里改回，原生那边隔一个任务才检查，看不到 cover。 */
+  function fixViewport() {
+    document.querySelectorAll('meta[name="viewport"]').forEach(m => {
+      const c = m.getAttribute('content') || '';
+      if (!/viewport-fit\s*=\s*cover/i.test(c)) return;
+      const next = c.replace(/,?\s*viewport-fit\s*=\s*cover\s*/ig, '').replace(/^\s*,\s*/, '');
+      m.setAttribute('content', next || 'width=device-width,initial-scale=1');
+    });
+  }
+  fixViewport();
+  new MutationObserver(fixViewport).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content', 'name'] });
 
   window.__MI_SHELL__ = { version: SHELL_VERSION, get running() { return running; }, checkNow: () => checkForUpdate(true) };
 
@@ -237,29 +253,28 @@
     }
   }
 
-  /* ---------- 状态栏跟随主题 ---------- */
+  /* ---------- 系统栏颜色跟随主题（状态栏 + 手势条背后那两条） ---------- */
   function hexToRgb(c) {
     const m = String(c || '').trim().match(/^#?([0-9a-f]{6})$/i);
     if (m) { const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
     const r = String(c || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
     return r ? [+r[1], +r[2], +r[3]] : null;
   }
-  function syncStatusBar() {
-    if (!Plugins.StatusBar) return;
+  function syncBars(force) {
     const meta = document.querySelector('meta[name="theme-color"]');
     const color = (meta && meta.getAttribute('content')) || getComputedStyle(document.body).backgroundColor;
     const rgb = hexToRgb(color);
     if (!rgb) return;
     const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
     const light = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) > 150;
-    if (syncStatusBar.last === hex) return;
-    syncStatusBar.last = hex;
-    Plugins.StatusBar.setBackgroundColor({ color: hex }).catch(() => {});
-    Plugins.StatusBar.setStyle({ style: light ? 'LIGHT' : 'DARK' }).catch(() => {});
+    if (!force && syncBars.last === hex) return;
+    syncBars.last = hex;
+    window.__MI_SHELL__.bars = { color: hex, light };
+    if (Plugins.MiShell) Plugins.MiShell.setBarsColor({ color: hex, light }).catch(() => {});
   }
   function watchTheme() {
-    syncStatusBar();
-    const mo = new MutationObserver(() => syncStatusBar());
+    syncBars(true);
+    const mo = new MutationObserver(() => syncBars(false));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mi-theme', 'class'] });
     mo.observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] });
   }
@@ -291,6 +306,7 @@
   if (isNative && Plugins.App) {
     Plugins.App.addListener('backButton', handleBack);
     Plugins.App.addListener('resume', () => {
+      syncBars(true);
       const last = Number(localStorage.getItem(LS_LAST_CHECK) || 0);
       if (Date.now() - last > CHECK_EVERY_MS) checkForUpdate(false);
     });
