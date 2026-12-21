@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+*.log
+# 签名钥匙永远不进仓库
+*.jks
+*.keystore
+*.p12
+keystore-backup/

@@ -1,0 +1,103 @@
+// 外壳冒烟测试：在手机尺寸的浏览器里模拟各种启动/更新/失败情形。
+// 用法：node scripts/shell-smoke.mjs [--live]   （--live 额外测一次真实云端下载）
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'www');
+const RELEASE = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
+const builtin = JSON.parse(fs.readFileSync(path.join(root, 'builtin/bundle.json'), 'utf8'));
+const live = process.argv.includes('--live');
+const pack = b => ({ version: b.version, bundle_b64: zlib.gzipSync(Buffer.from(JSON.stringify(b))).toString('base64'), updated_at: new Date().toISOString(), notes: 'test' });
+
+const newer = { ...builtin, version: '9.9.9-test', html: builtin.html.replace('米の世界', '米の世界<i id="cloud-marker"></i>') };
+const broken = { ...builtin, version: '6.6.6-broken', js: 'throw new Error("故意弄坏的界面");' + builtin.js };
+
+let releaseMode = 'same';
+const results = [];
+const check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, extra]); };
+
+const proxy = live && process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY } : undefined;
+const browser = await chromium.launch(proxy ? { proxy } : {});
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'zh-CN', ignoreHTTPSErrors: !!proxy });
+await ctx.route('**/*', async r => {
+  const u = new URL(r.request().url());
+  if (u.hostname === 'app.local') {
+    const f = path.join(root, decodeURIComponent(u.pathname.slice(1)) || 'index.html');
+    return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
+  }
+  if (u.href.startsWith(RELEASE)) {
+    if (releaseMode === 'live') return r.continue();
+    if (releaseMode === 'offline') return r.abort('internetdisconnected');
+    const body = releaseMode === 'newer' ? pack(newer) : releaseMode === 'broken' ? pack(broken) : pack(builtin);
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  }
+  return r.abort();
+});
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+const state = () => page.evaluate(() => ({ running: window.__MI_SHELL__ && window.__MI_SHELL__.running, page: document.querySelector('.page.active')?.id, splash: !!document.getElementById('mi-shell-splash'), toast: document.getElementById('mi-shell-toast')?.textContent, toastShown: document.getElementById('mi-shell-toast')?.classList.contains('show'), marker: !!document.getElementById('cloud-marker'), bad: localStorage.getItem('mi_shell_bad_versions') }));
+const settle = ms => page.waitForTimeout(ms);
+
+// 1 首次启动：用安装包自带界面，云端版本相同不打扰
+await page.goto('http://app.local/index.html'); await settle(4500);
+let s = await state();
+check('首次启动用自带界面', s.running?.source === 'builtin' && s.running?.version === builtin.version, JSON.stringify(s.running));
+check('界面渲染出登录页', s.page === 'authPage', s.page);
+check('启动图已收起', !s.splash);
+check('云端同版本时不弹提示', !s.toastShown, s.toast);
+await page.screenshot({ path: process.env.SHOT_DIR ? path.join(process.env.SHOT_DIR, 'shell-1-builtin.png') : '/dev/null' }).catch(() => {});
+
+// 2 云端出现新版本：后台下载 → 提示 → 切换
+releaseMode = 'newer';
+await page.evaluate(() => { localStorage.removeItem('mi_shell_last_check'); return window.__MI_SHELL__.checkNow(); }); await settle(1500);
+s = await state();
+check('发现新版本并提示', s.toastShown && /9\.9\.9-test/.test(s.toast || ''), s.toast);
+await page.click('#mi-shell-toast button'); await settle(4500);
+s = await state();
+check('切换后运行云端新版本', s.running?.source === 'cloud' && s.running?.version === '9.9.9-test' && s.marker, JSON.stringify(s.running));
+
+// 3 断网重启：直接用手机里存的云端版本
+releaseMode = 'offline';
+await page.reload(); await settle(4500);
+s = await state();
+check('断网也能打开（用本机存的版本）', s.running?.version === '9.9.9-test' && s.page === 'authPage', JSON.stringify(s.running));
+check('断网不弹错误', !s.toastShown, s.toast);
+
+// 4 云端发了个坏版本：自动退回自带版本并屏蔽
+releaseMode = 'broken';
+await page.evaluate(() => window.__MI_SHELL__.checkNow()); await settle(1500);
+await page.evaluate(() => location.reload()); await settle(6000);
+s = await state();
+check('坏版本自动退回自带界面', s.running?.source === 'builtin' && s.page === 'authPage', JSON.stringify(s.running));
+check('坏版本进了屏蔽名单', /6\.6\.6-broken/.test(s.bad || ''), s.bad);
+await page.evaluate(() => { localStorage.removeItem('mi_shell_last_check'); return window.__MI_SHELL__.checkNow(); }); await settle(1500);
+s = await state();
+check('屏蔽期间不再提示坏版本', !s.toastShown, s.toast);
+
+// 5 返回键：先关对话框
+const backOk = await page.evaluate(() => { const d = document.getElementById('dlg'); if (!d) return 'no-dlg'; d.showModal(); window.__MI_SHELL__.back(); return d.open ? 'still-open' : 'closed'; });
+check('返回键先关掉对话框', backOk === 'closed', backOk);
+
+// 6 真实云端（可选）
+if (live) {
+  releaseMode = 'live';
+  await page.evaluate(() => { localStorage.clear(); return new Promise(r => { const q = indexedDB.deleteDatabase('mi-shell'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
+  await page.reload(); await settle(4000);
+  // 把自带版本伪装成旧版，迫使它去真实云端下载
+  await page.evaluate(() => { window.__MI_SHELL__.running.version = '0.0.0-old'; localStorage.removeItem('mi_shell_last_check'); return window.__MI_SHELL__.checkNow(); }); await settle(12000);
+  s = await state();
+  check('真实云端：下载并解码启用版本', s.toastShown && /已下载好/.test(s.toast || ''), s.toast);
+}
+
+const unexpected = errors.filter(e => !/故意弄坏的界面/.test(e));
+check('没有意外脚本错误', unexpected.length === 0, unexpected.slice(0, 3).join(' | '));
+await browser.close();
+for (const [st, n, x] of results) console.log(st, n, x ? '· ' + x.slice(0, 160) : '');
+const failed = results.filter(r => r[0] === 'FAIL').length;
+console.log(failed ? `\n${failed} 项失败` : '\n全部通过');
+process.exit(failed ? 1 : 0);

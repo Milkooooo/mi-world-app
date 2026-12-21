@@ -1,1 +1,68 @@
-# mi-world-app
+# 米の世界 · 安卓 App
+
+把「米の世界」从浏览器里的网页，变成能单独安装在手机上的 App。
+
+## 现在是阶段 0：独立外壳
+
+| 做了什么 | 为什么 |
+|---|---|
+| 用 Capacitor 把界面装进安卓安装包 | Supabase 已不允许边缘函数托管网页（会被强制改成纯文本 + 沙盒），原来的网页入口全都打不开了。装进安装包后，不再需要任何网页托管 |
+| 安装包自带一份界面（打包时自动拉云端当前启用的版本） | 断网、云端出问题时也能打开 |
+| 启动后在后台检查云端 `app_releases` 的启用版本，新版本下载到手机后提示切换 | 界面更新继续走云端热更新，不用每次重装 |
+| 云端界面启动报错，或几秒内没渲染出页面，就自动退回自带版本，并把坏版本屏蔽 12 小时 | 发错版本不会把 App 弄得打不开 |
+| 状态栏颜色跟随星夜 / 云笺主题；返回键按“关弹层 → 回首页 → 退到后台”的顺序处理 | 像原生 App 一样顺手 |
+
+外壳只负责启动和更新，**不读写任何创作资料**。登录、同步、离线快照、编辑都由界面包自己完成，数据库结构一个字没动。
+
+## 目录
+
+```
+www/index.html            外壳页面（启动动画、更新提示）
+www/shell.js              外壳逻辑：启动 / 热更新 / 兜底 / 状态栏 / 返回键
+www/builtin/bundle.json   安装包自带的界面包（{version, html, css, js}）
+android/                  Capacitor 生成的安卓工程
+assets/                   图标与启动图源文件（八芒星）
+scripts/fetch-builtin.mjs 打包前把云端启用版本更新进 www/builtin
+scripts/check.mjs         打包前体检（含“钥匙文件不准进仓库”）
+scripts/shell-smoke.mjs   外壳自动化测试（首次启动 / 新版本 / 断网 / 坏版本 / 返回键）
+.github/workflows/android.yml  自动打包 APK
+```
+
+## 怎么拿到安装包
+
+推送代码后，GitHub Actions 会自动打包：
+
+- 每次推送：打好的 APK 放在这次运行的 **Artifacts** 里（保留 30 天）。
+- 提交说明里带 `[发布]`，或在 Actions 页面手动运行并勾选“发布”：额外发布到 **Releases**，手机登录 GitHub 后直接下载安装。
+
+第一次安装时，安卓会问“是否允许安装未知来源应用”，允许即可。
+新 App 和旧的浏览器版存储是分开的，第一次打开需要重新登录一次，之后的离线快照都存在 App 里。
+
+## 签名钥匙
+
+正式包用同一把钥匙签名，手机才能覆盖安装更新。钥匙只放在仓库的加密 Secrets 里：
+
+| Secret | 内容 |
+|---|---|
+| `MI_KEYSTORE_BASE64` | 钥匙文件的 base64 |
+| `MI_KEYSTORE_PASSWORD` | 钥匙库密码 |
+| `MI_KEY_ALIAS` | 别名 |
+| `MI_KEY_PASSWORD` | 钥匙密码 |
+
+没有配置 Secrets 时只会打调试包。钥匙的备份由仓库主人自行保管，**仓库里永远不放钥匙文件**（`npm run check` 会拦）。
+
+## 本地开发
+
+```sh
+npm ci                     # 需要 Node 24（Capacitor 9 的要求）
+npm run test:shell         # 外壳测试，加 -- --live 再测一次真实云端下载
+npm run check
+npx cap sync android       # 之后可用 Android Studio 打开 android/
+```
+
+## 路线图
+
+- **阶段 0**（当前）：独立外壳 + 云端热更新 + 离线兜底
+- **阶段 1**：Vite + React + TypeScript 重写界面，保留全部现有功能和数据结构
+- **阶段 2**：动效与互动（Motion、anime.js、Konva 关系星图 / 世界线地图、two.js 氛围背景、lottie 微交互、affectui 组件与归档审批卡片）
+- **阶段 3**：用 Remotion 从资料库生成章节预告、人物出场卡等视频

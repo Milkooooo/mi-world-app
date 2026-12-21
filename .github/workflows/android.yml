@@ -1,0 +1,108 @@
+name: 打包安卓 APK
+
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '打完后发布到 Releases'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 把云端当前启用的界面装进安装包
+        run: npm run builtin
+
+      - name: 体检
+        run: npm run check
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: 接受 Android SDK 许可（缺的组件由 Gradle 自动下载）
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: 同步网页到安卓工程
+        run: npx cap sync android
+
+      - name: 准备签名钥匙
+        env:
+          KS_B64: ${{ secrets.MI_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::warning::没有配置签名钥匙 Secrets，这次只打调试包（不能覆盖安装正式版）"
+            echo "MI_BUILD=debug" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/mi-release.jks"
+          echo "MI_KEYSTORE_PATH=$RUNNER_TEMP/mi-release.jks" >> "$GITHUB_ENV"
+          echo "MI_BUILD=release" >> "$GITHUB_ENV"
+
+      - name: 打包
+        env:
+          MI_KEYSTORE_PASSWORD: ${{ secrets.MI_KEYSTORE_PASSWORD }}
+          MI_KEY_ALIAS: ${{ secrets.MI_KEY_ALIAS }}
+          MI_KEY_PASSWORD: ${{ secrets.MI_KEY_PASSWORD }}
+        run: |
+          SHELL_VER=$(node -p "require('./package.json').version")
+          UI_VER=$(node -p "require('./www/builtin/bundle.json').version")
+          export MI_VERSION_CODE=$(( $(date +%s) / 60 ))
+          export MI_VERSION_NAME="${SHELL_VER}+${GITHUB_RUN_NUMBER}"
+          cd android
+          if [ "$MI_BUILD" = "release" ]; then ./gradlew --no-daemon assembleRelease; else ./gradlew --no-daemon assembleDebug; fi
+          cd ..
+          SRC=$(ls android/app/build/outputs/apk/${MI_BUILD}/*.apk | head -1)
+          OUT="mi-world-${SHELL_VER}-b${GITHUB_RUN_NUMBER}-${MI_BUILD}.apk"
+          cp "$SRC" "$OUT"
+          echo "APK=$OUT" >> "$GITHUB_ENV"
+          echo "SHELL_VER=$SHELL_VER" >> "$GITHUB_ENV"
+          echo "UI_VER=$UI_VER" >> "$GITHUB_ENV"
+          echo "### 米の世界 ${MI_VERSION_NAME}（${MI_BUILD}）" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 自带界面：${UI_VER}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- versionCode：${MI_VERSION_CODE}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA-256：\`$(sha256sum "$OUT" | cut -d' ' -f1)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK }}
+          path: ${{ env.APK }}
+          retention-days: 30
+
+      - name: 发布到 Releases
+        if: env.MI_BUILD == 'release' && (github.event_name == 'workflow_dispatch' && inputs.publish || contains(github.event.head_commit.message, '[发布]'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${SHELL_VER}-b${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$APK" \
+            --target "$GITHUB_SHA" \
+            --title "米の世界 ${SHELL_VER}（第 ${GITHUB_RUN_NUMBER} 次打包）" \
+            --notes "安卓外壳 ${SHELL_VER} · 自带界面 ${UI_VER}
+
+          手机上下载 ${APK} 安装即可。以后界面更新走云端，打开 App 会自动提示，不用重装。"

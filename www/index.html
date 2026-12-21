@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<meta name="color-scheme" content="dark light">
+<title>米の世界</title>
+<style id="mi-shell-style">
+html,body{margin:0;background:#111318}
+#mi-shell-splash{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:#111318;transition:opacity .32s ease,visibility .32s ease}
+#mi-shell-splash.out{opacity:0;visibility:hidden}
+#mi-shell-splash svg{width:132px;height:132px;animation:mi-shell-breathe 1.6s ease-in-out infinite}
+#mi-shell-splash p{position:absolute;bottom:calc(64px + env(safe-area-inset-bottom));left:0;right:0;margin:0;text-align:center;color:#8f96a3;font:12px/1.6 system-ui,"Noto Sans SC","PingFang SC",sans-serif;letter-spacing:.12em}
+@keyframes mi-shell-breathe{0%,100%{transform:scale(1);opacity:.92}50%{transform:scale(1.045);opacity:1}}
+#mi-shell-toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,16px);z-index:2147483001;max-width:calc(100% - 32px);padding:11px 16px;border-radius:14px;background:#262a35;color:#e6e8ee;border:1px solid #3a4050;box-shadow:0 12px 32px rgba(0,0,0,.35);font:13px/1.5 system-ui,"Noto Sans SC","PingFang SC",sans-serif;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease}
+#mi-shell-toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#mi-shell-toast button{margin-left:10px;border:0;border-radius:10px;padding:5px 10px;background:#9182ff;color:#fff;font:inherit;font-weight:700}
+#mi-shell-fail{padding:28px 22px;color:#d9dce3;font:14px/1.7 system-ui,"Noto Sans SC","PingFang SC",sans-serif}
+#mi-shell-fail button{margin-top:12px;border:0;border-radius:12px;padding:10px 14px;background:#9182ff;color:#fff;font:inherit}
+</style>
+</head>
+<body>
+<div id="mi-shell-splash" aria-hidden="true">
+  <svg viewBox="0 0 512 512" role="img" aria-label="米の世界">
+    <circle cx="256" cy="256" r="130" fill="#20242c"/>
+    <path d="M256 116v280M116 256h280M158 158l196 196M354 158L158 354" stroke="#9182ff" stroke-width="24" stroke-linecap="round"/>
+    <circle cx="256" cy="256" r="31" fill="#d9dce3"/>
+  </svg>
+  <p>正在打开你的书房</p>
+</div>
+<div id="mi-shell-toast" role="status" aria-live="polite"></div>
+<script src="shell.js"></script>
+</body>
+</html>

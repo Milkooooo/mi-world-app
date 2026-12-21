@@ -1,0 +1,301 @@
+/*
+ * 米の世界 · 安卓外壳（阶段 0）
+ *
+ * 职责只有四件：
+ *  1. 启动：优先用已下载的云端界面，没有就用安装包自带的界面，保证断网也能打开。
+ *  2. 热更新：后台查询云端启用版本（mi-world-release），下载、校验后存进本机，提示切换。
+ *  3. 兜底：云端界面启动失败时，自动退回安装包自带版本，并暂时屏蔽那个坏版本。
+ *  4. 原生手感：启动图、状态栏颜色跟随星夜/云笺主题、安卓返回键。
+ *
+ * 界面本身（登录、同步、离线快照、编辑）全部由云端界面包负责，外壳不碰任何资料。
+ */
+'use strict';
+(function () {
+  const SHELL_VERSION = '0.12.0';
+  const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
+  const BUILTIN_URL = 'builtin/bundle.json';
+  const IDB_NAME = 'mi-shell';
+  const IDB_STORE = 'bundles';
+  const IDB_KEY = 'current';
+  const LS_BAD = 'mi_shell_bad_versions';
+  const LS_LAST_CHECK = 'mi_shell_last_check';
+  const CHECK_EVERY_MS = 30 * 60 * 1000;
+  const BAD_TTL_MS = 12 * 60 * 60 * 1000;
+  const HEALTH_WAIT_MS = 6000;
+  const FETCH_TIMEOUT_MS = 25000;
+
+  const Cap = window.Capacitor;
+  const Plugins = (Cap && Cap.Plugins) || {};
+  const isNative = !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform());
+
+  const splash = document.getElementById('mi-shell-splash');
+  const toastEl = document.getElementById('mi-shell-toast');
+  let running = null; // { version, source: 'builtin' | 'cloud' }
+  let checking = false;
+
+  window.__MI_SHELL__ = { version: SHELL_VERSION, get running() { return running; }, checkNow: () => checkForUpdate(true) };
+
+  /* ---------- 小工具 ---------- */
+  function readJSON(key, fallback) {
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; }
+  }
+  function writeJSON(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* 存储满了也不影响启动 */ }
+  }
+  function withTimeout(promise, ms, label) {
+    let t;
+    return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(label + '超时')), ms); })])
+      .finally(() => clearTimeout(t));
+  }
+  function validBundle(b) {
+    return !!b && typeof b.version === 'string' && b.version.length > 0 && b.version.length < 120 &&
+      typeof b.html === 'string' && b.html.length > 100 &&
+      typeof b.css === 'string' && b.css.length > 100 &&
+      typeof b.js === 'string' && b.js.length > 1000;
+  }
+
+  /* ---------- 坏版本名单（12 小时后自动解除，防止误判卡死） ---------- */
+  function badList() {
+    const now = Date.now();
+    return readJSON(LS_BAD, []).filter(x => x && x.version && now - (x.at || 0) < BAD_TTL_MS);
+  }
+  function isBad(version) { return badList().some(x => x.version === version); }
+  function markBad(version, reason) {
+    const list = badList().filter(x => x.version !== version);
+    list.push({ version, reason: String(reason || '').slice(0, 200), at: Date.now() });
+    writeJSON(LS_BAD, list);
+  }
+
+  /* ---------- 本机界面仓（IndexedDB） ---------- */
+  function idb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbDo(mode, fn) {
+    const db = await idb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, mode);
+        const req = fn(tx.objectStore(IDB_STORE));
+        tx.oncomplete = () => resolve(req && req.result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  const storedGet = () => idbDo('readonly', s => s.get(IDB_KEY)).catch(() => null);
+  const storedPut = b => idbDo('readwrite', s => s.put(b, IDB_KEY));
+  const storedDrop = () => idbDo('readwrite', s => s.delete(IDB_KEY)).catch(() => null);
+
+  /* ---------- 读取界面包 ---------- */
+  async function loadBuiltin() {
+    const r = await fetch(BUILTIN_URL, { cache: 'no-store' });
+    if (!r.ok) throw new Error('安装包自带界面读取失败 ' + r.status);
+    const b = await r.json();
+    if (!validBundle(b)) throw new Error('安装包自带界面不完整');
+    return b;
+  }
+  async function decodeRelease(row) {
+    if (!row || typeof row.bundle_b64 !== 'string') throw new Error(row && row.error ? row.error : '云端没有返回界面包');
+    const bin = Uint8Array.from(atob(row.bundle_b64), c => c.charCodeAt(0));
+    let text;
+    if (bin[0] === 0x1f && bin[1] === 0x8b) {
+      const stream = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+      text = await new Response(stream).text();
+    } else {
+      text = new TextDecoder().decode(bin);
+    }
+    const b = JSON.parse(text);
+    if (!b.version) b.version = row.version;
+    if (b.version !== row.version) throw new Error('界面包版本号对不上');
+    if (!validBundle(b)) throw new Error('界面包不完整');
+    return { version: b.version, html: b.html, css: b.css, js: b.js, notes: row.notes || '', updatedAt: row.updated_at || null, savedAt: Date.now() };
+  }
+
+  /* ---------- 启动界面 ---------- */
+  function inject(b) {
+    const style = document.createElement('style');
+    style.id = 'mi-bundle-css';
+    style.textContent = b.css;
+    document.head.appendChild(style);
+
+    const holder = document.createElement('div');
+    holder.innerHTML = b.html;
+    const frag = document.createDocumentFragment();
+    while (holder.firstChild) frag.appendChild(holder.firstChild);
+    document.body.insertBefore(frag, splash);
+
+    let thrown = null;
+    const onErr = e => { thrown = thrown || (e && (e.error || e.message)) || '未知错误'; };
+    window.addEventListener('error', onErr);
+    try {
+      const s = document.createElement('script');
+      s.textContent = b.js + '\n//# sourceURL=mi-ui-' + b.version.replace(/[^\w.-]/g, '_') + '.js';
+      document.body.appendChild(s);
+    } finally {
+      window.removeEventListener('error', onErr);
+    }
+    if (thrown) throw (thrown instanceof Error ? thrown : new Error(String(thrown)));
+  }
+
+  function hideSplash() {
+    splash.classList.add('out');
+    setTimeout(() => splash.remove(), 400);
+    if (Plugins.SplashScreen) Plugins.SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {});
+  }
+
+  function showFatal(message) {
+    hideSplash();
+    const box = document.createElement('div');
+    box.id = 'mi-shell-fail';
+    box.innerHTML = '<h2>米の世界没能打开</h2><p></p><button type="button">再试一次</button>';
+    box.querySelector('p').textContent = message;
+    box.querySelector('button').onclick = () => location.reload();
+    document.body.appendChild(box);
+  }
+
+  async function boot() {
+    let bundle = null;
+    let source = 'builtin';
+    const stored = await storedGet();
+    if (stored && validBundle(stored) && !isBad(stored.version)) { bundle = stored; source = 'cloud'; }
+    if (!bundle) bundle = await loadBuiltin();
+
+    try {
+      inject(bundle);
+    } catch (err) {
+      if (source === 'cloud') {
+        markBad(bundle.version, err && err.message);
+        await storedDrop();
+        location.reload();
+        return;
+      }
+      throw err;
+    }
+    running = { version: bundle.version, source };
+    document.documentElement.dataset.miShell = SHELL_VERSION;
+    hideSplash();
+    watchTheme();
+
+    // 健康检查：几秒内界面没有渲染出页面，就判定这个云端版本有问题，退回自带版本。
+    setTimeout(async () => {
+      const ok = !!document.querySelector('.page.active, #miApp, .app');
+      if (!ok && source === 'cloud') {
+        markBad(bundle.version, '启动后没有渲染出页面');
+        await storedDrop();
+        location.reload();
+      }
+    }, HEALTH_WAIT_MS);
+
+    setTimeout(() => checkForUpdate(false), 2500);
+  }
+
+  /* ---------- 热更新 ---------- */
+  function toast(text, actionLabel, action, ms) {
+    toastEl.textContent = text;
+    if (actionLabel) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = actionLabel;
+      b.onclick = () => { toastEl.classList.remove('show'); action(); };
+      toastEl.appendChild(b);
+    }
+    toastEl.classList.add('show');
+    clearTimeout(toast.t);
+    if (ms) toast.t = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+
+  async function checkForUpdate(manual) {
+    if (checking || !running) return;
+    const last = Number(localStorage.getItem(LS_LAST_CHECK) || 0);
+    if (!manual && Date.now() - last < 60 * 1000) return;
+    checking = true;
+    try {
+      const r = await withTimeout(fetch(RELEASE_URL, { cache: 'no-store' }), FETCH_TIMEOUT_MS, '检查更新');
+      const row = await r.json();
+      if (!r.ok) throw new Error(row && row.error ? row.error : '检查更新失败 ' + r.status);
+      localStorage.setItem(LS_LAST_CHECK, String(Date.now()));
+      if (!row.version || row.version === running.version) {
+        if (manual) toast('已经是最新界面 · ' + running.version, null, null, 2500);
+        return;
+      }
+      if (isBad(row.version)) return;
+      const stored = await storedGet();
+      if (!(stored && stored.version === row.version)) {
+        const b = await decodeRelease(row);
+        await storedPut(b);
+      }
+      toast('新界面 ' + row.version + ' 已下载好', '现在切换', () => location.reload());
+    } catch (err) {
+      if (manual) toast('这次没连上云端，先用手机里的版本', null, null, 3000);
+    } finally {
+      checking = false;
+    }
+  }
+
+  /* ---------- 状态栏跟随主题 ---------- */
+  function hexToRgb(c) {
+    const m = String(c || '').trim().match(/^#?([0-9a-f]{6})$/i);
+    if (m) { const n = parseInt(m[1], 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+    const r = String(c || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    return r ? [+r[1], +r[2], +r[3]] : null;
+  }
+  function syncStatusBar() {
+    if (!Plugins.StatusBar) return;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const color = (meta && meta.getAttribute('content')) || getComputedStyle(document.body).backgroundColor;
+    const rgb = hexToRgb(color);
+    if (!rgb) return;
+    const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+    const light = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) > 150;
+    if (syncStatusBar.last === hex) return;
+    syncStatusBar.last = hex;
+    Plugins.StatusBar.setBackgroundColor({ color: hex }).catch(() => {});
+    Plugins.StatusBar.setStyle({ style: light ? 'LIGHT' : 'DARK' }).catch(() => {});
+  }
+  function watchTheme() {
+    syncStatusBar();
+    const mo = new MutationObserver(() => syncStatusBar());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mi-theme', 'class'] });
+    mo.observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content'] });
+  }
+
+  /* ---------- 安卓返回键：先关弹层，再回首页，最后退到后台 ---------- */
+  function visible(el) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
+  }
+  function handleBack() {
+    const open = [...document.querySelectorAll('dialog[open]')].pop();
+    if (open) {
+      const close = open.querySelector('.close');
+      if (close) close.click(); else open.close();
+      return;
+    }
+    const closers = [...document.querySelectorAll('#miCommandClose, [aria-label="关闭大图"], [aria-label="关闭搜索"], [aria-label="关闭"]')].filter(visible);
+    if (closers.length) { closers[closers.length - 1].click(); return; }
+    const active = document.querySelector('.page.active');
+    if (active && active.id && active.id !== 'homePage' && active.id !== 'authPage') {
+      const home = document.querySelector('[data-go="homePage"]');
+      if (home) { home.click(); return; }
+    }
+    if (Plugins.App) Plugins.App.minimizeApp().catch(() => {});
+  }
+
+  if (isNative && Plugins.App) {
+    Plugins.App.addListener('backButton', handleBack);
+    Plugins.App.addListener('resume', () => {
+      const last = Number(localStorage.getItem(LS_LAST_CHECK) || 0);
+      if (Date.now() - last > CHECK_EVERY_MS) checkForUpdate(false);
+    });
+  }
+  window.__MI_SHELL__.back = handleBack;
+
+  boot().catch(err => showFatal((err && err.message) || String(err)));
+})();
