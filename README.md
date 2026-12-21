@@ -40,16 +40,18 @@ scripts/shell-smoke.mjs   外壳自动化测试（首次启动 / 新版本 / 断
 
 ## 签名钥匙
 
-正式包用同一把钥匙签名，手机才能覆盖安装更新。钥匙只放在仓库的加密 Secrets 里：
+正式包用同一把钥匙签名，手机才能覆盖安装更新。
+
+钥匙以**加密包**的形式放在 `signing/mi-signing.tgz.enc`（AES-256-CBC，PBKDF2 60 万轮）。没有解锁口令，这个文件就是一堆乱码。打包时用仓库 Secret 里的口令解开：
 
 | Secret | 内容 |
 |---|---|
-| `MI_KEYSTORE_BASE64` | 钥匙文件的 base64 |
-| `MI_KEYSTORE_PASSWORD` | 钥匙库密码 |
-| `MI_KEY_ALIAS` | 别名 |
-| `MI_KEY_PASSWORD` | 钥匙密码 |
+| `MI_SIGNING_UNLOCK` | 解锁口令（40 个字符） |
 
-没有配置 Secrets 时只会打调试包。钥匙的备份由仓库主人自行保管，**仓库里永远不放钥匙文件**（`npm run check` 会拦）。
+也可以不用加密包，改填四个 Secret：`MI_KEYSTORE_BASE64`、`MI_KEYSTORE_PASSWORD`、`MI_KEY_ALIAS`、`MI_KEY_PASSWORD`。两种都没配时只会打调试包。
+
+解锁口令和钥匙原件的备份由仓库主人自行保管，**仓库里永远不放未加密的钥匙文件**（`npm run check` 会拦 `.jks / .keystore / .p12 / .pem`）。
+如果口令泄露：换一把新钥匙重新加密即可，但已安装的旧版需要卸载重装一次。
 
 ## 本地开发
 

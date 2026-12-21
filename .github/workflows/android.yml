@@ -53,22 +53,45 @@ jobs:
 
       - name: 准备签名钥匙
         env:
+          UNLOCK: ${{ secrets.MI_SIGNING_UNLOCK }}
           KS_B64: ${{ secrets.MI_KEYSTORE_BASE64 }}
+          KS_PW: ${{ secrets.MI_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.MI_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.MI_KEY_PASSWORD }}
         run: |
-          if [ -z "$KS_B64" ]; then
-            echo "::warning::没有配置签名钥匙 Secrets，这次只打调试包（不能覆盖安装正式版）"
+          set -euo pipefail
+          umask 077
+          if [ -n "${UNLOCK:-}" ] && [ -f signing/mi-signing.tgz.enc ]; then
+            # 方式一：仓库里的加密钥匙包 + 一个解锁口令
+            mkdir -p "$RUNNER_TEMP/signing"
+            printf '%s' "$UNLOCK" > "$RUNNER_TEMP/unlock"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 \
+              -in signing/mi-signing.tgz.enc -pass file:"$RUNNER_TEMP/unlock" \
+              | tar -xzf - -C "$RUNNER_TEMP/signing"
+            rm -f "$RUNNER_TEMP/unlock"
+            prop() { grep "^$1=" "$RUNNER_TEMP/signing/keystore.properties" | cut -d= -f2-; }
+            KS_PW=$(prop storePassword); KS_ALIAS=$(prop keyAlias); KEY_PW=$(prop keyPassword)
+            KS_FILE="$RUNNER_TEMP/signing/release.jks"
+          elif [ -n "${KS_B64:-}" ]; then
+            # 方式二：四个独立 Secrets
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/mi-release.jks"
+            KS_FILE="$RUNNER_TEMP/mi-release.jks"
+          else
+            echo "::warning::没有配置签名 Secrets，这次只打调试包（不能覆盖安装正式版）"
             echo "MI_BUILD=debug" >> "$GITHUB_ENV"
             exit 0
           fi
-          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/mi-release.jks"
-          echo "MI_KEYSTORE_PATH=$RUNNER_TEMP/mi-release.jks" >> "$GITHUB_ENV"
-          echo "MI_BUILD=release" >> "$GITHUB_ENV"
+          echo "::add-mask::$KS_PW"
+          echo "::add-mask::$KEY_PW"
+          {
+            echo "MI_KEYSTORE_PATH=$KS_FILE"
+            echo "MI_KEYSTORE_PASSWORD=$KS_PW"
+            echo "MI_KEY_ALIAS=$KS_ALIAS"
+            echo "MI_KEY_PASSWORD=$KEY_PW"
+            echo "MI_BUILD=release"
+          } >> "$GITHUB_ENV"
 
       - name: 打包
-        env:
-          MI_KEYSTORE_PASSWORD: ${{ secrets.MI_KEYSTORE_PASSWORD }}
-          MI_KEY_ALIAS: ${{ secrets.MI_KEY_ALIAS }}
-          MI_KEY_PASSWORD: ${{ secrets.MI_KEY_PASSWORD }}
         run: |
           SHELL_VER=$(node -p "require('./package.json').version")
           UI_VER=$(node -p "require('./www/builtin/bundle.json').version")
