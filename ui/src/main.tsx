@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { RootBoundary } from './components/RootBoundary';
 import './styles/app.css';
 
 function mount() {
@@ -10,7 +11,7 @@ function mount() {
     document.body.appendChild(el);
   }
   el.classList.add('app');
-  createRoot(el).render(<App />);
+  createRoot(el).render(<RootBoundary><App /></RootBoundary>);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);

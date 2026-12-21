@@ -11,9 +11,15 @@ on:
       - 'ui/**'
       - 'www/**'
   workflow_dispatch:
+    inputs:
+      beta:
+        description: '测试全部通过后，发布到测试渠道'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  id-token: write   # 发测试版时，用 GitHub 签发的身份证明代替口令
 
 concurrency:
   group: ui-${{ github.ref }}
@@ -42,7 +48,9 @@ jobs:
         run: npm run typecheck
 
       - name: 打界面包
-        run: npm run build
+        run: |
+          echo "MI_UI_VERSION=$(node -p "require('./package.json').version")+${{ github.run_number }}" >> "$GITHUB_ENV"
+          MI_UI_VERSION="$(node -p "require('./package.json').version")+${{ github.run_number }}" npm run build
 
       - name: 准备测试浏览器
         run: npx playwright install --with-deps chromium
@@ -62,3 +70,31 @@ jobs:
             ui/shots/
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: 发布到测试渠道（提交说明里带 [测试版]，或手动运行时勾选）
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' && inputs.beta || github.event_name == 'push' && contains(github.event.head_commit.message, '[测试版]'))
+        run: |
+          set -euo pipefail
+          FN="https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release"
+          # 一次性身份证明，云端只认本仓库 main 分支；只能写测试渠道，正式版不会被改动
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mi-world-release" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          gzip -9 -n -c dist/bundle.json > dist/bundle.json.gz
+          NOTES=$(git log -1 --pretty=%s | sed -E 's/ *\[(测试版|发布)\] *//g')
+          enc() { jq -rn --arg v "$1" '$v|@uri'; }
+          Q="version=$(enc "$MI_UI_VERSION")&notes=$(enc "$NOTES")"
+          for i in 1 2 3; do
+            if curl -sS --fail-with-body --max-time 120 -X POST "$FN?$Q" \
+                 -H "Expect:" \
+                 -H "Authorization: Bearer $TOKEN" \
+                 -H "Content-Type: application/gzip" \
+                 --data-binary @dist/bundle.json.gz -o resp.json; then
+              jq -r '"已发布到测试渠道：\(.version)（\(.bytes) 字节）"' resp.json
+              echo "- 测试渠道：已发布 $MI_UI_VERSION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            cat resp.json 2>/dev/null || true
+            sleep $((i * 10))
+          done
+          echo "::error::测试版没发布上去"
+          exit 1

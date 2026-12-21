@@ -17,13 +17,15 @@
 
 ## 阶段 1 进行中：React 新界面（`ui/`）
 
-新界面打成和旧界面同样格式的界面包，外壳直接就能跑。本机登录状态和档案缓存跟旧界面共用，切换时不用重新登录。进度和功能对齐清单见 [docs/phase1.md](docs/phase1.md)。新界面转正以前，App 里用的仍是旧界面。
+新界面打成和旧界面同样格式的界面包，外壳直接就能跑。本机登录状态和档案缓存跟旧界面共用，切换时不用重新登录。进度和功能对齐清单见 [docs/phase1.md](docs/phase1.md)。
+
+新界面转正以前，所有人默认用的仍是旧界面（正式渠道）。新界面放在**测试渠道**：外壳 0.14.0 起会提示一次「试试看」，在新界面的「设置 → 界面版本」随时可以切回旧界面。提交说明里带 `[测试版]` 推到 main，测试全部通过后会自动发布到测试渠道（只能写测试渠道，正式版不会被改动）。
 
 ## 目录
 
 ```
 www/index.html            外壳页面（启动动画、更新提示）
-www/shell.js              外壳逻辑：启动 / 热更新 / 兜底 / 状态栏 / 返回键
+www/shell.js              外壳逻辑：启动 / 热更新（正式 / 测试渠道）/ 兜底 / 状态栏 / 返回键
 www/builtin/bundle.json   安装包自带的界面包（{version, html, css, js}）
 android/                  Capacitor 生成的安卓工程
 assets/                   图标与启动图源文件（八芒星）
@@ -32,6 +34,7 @@ scripts/check.mjs         打包前体检（含“钥匙文件不准进仓库”
 scripts/shell-smoke.mjs   外壳自动化测试（首次启动 / 新版本 / 断网 / 坏版本 / 返回键 / 系统栏 / 安装包更新）
 android/app/src/main/java/com/miworld/archive/MiShellPlugin.java  原生小插件：系统栏上色、下载并安装新安装包
 supabase/functions/mi-world-apk/  云端安装包接口（已部署到 Supabase；改了要重新部署）
+supabase/functions/mi-world-release/  云端界面版本接口（正式 / 测试渠道；已部署）
 ui/                       阶段 1 的 React 新界面（Vite + TypeScript）
 ui/src/data/              登录、续期、同步、本机档案缓存
 ui/scripts/pack.mjs       把构建结果装成界面包 ui/dist/bundle.json

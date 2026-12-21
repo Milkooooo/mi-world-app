@@ -17,6 +17,10 @@ const pack = b => ({ version: b.version, bundle_b64: zlib.gzipSync(Buffer.from(J
 
 const newer = { ...builtin, version: '9.9.9-test', html: builtin.html.replace('米の世界', '米の世界<i id="cloud-marker"></i>') };
 const broken = { ...builtin, version: '6.6.6-broken', js: 'throw new Error("故意弄坏的界面");' + builtin.js };
+const beta = { ...builtin, version: '2.0.0-beta-test', html: builtin.html.replace('米の世界', '米の世界<i id="beta-marker"></i>') };
+const betaBroken = { ...builtin, version: '2.0.1-beta-broken', js: 'throw new Error("故意弄坏的测试版");' + builtin.js };
+let betaMode = 'none';
+let releaseHits = [];
 
 let releaseMode = 'same';
 let apkMode = 'none';
@@ -38,7 +42,14 @@ await ctx.route('**/*', async r => {
     return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
   }
   if (u.href.startsWith(RELEASE)) {
+    releaseHits.push(u.search);
     if (releaseMode === 'live') return r.continue();
+    if (u.searchParams.get('channel') === 'beta' && betaMode !== 'none') {
+      const b = betaMode === 'broken' ? betaBroken : beta;
+      const row = { ...pack(b), channel: 'beta' };
+      if (u.searchParams.get('meta') === '1') delete row.bundle_b64;
+      return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(row) });
+    }
     if (releaseMode === 'offline') return r.abort('internetdisconnected');
     const body = releaseMode === 'newer' ? pack(newer) : releaseMode === 'broken' ? pack(broken) : pack(builtin);
     return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
@@ -59,7 +70,7 @@ await ctx.addInitScript(() => {
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-const state = () => page.evaluate(() => ({ running: window.__MI_SHELL__ && window.__MI_SHELL__.running, page: document.querySelector('.page.active')?.id, splash: !!document.getElementById('mi-shell-splash'), toast: document.getElementById('mi-shell-toast')?.textContent, toastShown: document.getElementById('mi-shell-toast')?.classList.contains('show'), marker: !!document.getElementById('cloud-marker'), bad: localStorage.getItem('mi_shell_bad_versions') }));
+const state = () => page.evaluate(() => ({ running: window.__MI_SHELL__ && window.__MI_SHELL__.running, page: document.querySelector('.page.active')?.id, splash: !!document.getElementById('mi-shell-splash'), toast: document.getElementById('mi-shell-toast')?.textContent, toastShown: document.getElementById('mi-shell-toast')?.classList.contains('show'), marker: !!document.getElementById('cloud-marker'), beta: !!document.getElementById('beta-marker'), channel: localStorage.getItem('mi_shell_channel'), bad: localStorage.getItem('mi_shell_bad_versions') }));
 const settle = ms => page.waitForTimeout(ms);
 
 // 1 首次启动：用安装包自带界面，云端版本相同不打扰
@@ -150,7 +161,40 @@ await page.evaluate(() => window.__MI_SHELL__.checkApk()); await settle(400);
 s = await state();
 check('安装包已是最新时手动查会说一声', /安装包已是最新 · 0\.13\.0$/.test(s.toast || ''), s.toast);
 
-// 7 真实云端（可选）
+// 7 测试版渠道：提示试用 → × 一天内不再提示 → 试试看 → 检查更新走测试版 → 切回正式版 → 坏测试版自动回正式版
+releaseMode = 'same'; betaMode = 'on'; releaseHits = [];
+await page.evaluate(() => { localStorage.removeItem('mi_shell_beta_snooze'); return window.__MI_SHELL__.checkBeta(); }); await settle(600);
+s = await state();
+check('有测试版时提示试用', s.toastShown && /新界面测试版 2\.0\.0-beta-test 可以试用了/.test(s.toast || ''), s.toast);
+check('提示前只查版本信息，不下载整个界面包', releaseHits.includes('?channel=beta&meta=1'), releaseHits.join(','));
+await page.click('#mi-shell-toast button.x'); await settle(200);
+const snooze = await page.evaluate(() => Number(localStorage.getItem('mi_shell_beta_snooze')) - Date.now());
+check('点 × 后一天内不再提示', snooze > 23 * 3600e3, String(snooze));
+await page.reload(); await settle(8500);
+s = await state();
+check('重开后没再弹测试版提示', !(s.toastShown && /测试版/.test(s.toast || '')), s.toast);
+await page.evaluate(() => window.__MI_SHELL__.checkBeta()); await settle(600);
+await page.click('#mi-shell-toast button:not(.x)'); await settle(4500);
+s = await state();
+check('点“试试看”切到测试版界面', s.running?.version === '2.0.0-beta-test' && s.running?.channel === 'beta' && s.beta && s.channel === 'beta', JSON.stringify({ r: s.running, ch: s.channel }));
+releaseHits = [];
+await page.evaluate(() => { localStorage.removeItem('mi_shell_last_check'); return window.__MI_SHELL__.checkNow(); }); await settle(800);
+s = await state();
+check('测试版渠道检查更新走测试版', releaseHits.includes('?channel=beta'), releaseHits.join(','));
+check('测试版已是最新时手动查会说一声', /已经是最新界面 · 2\.0\.0-beta-test/.test(s.toast || ''), s.toast);
+await page.evaluate(() => { window.__MI_SHELL__.setChannel('stable'); }); await settle(4500);
+s = await state();
+check('切回正式版', s.running?.source === 'builtin' && s.running?.channel === 'stable' && !s.beta && s.channel === 'stable', JSON.stringify({ r: s.running, ch: s.channel }));
+betaMode = 'broken';
+await page.evaluate(() => { window.__MI_SHELL__.setChannel('beta'); }); await settle(9000);
+s = await state();
+check('测试版打不开时自动回正式版', s.running?.source === 'builtin' && s.channel === 'stable' && /2\.0\.1-beta-broken/.test(s.bad || ''), JSON.stringify({ r: s.running, ch: s.channel }));
+betaMode = 'none';
+await page.evaluate(() => window.__MI_SHELL__.checkBeta()); await settle(600);
+s = await state();
+check('没有测试版时手动查会说一声', /现在没有可以试用的测试版/.test(s.toast || ''), s.toast);
+
+// 8 真实云端（可选）
 if (live) {
   releaseMode = 'live';
   await page.evaluate(() => { localStorage.clear(); return new Promise(r => { const q = indexedDB.deleteDatabase('mi-shell'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });
@@ -161,7 +205,7 @@ if (live) {
   check('真实云端：下载并解码启用版本', s.toastShown && /已下载好/.test(s.toast || ''), s.toast);
 }
 
-const unexpected = errors.filter(e => !/故意弄坏的界面/.test(e));
+const unexpected = errors.filter(e => !/故意弄坏的(界面|测试版)/.test(e));
 check('没有意外脚本错误', unexpected.length === 0, unexpected.slice(0, 3).join(' | '));
 await browser.close();
 for (const [st, n, x] of results) console.log(st, n, x ? '· ' + x.slice(0, 160) : '');

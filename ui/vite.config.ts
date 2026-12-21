@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [react()],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
-    __MI_UI_VERSION__: JSON.stringify(pkg.version),
+    // 发测试版时 CI 会带上构建号（例如 2.0.0-alpha.1+15），每次发布版本号都不同，手机才认得出有更新
+    __MI_UI_VERSION__: JSON.stringify(process.env.MI_UI_VERSION || pkg.version),
   },
   build: {
     target: 'es2020',

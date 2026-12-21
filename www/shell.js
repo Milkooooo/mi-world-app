@@ -4,6 +4,7 @@
  * 职责只有四件：
  *  1. 启动：优先用已下载的云端界面，没有就用安装包自带的界面，保证断网也能打开。
  *  2. 热更新：后台查询云端启用版本（mi-world-release），下载、校验后存进本机，提示切换。
+ *     界面分两个渠道：正式版（默认）和测试版（自己选了“试试看”才用，随时能切回来）。
  *     安装包本身（原生那层）有新版时，查 mi-world-apk，App 里一键下载并调起系统安装。
  *  3. 兜底：云端界面启动失败时，自动退回安装包自带版本，并暂时屏蔽那个坏版本。
  *  4. 原生手感：启动图、系统栏不压住界面且颜色跟随星夜/云笺主题、安卓返回键。
@@ -22,6 +23,8 @@
   const LS_BAD = 'mi_shell_bad_versions';
   const LS_LAST_CHECK = 'mi_shell_last_check';
   const LS_APK_CHECK = 'mi_shell_apk_check';
+  const LS_CHANNEL = 'mi_shell_channel';            // 'beta' = 在用测试版界面；其它 = 正式版
+  const LS_BETA_SNOOZE = 'mi_shell_beta_snooze';    // 点了 × 以后，这个时间之前不再提示测试版
   const CHECK_EVERY_MS = 30 * 60 * 1000;
   const BAD_TTL_MS = 12 * 60 * 60 * 1000;
   const HEALTH_WAIT_MS = 6000;
@@ -53,7 +56,15 @@
   fixViewport();
   new MutationObserver(fixViewport).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content', 'name'] });
 
-  window.__MI_SHELL__ = { version: SHELL_VERSION, get running() { return running; }, checkNow: () => checkForUpdate(true), checkApk: () => checkApkUpdate(true) };
+  window.__MI_SHELL__ = {
+    version: SHELL_VERSION,
+    get running() { return running; },
+    get channel() { return channel(); },
+    checkNow: () => checkForUpdate(true),
+    checkApk: () => checkApkUpdate(true),
+    checkBeta: () => offerBeta(99),
+    setChannel: ch => setChannel(ch),
+  };
 
   /* ---------- 小工具 ---------- */
   function readJSON(key, fallback) {
@@ -66,6 +77,15 @@
     let t;
     return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(label + '超时')), ms); })])
       .finally(() => clearTimeout(t));
+  }
+  function channel() {
+    try { return localStorage.getItem(LS_CHANNEL) === 'beta' ? 'beta' : 'stable'; } catch (e) { return 'stable'; }
+  }
+  function releaseUrl(ch, metaOnly) {
+    const q = [];
+    if (ch === 'beta') q.push('channel=beta');
+    if (metaOnly) q.push('meta=1');
+    return RELEASE_URL + (q.length ? '?' + q.join('&') : '');
   }
   function validBundle(b) {
     return !!b && typeof b.version === 'string' && b.version.length > 0 && b.version.length < 120 &&
@@ -133,7 +153,7 @@
     if (!b.version) b.version = row.version;
     if (b.version !== row.version) throw new Error('界面包版本号对不上');
     if (!validBundle(b)) throw new Error('界面包不完整');
-    return { version: b.version, html: b.html, css: b.css, js: b.js, notes: row.notes || '', updatedAt: row.updated_at || null, savedAt: Date.now() };
+    return { version: b.version, html: b.html, css: b.css, js: b.js, notes: row.notes || '', updatedAt: row.updated_at || null, channel: row.channel === 'beta' ? 'beta' : 'stable', savedAt: Date.now() };
   }
 
   /* ---------- 启动界面 ---------- */
@@ -190,13 +210,14 @@
     } catch (err) {
       if (source === 'cloud') {
         markBad(bundle.version, err && err.message);
+        if (bundle.channel === 'beta') localStorage.setItem(LS_CHANNEL, 'stable'); // 测试版打不开就自动回正式版
         await storedDrop();
         location.reload();
         return;
       }
       throw err;
     }
-    running = { version: bundle.version, source };
+    running = { version: bundle.version, source, channel: bundle.channel === 'beta' ? 'beta' : 'stable' };
     document.documentElement.dataset.miShell = SHELL_VERSION;
     hideSplash();
     watchTheme();
@@ -206,6 +227,7 @@
       const ok = !!document.querySelector('.page.active, #miApp, .app');
       if (!ok && source === 'cloud') {
         markBad(bundle.version, '启动后没有渲染出页面');
+        if (bundle.channel === 'beta') localStorage.setItem(LS_CHANNEL, 'stable');
         await storedDrop();
         location.reload();
       }
@@ -213,10 +235,11 @@
 
     setTimeout(() => checkForUpdate(false), 2500);
     setTimeout(() => checkApkUpdate(false), 4000);
+    setTimeout(() => offerBeta(0), 7000);
   }
 
   /* ---------- 热更新 ---------- */
-  function toast(text, actionLabel, action, ms) {
+  function toast(text, actionLabel, action, ms, onDismiss) {
     toastEl.textContent = text;
     if (actionLabel) {
       const b = document.createElement('button');
@@ -230,7 +253,7 @@
         x.className = 'x';
         x.setAttribute('aria-label', '先不');
         x.textContent = '×';
-        x.onclick = () => toastEl.classList.remove('show');
+        x.onclick = () => { toastEl.classList.remove('show'); if (onDismiss) onDismiss(); };
         toastEl.appendChild(x);
       }
     }
@@ -245,7 +268,7 @@
     if (!manual && Date.now() - last < 60 * 1000) return;
     checking = true;
     try {
-      const r = await withTimeout(fetch(RELEASE_URL, { cache: 'no-store' }), FETCH_TIMEOUT_MS, '检查更新');
+      const r = await withTimeout(fetch(releaseUrl(channel()), { cache: 'no-store' }), FETCH_TIMEOUT_MS, '检查更新');
       const row = await r.json();
       if (!r.ok) throw new Error(row && row.error ? row.error : '检查更新失败 ' + r.status);
       localStorage.setItem(LS_LAST_CHECK, String(Date.now()));
@@ -264,6 +287,59 @@
       if (manual) toast('这次没连上云端，先用手机里的版本', null, null, 3000);
     } finally {
       checking = false;
+    }
+  }
+
+  /* ---------- 测试版界面：提示一次“试试看”，随时切回正式版 ---------- */
+  async function offerBeta(tries) {
+    if (!running || channel() === 'beta') return;
+    const manual = tries >= 99;
+    if (!manual && Date.now() < Number(localStorage.getItem(LS_BETA_SNOOZE) || 0)) return;
+    // 别的提示（新安装包、新界面）正在显示时先等等，不抢
+    if (!manual && (toastEl.classList.contains('show') || apkState === 'downloading' || apkState === 'waiting-permission')) {
+      if (tries < 6) setTimeout(() => offerBeta(tries + 1), 5000);
+      return;
+    }
+    try {
+      const r = await withTimeout(fetch(releaseUrl('beta', true), { cache: 'no-store' }), FETCH_TIMEOUT_MS, '查询测试版');
+      const row = await r.json();
+      if (!r.ok || row.fallback || row.channel !== 'beta' || !row.version || row.version === running.version || isBad(row.version)) {
+        if (manual) toast('现在没有可以试用的测试版', null, null, 2500);
+        return;
+      }
+      toast('新界面测试版 ' + row.version + ' 可以试用了，随时能切回来', '试试看', () => setChannel('beta'), 0,
+        () => localStorage.setItem(LS_BETA_SNOOZE, String(Date.now() + 24 * 60 * 60 * 1000)));
+    } catch (err) {
+      if (manual) toast('这次没连上云端，稍后再试', null, null, 3000);
+    }
+  }
+
+  async function setChannel(ch) {
+    const next = ch === 'beta' ? 'beta' : 'stable';
+    const prev = channel();
+    localStorage.setItem(LS_CHANNEL, next);
+    localStorage.removeItem(LS_LAST_CHECK);
+    if (next === 'stable') {
+      // 回到安装包自带的正式版；启动后照常检查有没有更新的正式版
+      const stored = await storedGet();
+      if (stored && stored.channel === 'beta') await storedDrop();
+      location.reload();
+      return true;
+    }
+    toast('正在下载新界面测试版…');
+    try {
+      const r = await withTimeout(fetch(releaseUrl('beta'), { cache: 'no-store' }), FETCH_TIMEOUT_MS, '下载测试版');
+      const row = await r.json();
+      if (!r.ok) throw new Error(row && row.error ? row.error : '下载失败 ' + r.status);
+      if (row.fallback || row.channel !== 'beta') throw new Error('现在没有测试版');
+      if (isBad(row.version)) throw new Error('这个测试版刚才没能正常启动，先不切换');
+      await storedPut(await decodeRelease(row));
+      location.reload();
+      return true;
+    } catch (err) {
+      localStorage.setItem(LS_CHANNEL, prev);
+      toast('没切换成功：' + ((err && err.message) || err), null, null, 4000);
+      return false;
     }
   }
 

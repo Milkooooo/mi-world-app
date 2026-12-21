@@ -210,6 +210,7 @@ await page.evaluate(() => window.__MI_SHELL__.back());
 await settle(200);
 check('返回键先关弹层', await page.evaluate(() => !document.querySelector('dialog[open]') && document.querySelector('.page.active')?.id === 'homePage'));
 await page.click('#miSettingsBtn');
+check('设置里有“界面版本”可以切换渠道', /你在用正式版界面/.test((await text('#miChannel'))[0] || ''), (await text('#miChannel'))[0]);
 await page.fill('dialog[open] input[aria-label="称呼"]', '小测');
 await page.click('dialog[open] .row .primary');
 await page.waitForFunction(() => /以后就叫你/.test(document.querySelector('dialog[open]')?.textContent || ''), null, { timeout: 4000 }).catch(() => {});

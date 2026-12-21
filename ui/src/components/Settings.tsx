@@ -7,7 +7,7 @@ import { READING_SIZES } from '../lib/theme';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
 
-type Shell = { version?: string; checkNow?: () => void; checkApk?: () => void };
+type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => void; checkApk?: () => void; setChannel?: (ch: 'beta' | 'stable') => Promise<boolean> };
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
 
 export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -72,6 +72,17 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
           </div>
         )}
       </div>
+      {s?.setChannel && (
+        <div className="dsec" id="miChannel">
+          <h4>界面版本</h4>
+          <p className="muted small">
+            {s.channel === 'beta'
+              ? '你在用新界面测试版。哪里不顺手，随时切回旧界面，资料和登录都不受影响。'
+              : '你在用正式版界面。'}
+          </p>
+          <button onClick={() => s.setChannel?.(s.channel === 'beta' ? 'stable' : 'beta')}>{s.channel === 'beta' ? '切回旧界面' : '试用新界面测试版'}</button>
+        </div>
+      )}
       <div className="dsec">
         <h4>账号</h4>
         <p className="muted small">{session?.user.email || ''}</p>
