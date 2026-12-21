@@ -9,6 +9,8 @@ const { chromium } = require('playwright');
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'www');
 const RELEASE = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
+const APK = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk';
+const APK_META = { version: '0.13.9+99', code: 200, size: 1572864, sha256: 'ab'.repeat(32), notes: '测试', url: 'https://example.invalid/mi-world.apk' };
 const builtin = JSON.parse(fs.readFileSync(path.join(root, 'builtin/bundle.json'), 'utf8'));
 const live = process.argv.includes('--live');
 const pack = b => ({ version: b.version, bundle_b64: zlib.gzipSync(Buffer.from(JSON.stringify(b))).toString('base64'), updated_at: new Date().toISOString(), notes: 'test' });
@@ -17,6 +19,7 @@ const newer = { ...builtin, version: '9.9.9-test', html: builtin.html.replace('�
 const broken = { ...builtin, version: '6.6.6-broken', js: 'throw new Error("故意弄坏的界面");' + builtin.js };
 
 let releaseMode = 'same';
+let apkMode = 'none';
 const results = [];
 const check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, extra]); };
 
@@ -29,6 +32,11 @@ await ctx.route('**/*', async r => {
     const f = path.join(root, decodeURIComponent(u.pathname.slice(1)) || 'index.html');
     return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
   }
+  if (u.href.startsWith(APK)) {
+    if (apkMode === 'none') return r.fulfill({ status: 404, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"error":"云端还没有安装包"}' });
+    const body = apkMode === 'same' ? { ...APK_META, code: 100 } : APK_META;
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+  }
   if (u.href.startsWith(RELEASE)) {
     if (releaseMode === 'live') return r.continue();
     if (releaseMode === 'offline') return r.abort('internetdisconnected');
@@ -40,7 +48,13 @@ await ctx.route('**/*', async r => {
 // 模拟原生外壳插件：记录外壳要求的系统栏颜色
 await ctx.addInitScript(() => {
   window.__barsCalls = [];
-  window.Capacitor = { isNativePlatform: () => false, Plugins: { MiShell: { setBarsColor: o => { window.__barsCalls.push(o); return Promise.resolve(); } } } };
+  window.__apk = { calls: [], mode: 'installing', listeners: [] };
+  window.Capacitor = { isNativePlatform: () => false, Plugins: { MiShell: {
+    setBarsColor: o => { window.__barsCalls.push(o); return Promise.resolve(); },
+    getAppInfo: () => Promise.resolve({ versionCode: 100, versionName: '0.13.0+7', canInstall: true, sdk: 36 }),
+    addListener: (ev, cb) => { window.__apk.listeners.push(cb); return { remove() { window.__apk.listeners = window.__apk.listeners.filter(f => f !== cb); } }; },
+    installApk: o => { window.__apk.calls.push(o); window.__apk.listeners.forEach(cb => cb({ loaded: 50, total: 100 })); return new Promise(r => setTimeout(() => r({ status: window.__apk.mode }), 400)); },
+  } } };
 });
 const page = await ctx.newPage();
 const errors = [];
@@ -109,7 +123,34 @@ check('屏蔽期间不再提示坏版本', !s.toastShown, s.toast);
 const backOk = await page.evaluate(() => { const d = document.getElementById('dlg'); if (!d) return 'no-dlg'; d.showModal(); window.__MI_SHELL__.back(); return d.open ? 'still-open' : 'closed'; });
 check('返回键先关掉对话框', backOk === 'closed', backOk);
 
-// 6 真实云端（可选）
+// 6 安装包更新（App 内一键更新）
+apkMode = 'newer';
+await page.evaluate(() => window.__MI_SHELL__.checkApk()); await settle(400);
+s = await state();
+check('发现新安装包并提示', s.toastShown && /安装包 0\.13\.9 可以更新了（1\.5 MB）/.test(s.toast || ''), s.toast);
+await page.click('#mi-shell-toast button.x'); await settle(300);
+s = await state();
+check('提示可以点 × 先关掉', !s.toastShown, s.toast);
+await page.evaluate(() => window.__MI_SHELL__.checkApk()); await settle(400);
+await page.click('#mi-shell-toast button:not(.x)'); await settle(150);
+s = await state();
+check('下载时显示进度', /正在下载新安装包 50%/.test(s.toast || ''), s.toast);
+await settle(700);
+const apkCalls = await page.evaluate(() => window.__apk.calls);
+s = await state();
+check('交给原生下载安装（带地址和校验值）', apkCalls.length === 1 && apkCalls[0].url === APK_META.url && apkCalls[0].sha256 === APK_META.sha256, JSON.stringify(apkCalls));
+check('提示去系统安装界面点更新', /系统安装界面/.test(s.toast || ''), s.toast);
+await page.evaluate(() => { window.__apk.mode = 'need-permission'; window.__apk.calls = []; });
+await page.evaluate(() => window.__MI_SHELL__.checkApk()); await settle(400);
+await page.click('#mi-shell-toast button:not(.x)'); await settle(800);
+s = await state();
+check('第一次没有安装权限时引导去设置', /允许「米の世界」安装应用/.test(s.toast || ''), s.toast);
+apkMode = 'same';
+await page.evaluate(() => window.__MI_SHELL__.checkApk()); await settle(400);
+s = await state();
+check('安装包已是最新时手动查会说一声', /安装包已是最新 · 0\.13\.0$/.test(s.toast || ''), s.toast);
+
+// 7 真实云端（可选）
 if (live) {
   releaseMode = 'live';
   await page.evaluate(() => { localStorage.clear(); return new Promise(r => { const q = indexedDB.deleteDatabase('mi-shell'); q.onsuccess = q.onerror = q.onblocked = () => r(); }); });

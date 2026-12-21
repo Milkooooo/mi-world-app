@@ -4,6 +4,7 @@
  * 职责只有四件：
  *  1. 启动：优先用已下载的云端界面，没有就用安装包自带的界面，保证断网也能打开。
  *  2. 热更新：后台查询云端启用版本（mi-world-release），下载、校验后存进本机，提示切换。
+ *     安装包本身（原生那层）有新版时，查 mi-world-apk，App 里一键下载并调起系统安装。
  *  3. 兜底：云端界面启动失败时，自动退回安装包自带版本，并暂时屏蔽那个坏版本。
  *  4. 原生手感：启动图、系统栏不压住界面且颜色跟随星夜/云笺主题、安卓返回键。
  *
@@ -11,14 +12,16 @@
  */
 'use strict';
 (function () {
-  const SHELL_VERSION = '0.12.1';
+  const SHELL_VERSION = '0.13.0';
   const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
+  const APK_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk';
   const BUILTIN_URL = 'builtin/bundle.json';
   const IDB_NAME = 'mi-shell';
   const IDB_STORE = 'bundles';
   const IDB_KEY = 'current';
   const LS_BAD = 'mi_shell_bad_versions';
   const LS_LAST_CHECK = 'mi_shell_last_check';
+  const LS_APK_CHECK = 'mi_shell_apk_check';
   const CHECK_EVERY_MS = 30 * 60 * 1000;
   const BAD_TTL_MS = 12 * 60 * 60 * 1000;
   const HEALTH_WAIT_MS = 6000;
@@ -32,6 +35,7 @@
   const toastEl = document.getElementById('mi-shell-toast');
   let running = null; // { version, source: 'builtin' | 'cloud' }
   let checking = false;
+  let apkState = 'idle'; // idle | offered | downloading | waiting-permission
 
   /* ---------- 视口：网页不许钻到系统栏底下 ----------
    * 界面包为浏览器 PWA 写死了 viewport-fit=cover（载入时和每次 pageshow 都会再设一遍）。
@@ -49,7 +53,7 @@
   fixViewport();
   new MutationObserver(fixViewport).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content', 'name'] });
 
-  window.__MI_SHELL__ = { version: SHELL_VERSION, get running() { return running; }, checkNow: () => checkForUpdate(true) };
+  window.__MI_SHELL__ = { version: SHELL_VERSION, get running() { return running; }, checkNow: () => checkForUpdate(true), checkApk: () => checkApkUpdate(true) };
 
   /* ---------- 小工具 ---------- */
   function readJSON(key, fallback) {
@@ -208,6 +212,7 @@
     }, HEALTH_WAIT_MS);
 
     setTimeout(() => checkForUpdate(false), 2500);
+    setTimeout(() => checkApkUpdate(false), 4000);
   }
 
   /* ---------- 热更新 ---------- */
@@ -219,6 +224,15 @@
       b.textContent = actionLabel;
       b.onclick = () => { toastEl.classList.remove('show'); action(); };
       toastEl.appendChild(b);
+      if (!ms) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'x';
+        x.setAttribute('aria-label', '先不');
+        x.textContent = '×';
+        x.onclick = () => toastEl.classList.remove('show');
+        toastEl.appendChild(x);
+      }
     }
     toastEl.classList.add('show');
     clearTimeout(toast.t);
@@ -245,11 +259,66 @@
         const b = await decodeRelease(row);
         await storedPut(b);
       }
-      toast('新界面 ' + row.version + ' 已下载好', '现在切换', () => location.reload());
+      if (apkState === 'idle') toast('新界面 ' + row.version + ' 已下载好', '现在切换', () => location.reload());
     } catch (err) {
       if (manual) toast('这次没连上云端，先用手机里的版本', null, null, 3000);
     } finally {
       checking = false;
+    }
+  }
+
+  /* ---------- 安装包更新（只有原生那层变了才需要；平时的界面更新走上面的热更新） ---------- */
+  async function fetchApkMeta() {
+    const r = await withTimeout(fetch(APK_URL, { cache: 'no-store' }), FETCH_TIMEOUT_MS, '查询安装包');
+    if (r.status === 404) return null;
+    const m = await r.json();
+    if (!r.ok) throw new Error((m && m.error) || '查询安装包失败 ' + r.status);
+    return m;
+  }
+
+  async function checkApkUpdate(manual) {
+    const P = Plugins.MiShell;
+    if (!P || !P.getAppInfo || apkState === 'downloading') return;
+    try {
+      localStorage.setItem(LS_APK_CHECK, String(Date.now()));
+      const [info, meta] = await Promise.all([P.getAppInfo(), fetchApkMeta()]);
+      if (!meta || !meta.url || !(Number(meta.code) > Number(info.versionCode))) {
+        if (manual) toast('安装包已是最新 · ' + String(info.versionName || '').split('+')[0], null, null, 2500);
+        return;
+      }
+      apkState = 'offered';
+      const size = meta.size ? '（' + (meta.size / 1048576).toFixed(1) + ' MB）' : '';
+      toast('米の世界安装包 ' + String(meta.version).split('+')[0] + ' 可以更新了' + size, '下载安装', () => installApk());
+    } catch (err) {
+      if (manual) toast('这次没查到安装包更新，稍后再试', null, null, 3000);
+    }
+  }
+
+  async function installApk() {
+    const P = Plugins.MiShell;
+    if (!P || !P.installApk || apkState === 'downloading') return;
+    apkState = 'downloading';
+    toast('正在下载新安装包…');
+    let sub = null;
+    try {
+      sub = await P.addListener('apkProgress', d => {
+        if (d && d.total > 0) toast('正在下载新安装包 ' + Math.min(100, Math.round(d.loaded * 100 / d.total)) + '%');
+      });
+      const meta = await fetchApkMeta(); // 每次现拿：下载地址 1 小时后失效
+      if (!meta || !meta.url) throw new Error('云端没有安装包');
+      const res = await P.installApk({ url: meta.url, sha256: meta.sha256 });
+      if (res && res.status === 'need-permission') {
+        apkState = 'waiting-permission';
+        toast('请在刚打开的设置里允许「米の世界」安装应用，返回这里会自动继续', '我已允许', () => installApk());
+      } else {
+        apkState = 'idle';
+        toast('在系统安装界面点「更新」就好，资料和登录都会保留', null, null, 8000);
+      }
+    } catch (err) {
+      apkState = 'offered';
+      toast('安装包没下好：' + ((err && err.message) || err), '重试', () => installApk());
+    } finally {
+      if (sub && sub.remove) Promise.resolve(sub.remove()).catch(() => {});
     }
   }
 
@@ -307,6 +376,8 @@
     Plugins.App.addListener('backButton', handleBack);
     Plugins.App.addListener('resume', () => {
       syncBars(true);
+      if (apkState === 'waiting-permission') installApk();
+      else if (Date.now() - Number(localStorage.getItem(LS_APK_CHECK) || 0) > CHECK_EVERY_MS) checkApkUpdate(false);
       const last = Number(localStorage.getItem(LS_LAST_CHECK) || 0);
       if (Date.now() - last > CHECK_EVERY_MS) checkForUpdate(false);
     });

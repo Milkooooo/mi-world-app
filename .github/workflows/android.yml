@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # 上传安装包到云端时，用 GitHub 签发的身份证明代替口令
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -121,6 +122,8 @@ jobs:
           OUT="mi-world-${SHELL_VER}-b${GITHUB_RUN_NUMBER}-${MI_BUILD}.apk"
           cp "$SRC" "$OUT"
           echo "APK=$OUT" >> "$GITHUB_ENV"
+          echo "MI_VERSION_CODE=$MI_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "MI_VERSION_NAME=$MI_VERSION_NAME" >> "$GITHUB_ENV"
           echo "SHELL_VER=$SHELL_VER" >> "$GITHUB_ENV"
           echo "UI_VER=$UI_VER" >> "$GITHUB_ENV"
           echo "### 米の世界 ${MI_VERSION_NAME}（${MI_BUILD}）" >> "$GITHUB_STEP_SUMMARY"
@@ -146,3 +149,31 @@ jobs:
             --notes "安卓外壳 ${SHELL_VER} · 自带界面 ${UI_VER}
 
           手机上下载 ${APK} 安装即可。以后界面更新走云端，打开 App 会自动提示，不用重装。"
+
+      - name: 上传到云端（App 内一键更新安装包用）
+        if: env.MI_BUILD == 'release' && (github.event_name == 'workflow_dispatch' && inputs.publish || contains(github.event.head_commit.message, '[发布]'))
+        run: |
+          set -euo pipefail
+          FN="https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk"
+          # GitHub 签发的一次性身份证明（几分钟就过期），云端只认本仓库 main 分支，不需要任何口令
+          TOKEN=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=mi-world-apk" | jq -r .value)
+          echo "::add-mask::$TOKEN"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          NOTES=$(git log -1 --pretty=%s | sed 's/ *\[发布\] *//')
+          enc() { jq -rn --arg v "$1" '$v|@uri'; }
+          Q="version=$(enc "$MI_VERSION_NAME")&code=${MI_VERSION_CODE}&sha256=${SHA}&notes=$(enc "$NOTES")"
+          for i in 1 2 3; do
+            if curl -sS --fail-with-body --max-time 180 -X POST "$FN?$Q" \
+                 -H "Expect:" \
+                 -H "Authorization: Bearer $TOKEN" \
+                 -H "Content-Type: application/vnd.android.package-archive" \
+                 --data-binary @"$APK" -o resp.json; then
+              jq -r '"已上传到云端：\(.version)（\(.size) 字节）"' resp.json
+              echo "- 云端安装包：已上传，App 里会提示一键更新" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            cat resp.json 2>/dev/null || true
+            sleep $((i * 10))
+          done
+          echo "::error::安装包上传到云端失败（Releases 里的安装包不受影响）"
+          exit 1
