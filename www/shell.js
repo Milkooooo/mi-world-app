@@ -13,7 +13,7 @@
  */
 'use strict';
 (function () {
-  const SHELL_VERSION = '0.14.0';
+  const SHELL_VERSION = '0.14.1';
   const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
   const APK_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk';
   const BUILTIN_URL = 'builtin/bundle.json';
@@ -25,6 +25,7 @@
   const LS_APK_CHECK = 'mi_shell_apk_check';
   const LS_CHANNEL = 'mi_shell_channel';            // 'beta' = 在用测试版界面；其它 = 正式版
   const LS_BETA_SNOOZE = 'mi_shell_beta_snooze';    // 点了 × 以后，这个时间之前不再提示测试版
+  const LS_SNOOZE_RESET = 'mi_shell_snooze_reset';  // 每个外壳版本清一次“先不”，之前点过 × 的人升级后能重新看到提示
   const CHECK_EVERY_MS = 30 * 60 * 1000;
   const BAD_TTL_MS = 12 * 60 * 60 * 1000;
   const HEALTH_WAIT_MS = 6000;
@@ -55,6 +56,13 @@
   }
   fixViewport();
   new MutationObserver(fixViewport).observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ['content', 'name'] });
+
+  try {
+    if (localStorage.getItem(LS_SNOOZE_RESET) !== SHELL_VERSION) {
+      localStorage.removeItem(LS_BETA_SNOOZE);
+      localStorage.setItem(LS_SNOOZE_RESET, SHELL_VERSION);
+    }
+  } catch (e) { /* 读不了本机存储也照常启动 */ }
 
   window.__MI_SHELL__ = {
     version: SHELL_VERSION,
@@ -464,6 +472,35 @@
     });
   }
   window.__MI_SHELL__.back = handleBack;
+
+  /* ---------- 长按左上角「米の世界」：随时切换界面版本 ----------
+   * 旧界面里没有“界面版本”设置；点过测试版提示的 × 以后，也能从这里马上切过去。新旧界面都有 .top .brand。 */
+  function versionMenu() {
+    if (!running) return;
+    if (channel() === 'beta') toast('现在用的是新界面测试版 ' + running.version, '切回旧界面', () => setChannel('stable'), 0);
+    else toast('现在用的是正式版界面 ' + running.version, '试用新界面测试版', () => setChannel('beta'), 0);
+  }
+  let press = null;
+  const brandOf = t => (t && t.closest ? t.closest('.top .brand') : null);
+  const endPress = () => { if (press) { clearTimeout(press.t); press = null; } };
+  document.addEventListener('pointerdown', e => {
+    if (!brandOf(e.target)) return;
+    endPress();
+    press = { x: e.clientX, y: e.clientY, t: setTimeout(() => {
+      press = null;
+      try { if (navigator.vibrate) navigator.vibrate(12); } catch (err) { /* 没有震动也没关系 */ }
+      versionMenu();
+    }, 700) };
+  }, true);
+  document.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) endPress(); }, true);
+  document.addEventListener('pointerup', endPress, true);
+  document.addEventListener('pointercancel', endPress, true);
+  // 长按时别弹出系统的“复制 / 全选”
+  document.addEventListener('contextmenu', e => { if (brandOf(e.target)) e.preventDefault(); }, true);
+  const noSelect = document.createElement('style');
+  noSelect.textContent = '.top .brand{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}';
+  document.head.appendChild(noSelect);
+  window.__MI_SHELL__.versionMenu = versionMenu;
 
   boot().catch(err => showFatal((err && err.message) || String(err)));
 })();
