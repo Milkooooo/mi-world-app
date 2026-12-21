@@ -4,6 +4,10 @@ on:
   push:
     paths-ignore:
       - '**.md'
+      - 'ui/**'        # 新界面有自己的检查流程（ui.yml），改它不用重新打安装包
+      - 'docs/**'
+      - 'supabase/**'
+      - '.github/workflows/ui.yml'
   workflow_dispatch:
     inputs:
       publish:

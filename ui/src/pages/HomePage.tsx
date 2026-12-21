@@ -1,0 +1,134 @@
+import { useMemo, useState } from 'react';
+import { Icon } from '../components/Icon';
+import { displayNameOf } from '../data/session';
+import type { Project } from '../data/types';
+import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickTerms, withUserOrder } from '../lib/derive';
+import { recentSearches, rememberSearch } from '../lib/recent';
+import { useMi } from '../store';
+
+export function HomePage() {
+  const { archive, session, go } = useMi();
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState('');
+  const ready = !!archive?.complete;
+  const name = displayNameOf(session?.user);
+
+  const projects = useMemo(() => {
+    const rows = withUserOrder(archive?.projects || [], archive?.sortPrefs, 'projects', 'home', projectLabel);
+    const f = filter.trim().toLowerCase();
+    return f ? rows.filter((p) => [p.name, p.short_name, p.code, p.description].some((x) => String(x || '').toLowerCase().includes(f))) : rows;
+  }, [archive, filter]);
+
+  const chips = useMemo(() => quickTerms(archive, recentSearches()), [archive]);
+  const pending = archive?.pendingEdits || [];
+  const n = (rows: unknown[] | undefined) => (ready ? rows?.length || 0 : '…');
+
+  const search = (text: string) => {
+    const t = text.trim();
+    if (!t) return;
+    rememberSearch(t);
+    go('search', { q: t });
+  };
+
+  return (
+    <>
+      <div className="hero">
+        <div className="eyebrow">{name ? `${name}的私人世界档案馆` : '私人世界档案馆'}</div>
+        <div className="hero-star" aria-hidden="true">✧</div>
+        <h1>今天，翻开哪个世界？</h1>
+        <p className="hero-note">把灵感收好，让每一个故事都有迹可循。</p>
+        <form className="search" onSubmit={(e) => { e.preventDefault(); search(q); }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜人物、剧情、CP、伏笔、台词、设定……" aria-label="搜索档案" />
+          <button className="primary" type="submit">搜</button>
+        </form>
+        {chips.length > 0 && (
+          <div className="quick">
+            {chips.map((c) => <button key={c} className="chip" onClick={() => search(c)}>{c}</button>)}
+          </div>
+        )}
+      </div>
+
+      <div className="banner">
+        <span className={'sync-dot' + (ready ? '' : ' busy')} />
+        <div>
+          <b>{ready ? '所有档案，安心收好' : '正在整理你的档案'}</b>
+          <span>{archive?.memories?.length || 0} 条文字记载 · {archive?.sources?.length || 0} 份原始资料</span>
+        </div>
+        <button className="textbtn" onClick={() => go('archive', { section: 'backfill' })}>
+          {openBackfill(archive)} 项待补证 <Icon name="arrow" size={16} />
+        </button>
+      </div>
+
+      <div className="stats" aria-label="档案总览">
+        {([
+          ['项目', n(archive?.projects)],
+          ['世界线', n(archive?.worlds)],
+          ['时间节点', n(archive?.events)],
+          ['人物', n(archive?.characters)],
+          ['关系线', n(archive?.relations)],
+          ['待核对修改', n(archive?.pendingEdits)],
+        ] as const).map(([label, value]) => (
+          <div className="card stat" key={label}>
+            <div className="stat-label">{label}</div>
+            <div className="num">{value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="section">
+        <h2>我的世界</h2>
+        <label className="filter">
+          <Icon name="search" size={16} />
+          <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="找一个世界" aria-label="筛选世界项目" />
+        </label>
+      </div>
+      <div className="grid">
+        {projects.map((p) => <ProjectCard key={p.id} p={p} />)}
+        {ready && !projects.length && <div className="empty">{filter ? '没有找到这个世界' : '还没有世界项目，从第一个故事开始吧'}</div>}
+      </div>
+
+      <div className="section">
+        <h2>待核对修改</h2>
+        <button className="textbtn" onClick={() => go('archive', { section: 'changes' })}>去看看</button>
+      </div>
+      <div className="stack">
+        {pending.length ? (
+          <>
+            <p className="muted">共 {pending.length} 条待核对{pending.length > 3 ? ' · 这里先放最近 3 条' : ''}</p>
+            {pending.slice(0, 3).map((x) => (
+              <div className="card" key={x.change_item_id}>
+                <div className="kind">待核对</div>
+                <div className="title">{x.summary || x.action_label || '修改提议'}</div>
+                <div className="desc">{x.reason || '等待联动检查'}</div>
+              </div>
+            ))}
+          </>
+        ) : (
+          <div className="empty">{ready ? '目前没有待核对修改' : '…'}</div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ProjectCard({ p }: { p: Project }) {
+  const { archive, go } = useMi();
+  const c = projectCounts(archive, p.id);
+  const label = projectLabel(p);
+  return (
+    <article className="card project-card click" style={{ ['--project-hue' as string]: projectHue(p) }} onClick={() => go('project', { id: p.id })} role="button" tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter') go('project', { id: p.id }); }}>
+      <div className="project-sigil" aria-hidden="true">{monogram(label)}</div>
+      <div className="kind">WORLD STUDIO · 专属入口</div>
+      <div className="title">{label}</div>
+      <div className="desc">{p.description || '项目说明还没单独填写，完整资料可以进去看。'}</div>
+      <div className="project-mini-stats">
+        <span>{c.worlds}<small>世界</small></span>
+        <span>{c.events}<small>节点</small></span>
+        <span>{c.people}<small>人物</small></span>
+        <span>{c.cp}<small>关系</small></span>
+      </div>
+      <div className="project-enter">打开人物、时间线与资料柜 →</div>
+    </article>
+  );
+}

@@ -1,6 +1,6 @@
 {
   "name": "mi-world-app",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "description": "米の世界 安卓独立 App（阶段 0：原生外壳 + 云端界面热更新）",
   "scripts": {

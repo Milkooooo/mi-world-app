@@ -1,0 +1,64 @@
+name: 新界面检查
+
+on:
+  push:
+    paths:
+      - 'ui/**'
+      - 'www/**'
+      - '.github/workflows/ui.yml'
+  pull_request:
+    paths:
+      - 'ui/**'
+      - 'www/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npm run typecheck
+
+      - name: 打界面包
+        run: npm run build
+
+      - name: 准备测试浏览器
+        run: npx playwright install --with-deps chromium
+
+      - name: 冒烟测试（假数据，不连真实账号）
+        run: |
+          mkdir -p shots
+          SHOT_DIR=shots npm test
+
+      - name: 上传界面包和截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi-world-ui-${{ github.run_number }}
+          path: |
+            ui/dist/bundle.json
+            ui/shots/
+          if-no-files-found: ignore
+          retention-days: 14

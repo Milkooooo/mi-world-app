@@ -1,0 +1,82 @@
+// 设置：称呼、阅读主题、正文字号、版本与更新、退出登录。
+import { useEffect, useState } from 'react';
+import { APP_VERSION } from '../data/config';
+import { displayNameOf } from '../data/session';
+import { revisionOf } from '../data/sync';
+import { READING_SIZES } from '../lib/theme';
+import { useMi } from '../store';
+import { Dialog } from './Dialog';
+
+type Shell = { version?: string; checkNow?: () => void; checkApk?: () => void };
+const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
+
+export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { session, archive, theme, readingSize, setTheme, setReadingSize, setDisplayName, logout } = useMi();
+  const [name, setName] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = displayNameOf(session?.user);
+
+  useEffect(() => { if (open) { setName(current); setNote(''); } }, [open, current]);
+
+  async function saveName() {
+    setBusy(true);
+    setNote('正在保存……');
+    try {
+      await setDisplayName(name);
+      setNote(name.trim() ? `好的，以后就叫你「${name.trim()}」。` : '已清空称呼。');
+    } catch (e) {
+      setNote('没保存上：' + ((e as Error).message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const s = shell();
+  return (
+    <Dialog open={open} onClose={onClose} title="设置">
+      <div className="dsec">
+        <h4>怎么称呼你</h4>
+        <div className="row nowrap">
+          <input value={name} maxLength={24} placeholder="比如：小米" onChange={(e) => setName(e.target.value)} aria-label="称呼" />
+          <button className="primary" disabled={busy || name.trim() === current} onClick={saveName}>保存</button>
+        </div>
+        <p className="muted small">{note || '会显示在书房和登录页上，只存在你自己的账号里。'}</p>
+      </div>
+      <div className="dsec">
+        <h4>阅读主题</h4>
+        <div className="seg" role="radiogroup" aria-label="阅读主题">
+          <button role="radio" aria-checked={theme === 'paper'} className={theme === 'paper' ? 'on' : ''} onClick={() => setTheme('paper')}>云笺 · 浅色</button>
+          <button role="radio" aria-checked={theme === 'night'} className={theme === 'night' ? 'on' : ''} onClick={() => setTheme('night')}>星夜 · 深色</button>
+        </div>
+      </div>
+      <div className="dsec">
+        <h4>正文字号</h4>
+        <div className="seg" role="radiogroup" aria-label="正文字号">
+          {READING_SIZES.map((x) => (
+            <button key={x.px} role="radio" aria-checked={readingSize === x.px} className={readingSize === x.px ? 'on' : ''} onClick={() => setReadingSize(x.px)}>{x.label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="dsec">
+        <h4>版本</h4>
+        <div className="facetgrid">
+          <div className="facet"><b>界面</b><span>{APP_VERSION}</span></div>
+          <div className="facet"><b>外壳</b><span>{s?.version || '浏览器'}</span></div>
+          <div className="facet"><b>数据</b><span>{revisionOf(archive) ?? '—'}</span></div>
+        </div>
+        {s && (
+          <div className="row">
+            {s.checkNow && <button onClick={() => s.checkNow?.()}>检查界面更新</button>}
+            {s.checkApk && <button onClick={() => s.checkApk?.()}>检查安装包更新</button>}
+          </div>
+        )}
+      </div>
+      <div className="dsec">
+        <h4>账号</h4>
+        <p className="muted small">{session?.user.email || ''}</p>
+        <button className="danger" onClick={() => { onClose(); logout(); }}>退出登录</button>
+      </div>
+    </Dialog>
+  );
+}

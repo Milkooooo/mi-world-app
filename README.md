@@ -15,6 +15,10 @@
 
 外壳只负责启动和更新，**不读写任何创作资料**。登录、同步、离线快照、编辑都由界面包自己完成，数据库结构一个字没动。
 
+## 阶段 1 进行中：React 新界面（`ui/`）
+
+新界面打成和旧界面同样格式的界面包，外壳直接就能跑。本机登录状态和档案缓存跟旧界面共用，切换时不用重新登录。进度和功能对齐清单见 [docs/phase1.md](docs/phase1.md)。新界面转正以前，App 里用的仍是旧界面。
+
 ## 目录
 
 ```
@@ -28,7 +32,13 @@ scripts/check.mjs         打包前体检（含“钥匙文件不准进仓库”
 scripts/shell-smoke.mjs   外壳自动化测试（首次启动 / 新版本 / 断网 / 坏版本 / 返回键 / 系统栏 / 安装包更新）
 android/app/src/main/java/com/miworld/archive/MiShellPlugin.java  原生小插件：系统栏上色、下载并安装新安装包
 supabase/functions/mi-world-apk/  云端安装包接口（已部署到 Supabase；改了要重新部署）
+ui/                       阶段 1 的 React 新界面（Vite + TypeScript）
+ui/src/data/              登录、续期、同步、本机档案缓存
+ui/scripts/pack.mjs       把构建结果装成界面包 ui/dist/bundle.json
+ui/scripts/ui-smoke.mjs   新界面自动化测试（假数据）
+docs/phase1.md            阶段 1 计划与功能对齐清单
 .github/workflows/android.yml  自动打包 APK
+.github/workflows/ui.yml       新界面检查（类型检查 / 构建 / 冒烟测试）
 ```
 
 ## 怎么拿到安装包
@@ -67,11 +77,15 @@ npm ci                     # 需要 Node 24（Capacitor 9 的要求）
 npm run test:shell         # 外壳测试，加 -- --live 再测一次真实云端下载
 npm run check
 npx cap sync android       # 之后可用 Android Studio 打开 android/
+
+cd ui && npm ci            # 新界面
+npm run dev                # 浏览器里预览（连真实云端，用自己的账号登录）
+npm run typecheck && npm run build && npm test
 ```
 
 ## 路线图
 
-- **阶段 0**（当前）：独立外壳 + 云端热更新 + 离线兜底 + App 内更新安装包
-- **阶段 1**：Vite + React + TypeScript 重写界面，保留全部现有功能和数据结构
+- **阶段 0**（已完成）：独立外壳 + 云端热更新 + 离线兜底 + App 内更新安装包
+- **阶段 1**（进行中）：Vite + React + TypeScript 重写界面，保留全部现有功能和数据结构
 - **阶段 2**：动效与互动（Motion、anime.js、Konva 关系星图 / 世界线地图、two.js 氛围背景、lottie 微交互、affectui 组件与归档审批卡片）
 - **阶段 3**：用 Remotion 从资料库生成章节预告、人物出场卡等视频

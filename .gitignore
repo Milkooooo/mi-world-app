@@ -6,3 +6,5 @@ node_modules/
 *.keystore
 *.p12
 keystore-backup/
+ui/dist/
+ui/shots/

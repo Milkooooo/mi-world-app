@@ -1,0 +1,26 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import pkg from './package.json' with { type: 'json' };
+
+// 打成一个 IIFE 脚本 + 一个 CSS：外壳把它们当作界面包的 js / css 注入页面（不支持 ES module 和动态加载）。
+export default defineConfig({
+  plugins: [react()],
+  define: {
+    'process.env.NODE_ENV': JSON.stringify('production'),
+    __MI_UI_VERSION__: JSON.stringify(pkg.version),
+  },
+  build: {
+    target: 'es2020',
+    outDir: 'dist',
+    emptyOutDir: true,
+    cssCodeSplit: false,
+    assetsInlineLimit: Number.MAX_SAFE_INTEGER,
+    lib: {
+      entry: 'src/main.tsx',
+      name: 'MiWorldUI',
+      formats: ['iife'],
+      fileName: () => 'mi-ui.js',
+      cssFileName: 'mi-ui',
+    },
+  },
+});

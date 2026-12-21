@@ -12,7 +12,7 @@
  */
 'use strict';
 (function () {
-  const SHELL_VERSION = '0.13.0';
+  const SHELL_VERSION = '0.14.0';
   const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
   const APK_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk';
   const BUILTIN_URL = 'builtin/bundle.json';
@@ -364,6 +364,11 @@
     }
     const closers = [...document.querySelectorAll('#miCommandClose, [aria-label="关闭大图"], [aria-label="关闭搜索"], [aria-label="关闭"]')].filter(visible);
     if (closers.length) { closers[closers.length - 1].click(); return; }
+    // 新界面（2.x）有自己的页面返回栈：先让它退一步，退到书房了才轮到下面的逻辑
+    const ui = window.__MI_UI__;
+    if (ui && typeof ui.back === 'function') {
+      try { if (ui.back() === true) return; } catch (e) { /* 界面出错时按老办法处理 */ }
+    }
     const active = document.querySelector('.page.active');
     if (active && active.id && active.id !== 'homePage' && active.id !== 'authPage') {
       const home = document.querySelector('[data-go="homePage"]');
