@@ -24,7 +24,8 @@ function filterOf(cid: string, angle: string, world: string, primary: boolean) {
 }
 
 export function Album({ c }: { c: Character }) {
-  const { archive, session } = useMi();
+  const archive = useMi((s) => s.archive);
+  const session = useMi((s) => s.session);
   const owner = session?.user.id || '';
   const worlds = rowsOf<World>(archive, 'worlds').filter((w) => w.project_id === c.project_id);
   const cached = rowsOf<Img>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived);

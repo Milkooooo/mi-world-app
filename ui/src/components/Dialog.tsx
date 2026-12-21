@@ -2,6 +2,7 @@
 // 手机上是从底部滑出的面板：按住顶部的小横条往下拖就能收起（motion 拖拽）；关闭时先滑下去再真正关掉。
 import { useEffect, useRef, useState } from 'react';
 import { animate, m, useDragControls, useMotionValue, type PanInfo } from 'motion/react';
+import { markBusy } from '../motion/busy';
 import { motionLevel } from '../motion/level';
 
 type Props = { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean; closeLabel?: string; closeText?: string; head?: React.ReactNode; className?: string };
@@ -22,7 +23,7 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
       dragged.current = false;
       y.set(0);
       setClosing(false);
-      if (!d.open) d.showModal();
+      if (!d.open) { markBusy(450); d.showModal(); }
       return;
     }
     if (!d.open) return;

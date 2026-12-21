@@ -28,7 +28,9 @@ type Tab = (typeof TABS)[number][0];
 
 export function ProjectPage() {
   const route = useRoute();
-  const { archive: a, setParams, go } = useMi();
+  const a = useMi((s) => s.archive);
+  const setParams = useMi((s) => s.setParams);
+  const go = useMi((s) => s.go);
   const p = rowBy<Project>(a, 'projects', route.params?.id);
   const tab = (route.params?.tab as Tab) || 'overview';
   const [q, setQ] = useState('');

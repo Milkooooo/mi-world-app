@@ -1,4 +1,5 @@
 // 设置：称呼、阅读主题、正文字号、版本与更新、退出登录。
+import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useState } from 'react';
 import { APP_VERSION } from '../data/config';
 import { displayNameOf } from '../data/session';
@@ -12,7 +13,7 @@ type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => v
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
 
 export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi();
+  const { session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi(useShallow((s) => ({ session: s.session, archive: s.archive, theme: s.theme, readingSize: s.readingSize, motion: s.motion, setTheme: s.setTheme, setReadingSize: s.setReadingSize, setMotion: s.setMotion, setDisplayName: s.setDisplayName, logout: s.logout })));
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);

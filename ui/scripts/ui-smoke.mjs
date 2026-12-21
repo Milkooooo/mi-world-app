@@ -35,10 +35,21 @@ const FIXTURE = {
   v_character_reference_index: [{ id: 'img1', character_id: 'c1', project_id: 'p1', world_id: null, title: '正脸参考', angle: '正脸', is_primary: true, storage_path: 'u/c1/img1.png' }, { id: 'img2', character_id: 'c1', project_id: 'p1', world_id: 'w1', title: '值夜服饰', angle: '服饰', is_primary: false, storage_path: 'u/c1/img2.png' }],
   relationships: [{ id: 'r1', project_id: 'p1', world_id: 'w1', name: '角色1×角色2', relation_kind: 'cp', current_stage: '试探' }, { id: 'r2', project_id: 'p2', world_id: 'w3', name: '角色4×角色5', relation_kind: 'cp', current_stage: '同盟' }],
   backfill_tasks: [{ id: 'b1', backfill_status: '待补' }, { id: 'b2', backfill_status: '已完成' }],
-  v_pending_user_edits: [1, 2, 3, 4].map((i) => ({ change_set_id: 's' + i, change_item_id: 'ci' + i, created_at: `2026-12-0${i}T00:00:00Z`, summary: '修改提议 ' + i, action_label: '修改', reason: null, target_table: 'characters', target_id: 'c1', payload: {} })),
-  memories: [1, 2, 3].map((i) => ({ id: 'm' + i, title: '记忆 ' + i, character_id: i === 1 ? 'c1' : null, summary: '记忆 ' + i + ' 的内容' })),
-  sources: [1, 2].map((i) => ({ id: 's' + i, title: '资料 ' + i })),
-  search_terms: [{ id: 't1', term: '灯塔', priority: 5 }, { id: 't2', term: '旧信', priority: 3 }, { id: 't3', term: '雾港', priority: 1 }],
+  v_pending_user_edits: [1, 2, 3, 4].map((i) => ({ change_set_id: 's' + i, change_item_id: 'ci' + i, created_at: `2026-12-0${i}T00:00:00Z`, summary: '修改提议 ' + i, action_label: '修改', reason: null, target_table: 'characters', target_id: 'c1',
+    payload: i === 1 ? { before: { base_profile: '角色1的测试资料。' }, patch: { base_profile: '角色1的完整测试资料，守着灯塔。' }, user_note: '补一句身份', impact_checklist: ['人物档案', '世界内状态'] } : {} })),
+  memories: [1, 2, 3].map((i) => ({ id: 'm' + i, project_id: 'p1', title: '记忆 ' + i, character_id: i === 1 ? 'c1' : null, source_id: i === 2 ? 's1' : null, summary: '记忆 ' + i + ' 的内容' + (i === 3 ? '，提到了雾中的钟声' : '') })),
+  sources: [1, 2].map((i) => ({ id: 's' + i, project_id: 'p1', title: '资料 ' + i, source_type: '原稿' })),
+  source_chunks: [
+    { id: 'k1', source_id: 's1', chunk_order: 1, chunk_kind: '段落', source_locator: '资料 1 · 第 1 段', metadata: { format: 'word_blocks_v1' }, raw_text: JSON.stringify({ format: 'word_blocks_v1', blocks: [{ kind: 'paragraph', text: '灯塔下的第一段原文，写着潮汐表。' }, { kind: 'table', index: 1, rows: [['潮位', '时间'], ['高', '六点']] }] }) },
+    { id: 'k2', source_id: 's1', chunk_order: 2, chunk_kind: '段落', source_locator: '资料 1 · 第 2 段', metadata: {}, raw_text: '较早迁移的一段纯文字原文。' },
+  ],
+  source_chunk_links: [{ id: 'l1', source_chunk_id: 'k1', target_type: 'memories', target_id: 'm1' }],
+  quotes: [{ id: 'q1', project_id: 'p1', world_id: 'w1', character_id: 'c1', quote_text: '再等一下，船就回来了。', why_it_matters: '贯穿全篇的口头禅' }],
+  writing_rules: [{ id: 'wr1', project_id: 'p1', rule_text: '对白不要解释情绪', rule_scope: '总体' }],
+  archive_checks: [{ id: 'ac1', project_id: 'p1', title: '第一章归档核对', status: '通过' }],
+  change_log: [1, 2, 3].map((i) => ({ id: 'cl' + i, revision: 40 - i, table_name: 'characters', row_id: 'c1', action_label: i === 1 ? '修改' : '新增', summary: '更新了角色1 · 第 ' + i + ' 次', created_at: `2026-12-${String(10 - i).padStart(2, '0')}T08:30:00Z`,
+    old_data: i === 1 ? { id: 'c1', canonical_name: '角色1', base_profile: '角色1的旧资料。' } : null, new_data: { id: 'c1', canonical_name: '角色1', base_profile: '角色1的测试资料。' } })),
+  search_terms: [{ id: 't1', term: '灯塔', priority: 5 }, { id: 't2', term: '旧信', priority: 3 }, { id: 't3', term: '雾港', priority: 1 }, { id: 't4', term: '守夜', synonyms: ['值夜'], points_to_label: '守灯人', priority: 2 }],
   ui_sort_preferences: [{ id: 'o1', scope_type: 'projects', scope_key: 'home', item_id: 'p2', position: 0 }, { id: 'o2', scope_type: 'projects', scope_key: 'home', item_id: 'p1', position: 1 }],
 };
 // 一张 2×2 的小图：缩略图和“原图”都用它
@@ -85,8 +96,12 @@ await ctx.route('**/*', async (r) => {
     const table = u.pathname.slice('/rest/v1/'.length);
     restCalls.push(table);
     let rows = table === 'app_meta' ? [{ id: 1, current_revision: revision }] : table === 'character_reference_images' ? FIXTURE.v_character_reference_index.map((r) => ({ ...r, archived: false })) : table === 'character_reference_previews' ? [{ image_id: 'img1', preview_data_uri: PNG_URI }] : FIXTURE[table] || [];
+    // 像真云端一样：没点名的列不返回（同步时原文块不带正文、修改记录不带前后全文）
+    const sel = u.searchParams.get('select');
+    if (sel && sel !== '*') { const cols = sel.split(','); rows = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => cols.includes(k)))); }
     for (const [k, v] of u.searchParams) {
       if (['select', 'order', 'limit', 'offset'].includes(k)) continue;
+      if (v.startsWith('ilike.')) { const needle = v.slice(6).replace(/^%|%$/g, '').replace(/\\(.)/g, '$1').toLowerCase(); rows = (FIXTURE[table] || []).filter((r) => String(r[k] || '').toLowerCase().includes(needle)).map((r) => (sel && sel !== '*' ? Object.fromEntries(Object.entries(r).filter(([c]) => sel.split(',').includes(c))) : r)); continue; }
       if (v.startsWith('eq.')) rows = rows.filter((r) => String(r[k]) === v.slice(3));
       else if (v === 'is.null') rows = rows.filter((r) => r[k] == null);
       else if (v.startsWith('in.(')) { const set = new Set(v.slice(4, -1).split(',')); rows = rows.filter((r) => set.has(String(r[k]))); }
@@ -164,7 +179,7 @@ const home = await page.evaluate(() => ({
 check('统计数字对得上', home.stats['项目'] === '2' && home.stats['世界线'] === '3' && home.stats['时间节点'] === '4' && home.stats['人物'] === '5' && home.stats['关系线'] === '2' && home.stats['待核对修改'] === '4', JSON.stringify(home.stats));
 check('项目按“我排的顺序”显示', home.projects.join('|') === '茶馆|星海旅人', home.projects.join('|'));
 check('书房显示账号自己的称呼', home.eyebrow === '测试员的私人世界档案馆', home.eyebrow);
-check('快捷词来自检索词库', home.chips.join('|') === '灯塔|旧信|雾港', home.chips.join('|'));
+check('快捷词来自检索词库', home.chips.join('|') === '灯塔|旧信|守夜|雾港', home.chips.join('|'));
 check('待核对修改只放 3 条并注明总数', home.pending === 3 && /共 4 条/.test(home.pendingNote || ''), JSON.stringify([home.pending, home.pendingNote]));
 check('待补证只数没完成的', /^1 项待补证/.test(home.backfill || ''), home.backfill);
 check('底部导航用旧页面 id', home.nav.join(',') === 'homePage,worldPage,timelinePage,peoplePage,archivePage', home.nav.join(','));
@@ -179,7 +194,7 @@ await page.fill('.filter input', '');
 
 /* 5 主题切换：页面、theme-color、系统栏一起变 */
 await page.click('#miThemeBtn');
-await settle(300);
+await page.waitForFunction(() => getComputedStyle(document.documentElement).backgroundColor === 'rgb(23, 22, 33)', null, { timeout: 3000 }).catch(() => {});
 const th = await page.evaluate(() => ({ t: document.documentElement.dataset.miTheme, c: document.querySelector('meta[name="theme-color"]')?.content, bars: window.__barsCalls.slice(-1)[0], bg: getComputedStyle(document.documentElement).backgroundColor, saved: localStorage.getItem('mi_theme_v12') }));
 check('切到星夜主题', th.t === 'night' && th.c === '#171621' && th.saved === 'night' && th.bg === 'rgb(23, 22, 33)', JSON.stringify(th));
 check('系统栏颜色跟着变', th.bars?.color === '#171621' && th.bars?.light === false, JSON.stringify(th.bars));
@@ -195,17 +210,24 @@ check('点项目卡进入项目页', await waitPage('projectPage'));
 const stepped = await page.evaluate(() => window.__MI_UI__.back());
 check('界面自己的返回栈退一步', stepped === true && (await waitPage('homePage')));
 check('在书房时界面不再拦返回', (await page.evaluate(() => window.__MI_UI__.back())) === false);
-// 书房往下翻一点再进项目：进去从顶部开始，回来回到原来的位置
-await page.evaluate(() => { window.scrollTo(0, 150); document.querySelector('.project-card').click(); });
+// 书房往下翻一点再进项目：进去从顶部开始，回来回到原来的位置（每页自己滚动，窗口本身不滚）
+const pageTop = () => page.evaluate(() => document.querySelector('.page.active')?.scrollTop ?? -1);
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 150; document.querySelector('.project-card').click(); });
 await waitPage('projectPage');
-check('进入新页面从顶部开始', await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 }).then(() => true, () => false), String(await page.evaluate(() => window.scrollY)));
+check('进入新页面从顶部开始', await page.waitForFunction(() => document.querySelector('.page.active')?.scrollTop === 0 && window.scrollY === 0, null, { timeout: 3000 }).then(() => true, () => false), String(await pageTop()));
+check('上一页留在下面没卸载（返回不用重画）', await page.evaluate(() => document.querySelectorAll('main > .page').length >= 2 && !!document.querySelector('main > .page[data-page="home"]:not(.active)')));
 await page.click('.top-tools .icon[aria-label="搜索全部档案"]');
+check('顶栏放大镜打开快速搜索', await page.waitForSelector('dialog.cmdk[open] .cmdk-input input', { timeout: 3000 }).then(() => true, () => false));
+await page.fill('dialog.cmdk[open] .cmdk-input input', '灯塔');
+await page.press('dialog.cmdk[open] .cmdk-input input', 'Enter');
 check('从项目页再去搜索页', await waitPage('searchPage'));
+check('去搜索页时快速搜索收起来了', await page.waitForFunction(() => !document.querySelector('dialog.cmdk[open]'), null, { timeout: 3000 }).then(() => true, () => false));
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('返回键先退回项目页（新外壳）', await waitPage('projectPage'), await activeId());
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('再按一次回书房', await waitPage('homePage'), await activeId());
-check('返回书房时回到离开时的位置', await page.waitForFunction(() => Math.abs(window.scrollY - 150) < 3, null, { timeout: 3000 }).then(() => true, () => false), String(await page.evaluate(() => window.scrollY)));
+check('返回书房时回到离开时的位置', await page.waitForFunction(() => Math.abs((document.querySelector('.page.active')?.scrollTop ?? 0) - 150) < 3, null, { timeout: 3000 }).then(() => true, () => false), String(await pageTop()));
+check('切完页只剩一页显示着', await page.waitForFunction(() => [...document.querySelectorAll('main > .page')].filter((e) => getComputedStyle(e).display !== 'none').length === 1, null, { timeout: 3000 }).then(() => true, () => false));
 
 /* 7 设置弹层：返回键先关弹层；改称呼 */
 await page.click('#miSettingsBtn');
@@ -260,9 +282,9 @@ check('同步拉了全部资料表', new Set(restCalls).size >= 25, restCalls.le
 const dlg = () => page.evaluate(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(); return d ? { title: d.querySelector('.dtitle')?.textContent, close: d.querySelector('.close')?.getAttribute('aria-label'), text: d.textContent, n: document.querySelectorAll('dialog[open]').length } : null; });
 await page.click('.bottom .nav[data-go="peoplePage"]');
 await waitPage('peoplePage');
-check('人物页列出全部人物', (await page.$$eval('.identity-card', (xs) => xs.length)) === 5);
+check('人物页列出全部人物', (await page.$$eval('.page.active .identity-card', (xs) => xs.length)) === 5);
 await page.selectOption('#peoplePage select', 'p1');
-check('按项目筛人物', (await page.$$eval('.identity-card', (xs) => xs.length)) === 3);
+check('按项目筛人物', (await page.$$eval('.page.active .identity-card', (xs) => xs.length)) === 3);
 await page.fill('#peoplePage .filters input', '阿一');
 check('按别名搜人物', (await text('.identity-card h3')).join('|') === '角色1', (await text('.identity-card h3')).join('|'));
 const card = await page.evaluate(() => ({ state: document.querySelector('.identity-card .identity-state')?.textContent, tags: document.querySelector('.identity-card .tags')?.textContent }));
@@ -311,7 +333,9 @@ check('最后关掉弹层，还在人物页', !(await dlg()) && (await activeId(
 /* 13 世界、时间线 */
 await page.click('.bottom .nav[data-go="worldPage"]');
 await waitPage('worldPage');
-const groups = await page.$$eval('.worldgroup', (xs) => xs.map((g) => g.querySelector('h3').textContent + ':' + g.querySelectorAll('.world-card').length));
+// 长列表先画第一屏、再补齐：等它补完
+await page.waitForFunction(() => document.querySelectorAll('.page.active .worldgroup').length >= 2, null, { timeout: 3000 }).catch(() => {});
+const groups = await page.$$eval('.page.active .worldgroup', (xs) => xs.map((g) => g.querySelector('h3').textContent + ':' + g.querySelectorAll('.world-card').length));
 check('世界线按正史 / IF 分组', groups.join('|') === '正史主干 · 2:2|IF与成人IF · 1:1', groups.join('|'));
 await page.click('.world-card[data-world="w1"]');
 await settle(200);
@@ -322,7 +346,8 @@ await settle(200);
 await page.click('.bottom .nav[data-go="timelinePage"]');
 await waitPage('timelinePage');
 await page.selectOption('#timelinePage select[aria-label="世界项目"]', 'p1');
-const lanes = await page.$$eval('.lane', (xs) => xs.map((l) => l.querySelector('h2').textContent + ':' + [...l.querySelectorAll('.event-card h3')].map((h) => h.textContent).join(',')));
+await page.waitForFunction(() => document.querySelectorAll('.page.active .lane').length >= 2, null, { timeout: 3000 }).catch(() => {});
+const lanes = await page.$$eval('.page.active .lane', (xs) => xs.map((l) => l.querySelector('h2').textContent + ':' + [...l.querySelectorAll('.event-card h3')].map((h) => h.textContent).join(',')));
 check('时间线按世界分栏、按顺序排、待定排最后', lanes.join('|') === '世界线 1:节点 1,节点 2,节点 3|世界线 2:节点 4', lanes.join('|'));
 check('顺序为空写“顺序待定”', /顺序待定/.test((await text('.event-card[data-event="e3"] .kind'))[0] || ''));
 await shot('ui-6-timeline');
@@ -332,6 +357,17 @@ d = await dlg();
 check('剧情节点含出场人物、人物变化、关系推进', /出场人物 · 2/.test(d?.text || '') && /人物变化 · 1/.test(d?.text || '') && /关系推进 · 1/.test(d?.text || ''), d?.text.slice(0, 200));
 await page.evaluate(() => window.__MI_SHELL__.back());
 await settle(200);
+
+/* 13b 连着快速切页：最后只剩一页显示，而且不透明（中途被打断的动画要收干净） */
+for (const id of ['peoplePage', 'archivePage', 'worldPage', 'homePage']) await page.click(`.bottom .nav[data-go="${id}"]`);
+await page.evaluate(() => document.querySelector('.page.active .project-card')?.click());
+await settle(80);
+await page.evaluate(() => window.__MI_UI__.back());
+await settle(900);
+const layers = await page.evaluate(() => [...document.querySelectorAll('main > .page')].filter((e) => getComputedStyle(e).display !== 'none').map((e) => ({ id: e.id, op: getComputedStyle(e).opacity, anims: e.getAnimations().length })));
+check('快速连切后只剩书房一页、完全不透明', layers.length === 1 && layers[0].id === 'homePage' && layers[0].op === '1' && layers[0].anims === 0, JSON.stringify(layers));
+const hidden = await page.evaluate(() => [...document.querySelectorAll('main > .page')].flatMap((e) => e.getAnimations()).length);
+check('被藏起来的页面上没有残留动画', hidden === 0, String(hidden));
 
 /* 14 项目主页 */
 await page.click('.bottom .nav[data-go="homePage"]');
@@ -373,6 +409,107 @@ check('切到世界线星图', await page.waitForFunction(() => /2 颗星，2 �
   await page.evaluate(() => document.querySelector('.starmap-canvas')?.getAttribute('aria-label')));
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('切分栏不占返回栈，返回直接回书房', await waitPage('homePage'), await activeId());
+
+/* 14b 档案馆 16 个抽屉 */
+const archiveCards = () => text('.page.active .archive-card .title');
+await page.click('.bottom .nav[data-go="archivePage"]');
+await waitPage('archivePage');
+check('档案馆总览有 16 个抽屉', (await page.$$eval('.page.active .drawer', (xs) => xs.length)) === 16);
+check('待核对修改抽屉提醒有 4 条', await page.waitForFunction(() => /4/.test(document.querySelector('.page.active .drawer[data-section="changes"].alert small')?.textContent || ''), null, { timeout: 3000 }).then(() => true, () => false));
+if (SHOT) await settle(700);
+await shot('ui-9-archive');
+await page.click('.page.active .drawer[data-section="memories"]');
+check('点抽屉进分区（新的一页）', await page.waitForFunction(() => document.querySelector('.page.active h1')?.textContent === '全部文字记载', null, { timeout: 3000 }).then(() => true, () => false));
+await page.waitForFunction(() => document.querySelectorAll('.page.active .archive-card').length === 3, null, { timeout: 3000 }).catch(() => {});
+check('分区列出全部 3 条记载', (await archiveCards()).length === 3, (await archiveCards()).join('|'));
+await page.fill('.page.active .filterbar input', '钟声');
+await page.waitForFunction(() => document.querySelectorAll('.page.active .archive-card').length === 1, null, { timeout: 3000 }).catch(() => {});
+check('按文字筛（正文里的字也算），命中处标出来', (await archiveCards()).join('|') === '记忆 3' && (await text('.page.active .archive-card mark')).includes('钟声'), (await archiveCards()).join('|'));
+await page.fill('.page.active .filterbar input', '');
+await page.click('.page.active .filterbar .chip');
+await page.selectOption('.page.active .filters select[aria-label="来源"]', 's1');
+await page.waitForFunction(() => document.querySelectorAll('.page.active .archive-card').length === 2, null, { timeout: 3000 }).catch(() => {});
+check('按来源筛：直接出自它的、原文块关联过来的都算', (await archiveCards()).sort().join('|') === '记忆 1|记忆 2', (await archiveCards()).join('|'));
+await page.evaluate(() => window.__MI_SHELL__.back());
+check('返回键回到档案馆总览', await page.waitForFunction(() => document.querySelector('.page.active h1')?.textContent === '档案馆', null, { timeout: 3000 }).then(() => true, () => false));
+
+await page.click('.page.active .drawer[data-section="changes"]');
+await page.waitForSelector('.page.active .review-card', { timeout: 3000 }).catch(() => {});
+const review = await page.evaluate(() => { const c = document.querySelector('.page.active .review-card'); return { n: document.querySelectorAll('.page.active .review-card').length, ins: [...(c?.querySelectorAll('ins') || [])].map((e) => e.textContent), note: c?.querySelector('.review-note')?.textContent, impact: c?.querySelector('.review-impact')?.textContent, open: !!c?.querySelector('.textbtn') }; });
+check('待核对修改：4 张审阅卡', review.n === 4, String(review.n));
+check('改前改后逐字标出加上的字', review.ins.join('').includes('完整') && review.ins.join('').includes('守着灯塔'), JSON.stringify(review.ins));
+check('审阅卡带备注、联动核对范围和“打开当前卡片”', /补一句身份/.test(review.note || '') && /人物档案/.test(review.impact || '') && review.open, JSON.stringify(review));
+if (SHOT) await settle(700);
+await shot('ui-10-changes');
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => document.querySelector('.page.active h1')?.textContent === '档案馆', null, { timeout: 3000 }).catch(() => {});
+
+await page.click('.page.active .drawer[data-section="history"]');
+await page.waitForSelector('.page.active .history-item', { timeout: 3000 }).catch(() => {});
+check('修改记录按日期排成时间轴', (await page.$$eval('.page.active .history-item', (xs) => xs.length)) === 3 && (await page.$$eval('.page.active .history-day', (xs) => xs.length)) === 3);
+restCalls = [];
+await page.click('.page.active .history-item[data-history="cl1"]');
+const hd = await page.waitForFunction(() => { const d = document.querySelector('dialog.history-dialog[open]'); return d && d.querySelector('.diff-inline') ? { del: [...d.querySelectorAll('del')].map((e) => e.textContent).join(''), ins: [...d.querySelectorAll('ins')].map((e) => e.textContent).join(''), fields: d.querySelectorAll('.review-field').length } : null; }, null, { timeout: 4000 }).then((h) => h.jsonValue(), () => null);
+check('点开一次修改：从云端读完整前后记录，只列出变了的字段', !!hd && hd.fields === 1 && hd.del.includes('旧') && hd.ins.includes('测试'), JSON.stringify(hd));
+check('完整记录是单独去云端读的', restCalls.includes('change_log'), restCalls.join(','));
+await page.evaluate(() => window.__MI_SHELL__.back());
+check('返回键先关修改详情', await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).then(() => true, () => false));
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => document.querySelector('.page.active h1')?.textContent === '档案馆', null, { timeout: 3000 }).catch(() => {});
+
+await page.click('.page.active .drawer[data-section="sources"]');
+await page.waitForSelector('.page.active .archive-card', { timeout: 3000 }).catch(() => {});
+check('原始来源列出来，带原文块数', (await text('.page.active .archive-card .tags')).some((t) => /2 块原文/.test(t)), (await text('.page.active .archive-card .tags')).join('|'));
+await page.click('.page.active .archive-card[data-id="s1"]');
+await settle(400);
+const src = await page.evaluate(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(); return { rows: [...(d?.querySelectorAll('.rrow b') || [])].map((e) => e.textContent), toggle: !!d?.querySelector('.textbtn') }; });
+check('来源详情：默认只列完整重建的原文块，可切换看旧副本', src.rows.includes('资料 1 · 第 1 段') && !src.rows.includes('资料 1 · 第 2 段') && src.toggle, JSON.stringify(src));
+await page.evaluate(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(); [...d.querySelectorAll('.rrow')].find((e) => /第 1 段/.test(e.textContent)).click(); });
+const raw = await page.waitForFunction(() => { const d = [...document.querySelectorAll('dialog[open]')].pop(); const p = d?.querySelector('.source-paragraph'); return p ? { p: p.textContent, table: !!d.querySelector('.source-table') } : null; }, null, { timeout: 4000 }).then((h) => h.jsonValue(), () => null);
+check('点开原文块：从云端读正文，按段落和表格排好', !!raw && /潮汐表/.test(raw.p) && raw.table, JSON.stringify(raw));
+await shot('ui-11-raw');
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).catch(() => {});
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => document.querySelector('.page.active h1')?.textContent === '档案馆', null, { timeout: 3000 }).catch(() => {});
+await page.click('.page.active .drawer[data-section="settings"]');
+check('书房设置抽屉打开设置面板', await page.waitForFunction(() => !!document.querySelector('dialog[open] #miChannel'), null, { timeout: 3000 }).then(() => true, () => false));
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).catch(() => {});
+
+/* 14c 搜索：同义词、分类条、联网查原文 */
+await page.click('.page.active .archive-search');
+await page.waitForSelector('dialog.cmdk[open] .cmdk-input input', { timeout: 3000 }).catch(() => {});
+await page.fill('dialog.cmdk[open] .cmdk-input input', '值夜');
+await page.waitForSelector('dialog.cmdk[open] .hit', { timeout: 4000 }).catch(() => {});
+check('快速搜索边打字边出结果；检索词同义词也算（值夜 → 守灯人 → 角色1）', (await text('dialog.cmdk[open] .hit b')).includes('角色1'), (await text('dialog.cmdk[open] .hit b')).join('|'));
+await shot('ui-12-palette');
+await page.press('dialog.cmdk[open] .cmdk-input input', 'Enter');
+await waitPage('searchPage');
+await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).catch(() => {});
+check('回车进搜索页，带着刚才的词', (await page.evaluate(() => document.querySelector('.page.active h1')?.textContent || '')).includes('值夜'));
+await page.fill('.page.active form.search input', '潮汐');
+await page.press('.page.active form.search input', 'Enter');
+await page.waitForFunction(() => document.querySelector('.page.active .search-status')?.dataset.raw === 'done', null, { timeout: 4000 }).catch(() => {});
+check('本机没有的字，去云端原文里找到了', (await text('.page.active .result-card .title')).join('|') === '资料 1 · 第 1 段' && (await text('.page.active .kind-strip .chip')).some((t) => /^原文 1/.test(t)), (await text('.page.active .result-card .title')).join('|') + ' / ' + (await text('.page.active .kind-strip .chip')).join('|'));
+await page.fill('.page.active form.search input', '灯塔');
+await page.press('.page.active form.search input', 'Enter');
+await page.waitForFunction(() => document.querySelector('.page.active .search-status')?.dataset.raw === 'done' && document.querySelector('.page.active h1')?.textContent.includes('灯塔'), null, { timeout: 4000 }).catch(() => {});
+const chips = await text('.page.active .kind-strip .chip');
+check('结果按类分好，带数量', chips.some((t) => /^章节 1/.test(t)) && chips.some((t) => /^检索词 1/.test(t)) && chips.some((t) => /^原文 1/.test(t)), chips.join('|'));
+if (SHOT) await settle(700);
+await shot('ui-13-search');
+await page.click('.page.active .kind-strip .chip[data-kind="章节"]', { timeout: 4000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelectorAll('.page.active .result-card').length === 1, null, { timeout: 3000 }).catch(() => {});
+check('点分类只看那一类', (await text('.page.active .result-card .title')).join('|') === '第一章 灯塔' && (await text('.page.active .result-card mark')).includes('灯塔'));
+await page.click('.page.active .result-card', { timeout: 4000 }).catch(() => {});
+await settle(350);
+check('从搜索结果打开档案', (await dlg())?.title === '第一章 灯塔', JSON.stringify((await dlg())?.title));
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).catch(() => {});
+await page.click('.bottom .nav[data-go="homePage"]');
+await waitPage('homePage');
 
 /* 15 退出登录 */
 await page.click('#miSettingsBtn');

@@ -12,6 +12,7 @@ import { Circle as TwoCircle } from 'two.js/src/shapes/circle.js';
 // @ts-expect-error 见上
 import { Line as TwoLine } from 'two.js/src/shapes/line.js';
 import type { Theme } from '../lib/theme';
+import { isBusy } from './busy';
 import type { MotionLevel } from './level';
 
 type Vec = { x: number; y: number };
@@ -57,7 +58,7 @@ export function Ambient({ theme, motion }: { theme: Theme; motion: MotionLevel }
 
     function build() {
       w = window.innerWidth;
-      h = window.innerHeight;
+      h = window.innerHeight + 90; // 画布比屏幕高一截，留给视差平移
       r.setSize(w, h, Math.min(window.devicePixelRatio || 1, 1.5));
       sky.remove(sky.children.slice());
       lines.remove(lines.children.slice());
@@ -94,24 +95,34 @@ export function Ambient({ theme, motion }: { theme: Theme; motion: MotionLevel }
       r.render();
     }
 
+    // 视差：页面往下翻，整块画布慢慢上移（只改 transform，不重画）
+    let parallaxRaf = 0;
+    const parallax = () => {
+      parallaxRaf = 0;
+      const page = document.querySelector('.page.active') as HTMLElement | null;
+      const y = Math.min(90, (page?.scrollTop || 0) * (night ? 0.05 : 0.09));
+      canvas.style.transform = y ? `translate3d(0, ${-y.toFixed(1)}px, 0)` : '';
+    };
+    const onScroll = () => { if (!parallaxRaf) parallaxRaf = requestAnimationFrame(parallax); };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    window.addEventListener('mi:page', onScroll);
+    const unParallax = () => { cancelAnimationFrame(parallaxRaf); document.removeEventListener('scroll', onScroll, { capture: true }); window.removeEventListener('mi:page', onScroll); };
+
     build();
     if (!animate) {
       const onResize = () => build();
       window.addEventListener('resize', onResize);
-      return () => window.removeEventListener('resize', onResize);
+      return () => { window.removeEventListener('resize', onResize); unParallax(); };
     }
 
     let raf = 0, last = 0, t = 0, nextMeteor = 4 + Math.random() * 6;
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
+      // 平时约 24 帧（星星眨眼很慢，够用），有流星划过时 30 帧；切页、滚动、开弹层时先停笔
+      if (now - last < (meteors.length ? 33 : 41) || isBusy(now)) return;
       const dt = Math.min(0.1, (now - (last || now)) / 1000);
-      if (now - last < 33) return; // 约 30 帧，省电
       last = now;
       t += dt;
-      // 滚动时背景比内容慢一点（视差）
-      const py = -(window.scrollY * (night ? 0.04 : 0.08)) % h;
-      sky.position.y = py;
-      lines.position.y = py;
       for (const s of stars) {
         s.c.opacity = Math.max(0, s.base + Math.sin(t * s.speed + s.phase) * s.amp);
         const p = s.c.position;
@@ -155,6 +166,7 @@ export function Ambient({ theme, motion }: { theme: Theme; motion: MotionLevel }
     start();
     return () => {
       stop();
+      unParallax();
       document.removeEventListener('visibilitychange', onVis);
       window.removeEventListener('resize', onResize);
     };

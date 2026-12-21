@@ -13,7 +13,9 @@ const listV: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.0
 const itemV: Variants = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 260, damping: 26 } } };
 
 export function HomePage() {
-  const { archive, session, go } = useMi();
+  const archive = useMi((s) => s.archive);
+  const session = useMi((s) => s.session);
+  const go = useMi((s) => s.go);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
   const ready = !!archive?.complete;
@@ -121,7 +123,8 @@ export function HomePage() {
 }
 
 function ProjectCard({ p }: { p: Project }) {
-  const { archive, go } = useMi();
+  const archive = useMi((s) => s.archive);
+  const go = useMi((s) => s.go);
   const c = projectCounts(archive, p.id);
   const label = projectLabel(p);
   return (

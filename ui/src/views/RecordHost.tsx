@@ -1,4 +1,5 @@
 // 档案弹层：可以从人物点进关系、再点进剧情……返回键（或左上角 ‹）一层层退回去。
+import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useRef } from 'react';
 import { Dialog } from '../components/Dialog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
@@ -8,10 +9,10 @@ import type { Character, Relationship, TimelineEvent, World } from '../data/type
 import { titleOf } from '../lib/format';
 import { rowBy, TABLE_TITLE } from '../lib/lookup';
 import { useMi } from '../store';
-import { CharacterDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, WorldDetail } from './details';
+import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 
 export function RecordHost() {
-  const { records, archive, closeRecord, favorites, toggleFavorite } = useMi();
+  const { records, archive, closeRecord, favorites, toggleFavorite } = useMi(useShallow((s) => ({ records: s.records, archive: s.archive, closeRecord: s.closeRecord, favorites: s.favorites, toggleFavorite: s.toggleFavorite })));
   const top = records[records.length - 1];
   const row = top && archive ? rowBy(archive, top.table, top.id) : null;
   const body = useRef<HTMLDivElement>(null);
@@ -44,6 +45,8 @@ export function RecordHost() {
               top.table === 'worlds' ? <WorldDetail a={archive} row={row as World} /> :
               top.table === 'timeline_events' ? <EventDetail a={archive} row={row as TimelineEvent} /> :
               top.table === 'relationships' ? <RelationshipDetail a={archive} row={row as Relationship} /> :
+              top.table === 'sources' ? <SourceDetail a={archive} row={row} /> :
+              top.table === 'source_chunks' ? <ChunkDetail a={archive} row={row} /> :
               <GenericDetail a={archive} row={row} />}
           </ErrorBoundary>
         )}

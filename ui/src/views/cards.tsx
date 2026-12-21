@@ -1,22 +1,27 @@
 // 列表里的卡片：人物、世界线、剧情节点、CP。点卡片打开档案弹层。
+import { memo } from 'react';
 import { Icon } from '../components/Icon';
 import { Monogram, hueOf } from '../components/Monogram';
 import type { Character, Relationship, TimelineEvent, World } from '../data/types';
 import { preview, titleOf } from '../lib/format';
-import { isMainWorld, pname, relationsForCharacter, relationshipMembers, rowsOf, wname, worldGroupKey } from '../lib/lookup';
+import { cardIndex } from '../lib/indexes';
+import { pname, relationshipMembers, wname, worldGroupKey } from '../lib/lookup';
 import { useMi } from '../store';
 import { orderLabel } from './details';
 
 const press = (fn: () => void) => ({ onClick: fn, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }, role: 'button', tabIndex: 0 });
 
-export function CharacterCard({ c }: { c: Character }) {
-  const { archive: a, openRecord } = useMi();
+// 卡片都包了 memo：列表外面有别的东西变（比如开了个档案弹层），卡片自己不用重画
+export const CharacterCard = memo(function CharacterCard({ c }: { c: Character }) {
+  const a = useMi((s) => s.archive);
+  const openRecord = useMi((s) => s.openRecord);
+  const idx = cardIndex(a);
   const f = (c.profile_facets && typeof c.profile_facets === 'object' ? c.profile_facets : {}) as Record<string, { original_fields?: { identity?: unknown } }>;
-  const main = rowsOf<World>(a, 'worlds').find((w) => w.project_id === c.project_id && isMainWorld(w));
-  const presence = rowsOf(a, 'character_world_presence').filter((p) => p.character_id === c.id && p.active);
+  const main = idx.mainWorld.get(String(c.project_id));
+  const presence = idx.presence.get(String(c.id)) || [];
   const state = presence.find((p) => p.world_id === main?.id) || presence[0];
-  const rels = relationsForCharacter(a, c).length;
-  const photos = rowsOf(a, 'character_reference_images').filter((r) => r.character_id === c.id).length;
+  const rels = idx.relCount.get(String(c.id)) || 0;
+  const photos = idx.photos.get(String(c.id)) || 0;
   const lead = f.media_card?.original_fields?.identity || c.base_profile || c.personality_core || '人物资料尚待整理';
   const name = titleOf(c);
   return (
@@ -43,11 +48,12 @@ export function CharacterCard({ c }: { c: Character }) {
       )}
     </article>
   );
-}
+});
 
-export function WorldCard({ w, showProject }: { w: World; showProject?: boolean }) {
-  const { archive: a, openRecord } = useMi();
-  const events = rowsOf(a, 'timeline_events').filter((e) => e.world_id === w.id).length;
+export const WorldCard = memo(function WorldCard({ w, showProject }: { w: World; showProject?: boolean }) {
+  const a = useMi((s) => s.archive);
+  const openRecord = useMi((s) => s.openRecord);
+  const events = cardIndex(a).eventsPerWorld.get(String(w.id)) || 0;
   return (
     <article className="card world-card click" style={{ ['--hue' as string]: hueOf(w.id) }} {...press(() => openRecord('worlds', w.id))} data-world={w.id}>
       <div className="world-orbit" aria-hidden="true" />
@@ -61,9 +67,9 @@ export function WorldCard({ w, showProject }: { w: World; showProject?: boolean 
       </div>
     </article>
   );
-}
+});
 
-export function EventCard({ e }: { e: TimelineEvent }) {
+export const EventCard = memo(function EventCard({ e }: { e: TimelineEvent }) {
   const openRecord = useMi((s) => s.openRecord);
   return (
     <article className="event-card click" {...press(() => openRecord('timeline_events', e.id))} data-event={e.id}>
@@ -79,10 +85,11 @@ export function EventCard({ e }: { e: TimelineEvent }) {
       ) : null}
     </article>
   );
-}
+});
 
-export function RelationshipCard({ r }: { r: Relationship }) {
-  const { archive: a, openRecord } = useMi();
+export const RelationshipCard = memo(function RelationshipCard({ r }: { r: Relationship }) {
+  const a = useMi((s) => s.archive);
+  const openRecord = useMi((s) => s.openRecord);
   const members = relationshipMembers(a, r);
   const names = (members.length ? members.map(titleOf) : ((r.member_names as string[] | null) || [])).slice(0, 3);
   return (
@@ -94,4 +101,4 @@ export function RelationshipCard({ r }: { r: Relationship }) {
       {r.core_dynamic ? <p className="desc clamp3">{preview(r.core_dynamic, 110)}</p> : null}
     </article>
   );
-}
+});

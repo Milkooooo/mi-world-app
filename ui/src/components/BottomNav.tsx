@@ -1,5 +1,4 @@
-import { m } from 'motion/react';
-import { PAGE_ID, currentRoute, useMi, type PageName } from '../store';
+import { currentRoute, PAGE_ID, useMi, type PageName } from '../store';
 import { Icon } from './Icon';
 
 const TABS: { page: PageName; icon: string; label: string }[] = [
@@ -10,23 +9,27 @@ const TABS: { page: PageName; icon: string; label: string }[] = [
   { page: 'archive', icon: 'archive', label: '档案馆' },
 ];
 
+/** 底部导航。高亮的小胶囊用 CSS 位移滑过去（显卡合成，页面再忙也跟手）。 */
 export function BottomNav() {
   const go = useMi((s) => s.go);
-  const route = useMi(currentRoute);
+  const page = useMi((s) => currentRoute(s).page);
+  // 搜索、项目主页不在底栏里：胶囊停在上一个栏目上，但变淡
+  const stack = useMi((s) => s.stack);
+  const lit = [...stack].reverse().find((r) => TABS.some((t) => t.page === r.page))?.page || 'home';
+  const i = TABS.findIndex((t) => t.page === lit);
+  const exact = page === lit;
   return (
-    <nav className="bottom" aria-label="主导航">
+    <nav className="bottom" aria-label="主导航" style={{ ['--tab' as string]: i }}>
+      <span className={'nav-pill' + (exact ? '' : ' faint')} aria-hidden="true" />
       {TABS.map((t) => (
         <button
           key={t.page}
-          className={'nav' + (route.page === t.page ? ' active' : '')}
+          className={'nav' + (page === t.page ? ' active' : '')}
           data-go={PAGE_ID[t.page]}
-          aria-current={route.page === t.page ? 'page' : undefined}
+          aria-current={page === t.page ? 'page' : undefined}
           onClick={() => go(t.page, undefined, { root: true })}
         >
-          {route.page === t.page && <m.span className="nav-pill" layoutId="nav-pill" transition={{ type: 'spring', stiffness: 520, damping: 38 }} aria-hidden="true" />}
-          <m.span className="nav-icon" animate={route.page === t.page ? { y: -1, scale: 1.08 } : { y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 600, damping: 30 }}>
-            <Icon name={t.icon} size={22} />
-          </m.span>
+          <span className="nav-icon"><Icon name={t.icon} size={22} /></span>
           <b>{t.label}</b>
         </button>
       ))}

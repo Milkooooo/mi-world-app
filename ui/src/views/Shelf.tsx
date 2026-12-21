@@ -1,10 +1,11 @@
 // 书房里的“我的收藏”和“接着上次翻阅”（只存在这台手机上）。
+import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../components/Icon';
 import { pname, rowBy, TABLE_TITLE } from '../lib/lookup';
 import { useMi } from '../store';
 
 export function Shelf() {
-  const { archive: a, favorites, recent, openRecord } = useMi();
+  const { archive: a, favorites, recent, openRecord } = useMi(useShallow((s) => ({ archive: s.archive, favorites: s.favorites, recent: s.recent, openRecord: s.openRecord })));
   if (!a?.complete) return null;
   const favs = favorites.filter((x) => rowBy(a, x.table, x.id));
   const recents = recent.filter((x) => rowBy(a, x.table, x.id));

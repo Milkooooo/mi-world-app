@@ -54,11 +54,24 @@ export function preview(v: unknown, max = 150): string {
 
 export function titleOf(r: Row | null | undefined): string {
   if (!r) return '档案';
-  for (const k of ['display_name', 'canonical_name', 'name', 'title', 'patch_title', 'term', 'target_label', 'stage_name', 'state_kind', 'summary']) {
+  for (const k of ['display_name', 'canonical_name', 'name', 'title', 'patch_title', 'term', 'target_label', 'stage_name', 'state_kind', 'summary', 'source_locator', 'heading_path']) {
     const v = r[k];
     if (typeof v === 'string' && v.trim()) return v.trim();
   }
+  // 台词、规则、待补证这些没有标题的：拿正文开头当标题
+  for (const k of ['quote_text', 'rule_text', 'what_to_extract', 'detail', 'note', 'description', 'action_label']) {
+    const v = preview(r[k], 28);
+    if (v) return v;
+  }
   return String(r.id || '档案');
+}
+
+/** 卡片上那一段摘要：按表挑最能代表内容的字段 */
+export function leadOf(r: Row): unknown {
+  for (const k of ['summary', 'core_dynamic', 'detail', 'description', 'rule_text', 'patch_detail', 'new_setting', 'what_to_extract', 'note', 'quote_text', 'current_stage', 'stage_detail', 'state_after', 'base_profile', 'why_it_matters']) {
+    if (!isEmpty(r[k])) return r[k];
+  }
+  return null;
 }
 
 export const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);

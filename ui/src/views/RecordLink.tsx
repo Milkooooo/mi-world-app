@@ -4,12 +4,13 @@ import { titleOf } from '../lib/format';
 import { useMi } from '../store';
 
 /** 点了就在档案弹层里再打开一层 */
-export function RecordChip({ table, row, mono }: { table: string; row: Row; mono?: boolean }) {
+export function RecordChip({ table, row, mono, label }: { table: string; row: Row; mono?: boolean; label?: string }) {
   const open = useMi((s) => s.openRecord);
   const t = titleOf(row);
   return (
     <button className="rchip" onClick={() => open(table, String(row.id))}>
       {mono && <Monogram text={t} seed={String(row.id)} size="s" />}
+      {label && <small>{label}</small>}
       <span>{t}</span>
     </button>
   );

@@ -1,9 +1,12 @@
 // 各类档案的详情内容（在档案弹层里显示）。
+import { useEffect, useState } from 'react';
 import { Album } from '../components/Album';
 import { Fields, FieldList, Pill, Section, Value } from '../components/Fields';
+import { rest } from '../data/api';
 import type { Archive, Character, Relationship, Row, TimelineEvent, World } from '../data/types';
 import { preview, titleOf } from '../lib/format';
 import { byStoryOrder, eventsOfCharacter, pname, relationsForCharacter, relationshipMembers, rowBy, rowsOf, storyOrder, wname, worldGroupKey } from '../lib/lookup';
+import { useMi } from '../store';
 import { RecordChip, RecordRow } from './RecordLink';
 
 type P<T> = { a: Archive; row: T };
@@ -222,13 +225,126 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
   );
 }
 
-/* ---------- 其它档案：把所有可读字段列出来 ---------- */
-export function GenericDetail({ row }: P<Row>) {
+/* ---------- 其它档案：先给出它连着的档案，再把所有可读字段列出来 ---------- */
+const LINKS: [string, string, string][] = [
+  ['character_id', 'characters', '人物'], ['relationship_id', 'relationships', '关系'], ['world_id', 'worlds', '世界线'], ['event_id', 'timeline_events', '剧情节点'],
+  ['chapter_id', 'chapters', '章节'], ['source_id', 'sources', '来源'],
+];
+export function GenericDetail({ a, row }: P<Row>) {
+  const links = LINKS.map(([k, table, label]) => [rowBy(a, table, row[k]), table, label] as const).filter(([r]) => r);
   return (
-    <Section title="完整内容">
-      <FieldList obj={row} />
-    </Section>
+    <>
+      {links.length > 0 && (
+        <div className="chips lead-chips">
+          {links.map(([r, table, label]) => <RecordChip key={table} table={table} row={r!} label={label} />)}
+        </div>
+      )}
+      <Section title="完整内容">
+        <FieldList obj={row} />
+      </Section>
+    </>
   );
+}
+
+/* ---------- 原始来源：原文块目录（按原件顺序），点开一块从云端读全文 ---------- */
+const FORMATS = ['word_blocks_v1', 'excel_rows_v1', 'word_parts_v1', 'verbatim_text_v1'];
+const meta = (c: Row) => (c.metadata && typeof c.metadata === 'object' ? (c.metadata as Record<string, unknown>) : {});
+export function SourceDetail({ a, row: s }: P<Row>) {
+  const [legacy, setLegacy] = useState(false);
+  const [limit, setLimit] = useState(20);
+  const all = byStoryOrder(rowsOf(a, 'source_chunks').filter((c) => c.source_id === s.id), 'chunk_order');
+  const canonical = all.filter((c) => FORMATS.includes(String(meta(c).format || '')));
+  const chunks = canonical.length && !legacy ? canonical : all;
+  const memories = rowsOf(a, 'memories').filter((m) => m.source_id === s.id);
+  return (
+    <>
+      <Section title="来源说明">
+        <Fields rows={[['所属范围', scopeLine(a, 'sources', s)], ['来源类型', s.source_type], ['来源日期', s.source_date], ['证据层级', s.authority_level], ['说明', s.note]]} />
+      </Section>
+      <Section title="原文" count={chunks.length}>
+        <p className="muted small">{canonical.length ? `${canonical.length} 块完整重建的原文` : `${all.length} 块原文`}，按原件顺序排。点开一块读全文（要联网）。</p>
+        {canonical.length > 0 && all.length > canonical.length && <button className="textbtn" onClick={() => setLegacy(!legacy)}>{legacy ? '只看完整重建版' : '也看较早的迁移副本'}</button>}
+        <div className="rrows">
+          {chunks.slice(0, limit).map((c) => <RecordRow key={String(c.id)} table="source_chunks" row={c} kind={`第 ${String(c.chunk_order ?? '?')} 块${meta(c).format ? ' · 完整重建' : ''}`} sub={String(c.chunk_kind || '')} />)}
+        </div>
+        {chunks.length > limit && <button className="wide more" onClick={() => setLimit(limit + 40)}>再列 {Math.min(40, chunks.length - limit)} 块（还剩 {chunks.length - limit}）</button>}
+        {!chunks.length && <p className="muted small">这份来源还没有拆出原文块。</p>}
+      </Section>
+      {memories.length > 0 && (
+        <Section title="从这里整理出的记载" count={memories.length}>
+          <div className="rrows">{memories.slice(0, 30).map((m) => <RecordRow key={String(m.id)} table="memories" row={m} sub={preview(m.summary, 60)} />)}</div>
+          {memories.length > 30 && <p className="muted small">还有 {memories.length - 30} 条，可以去档案馆按来源筛。</p>}
+        </Section>
+      )}
+    </>
+  );
+}
+
+const rawCache = new Map<string, Row>();
+export function ChunkDetail({ a, row: c }: P<Row>) {
+  const [raw, setRaw] = useState<Row | null>(rawCache.get(String(c.id)) || null);
+  const [err, setErr] = useState('');
+  const [tries, setTries] = useState(0);
+  const owner = useMi((s) => s.session?.user.id);
+  useEffect(() => {
+    const id = String(c.id);
+    if (rawCache.has(id)) { setRaw(rawCache.get(id)!); return; }
+    let alive = true;
+    setErr('');
+    rest<Row[]>('source_chunks?select=*&id=eq.' + encodeURIComponent(id)).then((rs) => {
+      if (!alive || useMi.getState().session?.user.id !== owner) return;
+      if (!rs?.[0]) { setErr('原文块不存在，或这个账号没有权限读'); return; }
+      rawCache.set(id, rs[0]);
+      setRaw(rs[0]);
+    }, (e: Error) => { if (alive) setErr(e.message || '读取失败'); });
+    return () => { alive = false; };
+  }, [c.id, tries, owner]);
+  const src = rowBy(a, 'sources', c.source_id);
+  return (
+    <>
+      {src && <div className="chips lead-chips"><RecordChip table="sources" row={src} label="来源" /></div>}
+      {!meta(c).format && <p className="notice small">这一块是较早的迁移副本；完整重建版在来源目录里。</p>}
+      {!raw && !err && <p className="muted small loading-line">正在从云端读原文…</p>}
+      {err && <p className="notice small">原文暂时读不到：{err}。没有把“读不到”当成“内容为空”。<button className="textbtn" onClick={() => setTries(tries + 1)}>重试</button></p>}
+      {raw && <RawBody row={raw} />}
+    </>
+  );
+}
+
+function RawBody({ row }: { row: Row }) {
+  const text = String(row.raw_text ?? '');
+  let parsed: Record<string, unknown> | null = null;
+  try { const j = JSON.parse(text); if (j && typeof j === 'object' && !Array.isArray(j)) parsed = j; } catch { /* 纯文字 */ }
+  const fmt = parsed?.format;
+  if (fmt === 'word_parts_v1') {
+    return <>{((parsed!.parts as Row[]) || []).map((p, i) => <Section key={i} title={`${String(p.kind ?? '')} · ${String(p.part ?? '')}`}><Value v={p.text} /></Section>)}</>;
+  }
+  if (fmt === 'word_blocks_v1') {
+    return (
+      <div className="raw-body">
+        {((parsed!.blocks as Row[]) || []).map((b, i) => b.kind === 'table' ? (
+          <section key={i} className="source-table"><h5>原表 · {String(b.index ?? i + 1)}</h5>
+            {((b.rows as unknown[][]) || []).map((r, j) => <div key={j} className="source-row"><b>第 {j + 1} 行</b>{Array.isArray(r) ? r.map((x, k) => <div key={k}><small>第 {k + 1} 列</small><Value v={x} /></div>) : <Value v={r} />}</div>)}
+          </section>
+        ) : <div key={i} className="source-paragraph"><Value v={b.text} /></div>)}
+      </div>
+    );
+  }
+  if (fmt === 'excel_rows_v1') {
+    const headers = ((row.metadata as Record<string, unknown> | null)?.columns as string[] | undefined) || [];
+    return (
+      <div className="raw-body">
+        <h4>{String(parsed!.sheet ?? '')}</h4>
+        {((parsed!.rows as Row[]) || []).map((r, i) => (
+          <details key={i} className="fold" open={i < 3}>
+            <summary><span>原表第 {String(r.row ?? i + 1)} 行 · {String((r.values as unknown[])?.[0] ?? '')}</span></summary>
+            <div className="fold-body"><FieldList obj={Object.fromEntries(((r.values as unknown[]) || []).map((v, j) => [`${j + 1}. ${headers[j] || '未命名列'}`, v]))} /></div>
+          </details>
+        ))}
+      </div>
+    );
+  }
+  return <div className="raw-body fulltext">{text || '（这一块是空的）'}</div>;
 }
 
 export function scopeLine(a: Archive, table: string, row: Row): string {

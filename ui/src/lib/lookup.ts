@@ -13,7 +13,7 @@ export const TABLE_TITLE: Record<string, string> = {
   characters: '人物', worlds: '世界线', timeline_events: '剧情节点', relationships: 'CP / 关系', chapters: '章节', memories: '文字记载', sources: '原始资料',
   plot_threads: '伏笔', writing_rules: '写作规则', lore_entities: '设定', quotes: '台词', setting_overrides: '设定覆盖', patch_notes: '章节补丁',
   search_terms: '检索词', backfill_tasks: '待补证', archive_checks: '归档核查', character_state_history: '人物变化', relationship_stage_history: '关系推进',
-  character_world_presence: '世界内状态', projects: '世界项目', change_log: '修改历史',
+  character_world_presence: '世界内状态', projects: '世界项目', change_log: '修改历史', source_chunks: '原文块',
 };
 
 type Index = Map<string, Map<string, Row>>;

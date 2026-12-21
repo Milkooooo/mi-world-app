@@ -8,6 +8,7 @@ import { Text } from 'konva/lib/shapes/Text';
 import { Easings, Tween } from 'konva/lib/Tween';
 import { Icon } from '../components/Icon';
 import { layout, type GEdge, type GNode, type Graph } from '../lib/graph';
+import { isBusy } from '../motion/busy';
 import { motionLevel } from '../motion/level';
 import { useMi } from '../store';
 
@@ -20,7 +21,9 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
   const stageRef = useRef<Konva.Stage | null>(null);
   const fitRef = useRef<() => void>(() => {});
   const selectRef = useRef<(id: string | null) => void>(() => {});
-  const { theme, motion, openRecord } = useMi();
+  const theme = useMi((s) => s.theme);
+  const motion = useMi((s) => s.motion);
+  const openRecord = useMi((s) => s.openRecord);
   const [picked, setPicked] = useState<Picked | null>(null);
   const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
 
@@ -52,7 +55,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     const topIds = new Set([...graph.nodes].sort((x, y) => y.weight - x.weight).slice(0, 14).map((n) => n.id));
 
     const lines = graph.edges.map((e) => {
-      const line = new Line({ points: [0, 0, 0, 0], stroke: e.strong ? rose : accent, strokeWidth: e.strong ? 1.8 : 1.2, opacity: e.strong ? 0.7 : 0.45, lineCap: 'round', dash: e.table === 'world_links' ? [4, 4] : undefined });
+      const line = new Line({ points: [0, 0, 0, 0], stroke: e.strong ? rose : accent, strokeWidth: e.strong ? 1.8 : 1.2, opacity: e.strong ? 0.7 : 0.45, lineCap: 'round', dash: e.table === 'world_links' ? [4, 4] : undefined, perfectDrawEnabled: false });
       edgeLayer.add(line);
       return { e, line };
     });
@@ -60,11 +63,13 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     const stars = graph.nodes.map((n) => {
       const g = new Konva.Group({ name: 'star' });
       const r = radius(n);
-      const glow = new Circle({ radius: r * 1.9, fill: color(n), opacity: night ? 0.16 : 0.12, listening: false });
-      const core = new Circle({ radius: r, fill: color(n), stroke: night ? '#fff' : '#fffcf8', strokeWidth: n.core ? 2.4 : 1.4, shadowColor: color(n), shadowBlur: night ? 14 : 6, shadowOpacity: 0.7 });
-      const label = new Text({ text: n.label.length > 9 ? n.label.slice(0, 8) + '…' : n.label, fontSize: 12, fontStyle: n.weight >= maxW * 0.5 || n.core ? 'bold' : 'normal', fill: ink, y: r + 6, align: 'center', listening: false });
+      // 不用画布阴影（shadowBlur 每帧都要重新模糊，最费力）：用两圈半透明的光晕代替
+      const halo = new Circle({ radius: r * 3, fill: color(n), opacity: night ? 0.06 : 0.04, listening: false, perfectDrawEnabled: false });
+      const glow = new Circle({ radius: r * 1.9, fill: color(n), opacity: night ? 0.16 : 0.12, listening: false, perfectDrawEnabled: false });
+      const core = new Circle({ radius: r, fill: color(n), stroke: night ? '#fff' : '#fffcf8', strokeWidth: n.core ? 2.4 : 1.4, perfectDrawEnabled: false, hitStrokeWidth: 12 });
+      const label = new Text({ text: n.label.length > 9 ? n.label.slice(0, 8) + '…' : n.label, fontSize: 12, fontStyle: n.weight >= maxW * 0.5 || n.core ? 'bold' : 'normal', fill: ink, y: r + 6, align: 'center', listening: false, perfectDrawEnabled: false });
       label.offsetX(label.width() / 2);
-      g.add(glow, core, label);
+      g.add(halo, glow, core, label);
       g.on('click tap', (ev) => { ev.cancelBubble = true; selectRef.current(n.id); });
       g.on('mouseenter', () => { stage.container().style.cursor = 'pointer'; });
       g.on('mouseleave', () => { stage.container().style.cursor = ''; });
@@ -97,10 +102,11 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     };
 
     let selected: string | null = null;
+    let labelsOn = !animated; // 开场飞散时先不画名字（每帧排几十个字很费），落定后再淡入
     const updateLabels = () => {
       const near = selected ? new Set(graph.edges.filter((e) => e.a === selected || e.b === selected).flatMap((e) => [e.a, e.b])) : null;
       const zoomed = zs > fitZs * 1.5;
-      for (const st of stars) st.label.visible(showLabelsAll || zoomed || topIds.has(st.n.id) || !!near?.has(st.n.id));
+      for (const st of stars) st.label.visible(labelsOn && (showLabelsAll || zoomed || topIds.has(st.n.id) || !!near?.has(st.n.id)));
     };
 
     // 小补间：在 ms 毫秒里把 0→1 交给 step
@@ -136,12 +142,14 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
         const on = !near || near.has(st.n.id) || st.n.id === id;
         st.g.opacity(on ? 1 : 0.16);
         const s = st.n.id === id ? 1.35 : 1;
+        if (st.g.scaleX() === s) continue; // 只动大小真的变了的那一两颗
         if (animated) new Tween({ node: st.g, duration: 0.25, scaleX: s, scaleY: s, easing: Easings.BackEaseOut }).play();
         else st.g.scale({ x: s, y: s });
       }
       for (const { e, line } of lines) line.opacity(!id ? (e.strong ? 0.7 : 0.45) : e.a === id || e.b === id ? 0.95 : 0.05);
       updateLabels();
       edgeLayer.batchDraw();
+      starLayer.batchDraw();
       if (!id) { setPicked(null); return; }
       const node = byId.get(id)!;
       const links = graph.edges.filter((e) => e.a === id || e.b === id).map((edge) => ({ edge, other: byId.get(edge.a === id ? edge.b : edge.a)! })).filter((x) => x.other);
@@ -179,34 +187,49 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
 
     fit(false);
 
-    // 开场：所有星从中心炸开飞到各自位置，连线跟着拉开
+    // 开场：所有星从中心炸开飞到各自位置，连线跟着拉开；飞的时候星图不接点击（省掉每帧重画点击层）
     if (animated) {
+      starLayer.listening(false);
       for (const st of stars) st.g.setAttrs({ opacity: 0, scaleX: 0.3, scaleY: 0.3 });
-      tween(950, (t) => {
+      tween(900, (t) => {
         intro = t;
         const o = Math.min(1, t * 1.8), sc = 0.3 + 0.7 * ease(t);
         for (const st of stars) st.g.setAttrs({ opacity: selected && st.g.opacity() < 0.5 ? st.g.opacity() : o, scaleX: sc, scaleY: sc });
         place();
+        if (t === 1) {
+          starLayer.listening(true);
+          labelsOn = true;
+          updateLabels();
+          for (const st of stars) if (st.label.visible()) { st.label.opacity(0); new Tween({ node: st.label, duration: 0.35, opacity: 1 }).play(); }
+          starLayer.batchDraw();
+        }
       });
     }
 
-    // 呼吸：光晕轻轻明暗
-    let anim: Konva.Animation | null = null;
-    if (live) {
-      anim = new Konva.Animation((frame) => {
-        const t = (frame?.time || 0) / 1000;
-        for (const st of stars) st.glow.opacity((night ? 0.15 : 0.11) + Math.sin(t * 1.3 + st.phase) * (night ? 0.08 : 0.05));
-      }, starLayer);
-      anim.start();
-    }
+    // 呼吸：光晕轻轻明暗。约 20 帧就够；拖动、缩放、切页时停笔；星图不在屏幕上（被别的页盖住、滚出去）就整个停掉
+    let breath = 0, lastBreath = 0, visible = true;
+    const breathe = (now: number) => {
+      breath = requestAnimationFrame(breathe);
+      if (now - lastBreath < 50 || intro < 1 || stage.isDragging() || lastDist || isBusy(now)) return;
+      lastBreath = now;
+      const t = now / 1000;
+      for (const st of stars) st.glow.opacity((night ? 0.15 : 0.11) + Math.sin(t * 1.3 + st.phase) * (night ? 0.08 : 0.05));
+      starLayer.batchDraw();
+    };
+    const startBreath = () => { if (live && !breath && visible && !document.hidden) breath = requestAnimationFrame(breathe); };
+    const stopBreath = () => { cancelAnimationFrame(breath); breath = 0; };
+    const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(([x]) => { visible = x.isIntersecting; if (visible) startBreath(); else stopBreath(); }) : null;
+    io?.observe(el);
+    startBreath();
 
-    const onVis = () => { if (!anim) return; if (document.hidden) anim.stop(); else anim.start(); };
+    const onVis = () => { if (document.hidden) stopBreath(); else startBreath(); };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
+      io?.disconnect();
       running.forEach(cancelAnimationFrame);
       running = [];
-      anim?.stop();
+      stopBreath();
       stage.destroy();
       stageRef.current = null;
       setPicked(null);

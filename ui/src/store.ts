@@ -9,11 +9,12 @@ import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme'
 import { loadShelf, saveShelf, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
 import { rowBy } from './lib/lookup';
-import { APP_VERSION } from './data/config';
 import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
+import { warmIndex } from './lib/search';
 
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
-export type Route = { page: PageName; params?: Record<string, string> };
+/** uid：每次进页面领一个编号，页面层靠它认出“是不是同一页”（返回时上一页原样保留）；via：怎么进来的，决定切页动画 */
+export type Route = { page: PageName; params?: Record<string, string>; uid?: number; via?: 'tab' | 'push' };
 export type RecordRef = { table: string; id: string };
 /** 和旧界面相同的页面 id，外壳的返回键靠它判断“是不是在首页” */
 export const PAGE_ID: Record<PageName | 'auth', string> = {
@@ -30,12 +31,15 @@ type State = {
   theme: Theme;
   readingSize: number;
   motion: MotionLevel;
-  /** 页面切换方向：1 往里走，-1 返回（决定滑入方向） */
-  navDir: 1 | -1;
   /** 打开的档案弹层（可以一层层点进去，返回键一层层退） */
   records: RecordRef[];
   recent: ShelfItem[];
   favorites: ShelfItem[];
+  /** 设置面板、快速搜索面板（档案馆、顶栏等好几个地方都能打开） */
+  settingsOpen: boolean;
+  searchOpen: boolean;
+  setSettingsOpen: (v: boolean) => void;
+  setSearchOpen: (v: boolean) => void;
   boot: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
@@ -53,11 +57,8 @@ type State = {
 };
 
 let syncRun: Promise<void> | null = null;
-/** 每一层页面离开时的滚动位置，返回时滚回原处 */
-const scrollMemo: number[] = [];
-let pendingScroll = 0;
-/** 新页面进场后要滚到的位置（返回时是原来的位置，往里走是顶部） */
-export const takePendingScroll = () => { const y = pendingScroll; pendingScroll = 0; return y; };
+let uidSeq = 0;
+const HOME: Route = { page: 'home', uid: 0 };
 
 export const useMi = create<State>((set, get) => {
   const setSession = (s: Session | null) => {
@@ -72,14 +73,17 @@ export const useMi = create<State>((set, get) => {
     archive: null,
     syncText: '正在打开你的书房…',
     syncing: false,
-    stack: [{ page: 'home' }],
+    stack: [HOME],
     theme: loadTheme(),
     readingSize: loadReadingSize(),
     motion: loadMotion(),
-    navDir: 1,
     records: [],
     recent: [],
     favorites: [],
+    settingsOpen: false,
+    searchOpen: false,
+    setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+    setSearchOpen: (searchOpen) => set({ searchOpen }),
 
     async boot() {
       const s = get().session;
@@ -92,8 +96,8 @@ export const useMi = create<State>((set, get) => {
         if (legacy?.complete && legacy.ownerId === owner) cached = legacy;
       }
       if (get().session?.user.id !== owner) return;
-      if (cached?.complete && cached.ownerId === owner) set({ archive: cached, syncText: '已打开本机档案 · 检查云端有无更新' });
-      else set({ syncText: '首次建立本机档案 · 正在读取云库' });
+      if (cached?.complete && cached.ownerId === owner) { set({ archive: cached, syncText: '已打开本机档案 · 正在对一下云端' }); warmIndex(cached); }
+      else set({ syncText: '第一次打开 · 正在下载档案' });
       await get().sync(false);
     },
 
@@ -101,7 +105,7 @@ export const useMi = create<State>((set, get) => {
       const s = await signIn(email.trim(), password);
       lastEmail.set(email.trim());
       if (get().archive?.ownerId !== s.user.id) set({ archive: null });
-      set({ stack: [{ page: 'home' }] });
+      set({ stack: [HOME] });
       await get().boot();
     },
 
@@ -109,7 +113,7 @@ export const useMi = create<State>((set, get) => {
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [{ page: 'home' }], records: [], recent: [], favorites: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -123,24 +127,25 @@ export const useMi = create<State>((set, get) => {
         try {
           if (!force && a?.complete && a.ownerId === owner) {
             if (await isUpToDate(a)) {
-              set({ syncText: `本机档案已是最新 · 数据 ${revisionOf(a)} · 界面 ${APP_VERSION}` });
+              set({ syncText: `档案已是最新 · 数据 ${revisionOf(a)}` });
               return;
             }
-            set({ syncText: '旧档案已显示 · 后台更新新增内容' });
+            set({ syncText: '云端有新内容 · 后台更新中' });
           } else {
             set({ syncText: a?.complete ? '旧档案可阅读 · 正在后台更新云库' : '首次同步 · 正在读取云端资料……' });
           }
           const next = await pullArchive(owner, (done, total) => {
-            if (get().session?.user.id === owner) set({ syncText: `${a?.complete ? '后台更新' : '首次导入'} · ${done}/${total} 类资料` });
+            if (get().session?.user.id === owner) set({ syncText: `${a?.complete ? '后台更新' : '正在下载档案'} · ${done}/${total}` });
           });
           if (get().session?.user.id !== owner) return;
           set({ archive: next });
+          warmIndex(next);
           const saved = await writeArchive(next);
-          set({ syncText: `云端档案已完整同步 · 数据 ${revisionOf(next)} · 界面 ${APP_VERSION}${saved ? '' : ' · 本机空间不足，这次没存进离线档案'}` });
+          set({ syncText: saved ? `已完整同步 · 数据 ${revisionOf(next)}` : `已完整同步 · 手机空间不足，没存进离线档案` });
         } catch (e) {
           if (get().session?.user.id !== owner) return;
           const msg = (e as Error).message || String(e);
-          set({ syncText: a?.complete ? `本次同步未完成 · ${msg} · 先用本机档案` : `同步没成功 · ${msg}` });
+          set({ syncText: a?.complete ? `同步未完成，先用本机档案 · ${msg}` : `同步没成功 · ${msg}` });
         } finally {
           set({ syncing: false });
           syncRun = null;
@@ -150,24 +155,22 @@ export const useMi = create<State>((set, get) => {
     },
 
     go(page, params, opts) {
-      const route: Route = { page, params };
-      const before = get().stack;
-      scrollMemo[before.length - 1] = window.scrollY;
       set(({ stack }) => {
-        if (page === 'home') return { stack: [route], records: [], navDir: stack.length > 1 ? -1 : 1 };
-        if (opts?.root) return { stack: [{ page: 'home' }, route], records: [], navDir: 1 };
+        // 书房永远是最底下那一层（同一个 uid），回书房时它原样还在
+        const home = stack[0]?.page === 'home' ? stack[0] : HOME;
+        if (page === 'home') return { stack: [home], records: [] };
         const top = stack[stack.length - 1];
         if (top.page === page && JSON.stringify(top.params || {}) === JSON.stringify(params || {})) return { stack, records: [] };
-        return { stack: [...stack, route], records: [], navDir: 1 };
+        const route: Route = { page, params, uid: ++uidSeq, via: opts?.root ? 'tab' : 'push' };
+        if (opts?.root) return { stack: [home, route], records: [] };
+        return { stack: [...stack, route], records: [] };
       });
-      pendingScroll = 0;
     },
 
     back() {
       const { stack } = get();
       if (stack.length <= 1) return false;
-      pendingScroll = scrollMemo[stack.length - 2] || 0;
-      set({ stack: stack.slice(0, -1), navDir: -1 });
+      set({ stack: stack.slice(0, -1) });
       return true;
     },
 
