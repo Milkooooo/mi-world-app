@@ -186,9 +186,9 @@ function Aura({ x, stage, away }: { x: Item; stage: React.RefObject<Stage | null
     const t = setInterval(() => {
       const h = stage.current?.scene?.held?.(x.id);
       if (!h) { n = 0; return; }
-      const now = [h.x, h.y, h.w, h.h, x.table === 'worlds' ? h.w / 2 : h.round ?? 14].map((v) => Math.round(v)), was = last.split(',').map(Number);
+      const now = [h.x, h.y, h.w, h.h, x.table === 'worlds' ? h.w / 2 : h.round ?? 14, h.hue].map((v) => Math.round(v)), was = last.split(',').map(Number);
       last = now.join(',');
-      if (was.length < 5 || now.some((v, i) => Math.abs(v - was[i]) > 7)) { n = 0; return; }
+      if (was.length < 5 || now.some((v, i) => i < 5 && Math.abs(v - was[i]) > 7)) { n = 0; return; }
       if (++n >= 2) { clearInterval(t); setAt(last); }
     }, 90);
     return () => clearInterval(t);

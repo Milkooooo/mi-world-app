@@ -3,6 +3,7 @@ import { clamp, hue, hump, mixC, mulC, seg, turn, type Scene, type V3 } from './
 import { back, inn, io, out, TAU } from '../kit';
 import { skyOf } from '../stars';
 import { coil, vine, type Play } from './play1';
+import { crackle, fall } from './arcs';
 import { beast, serpent, wings } from './figure';
 
 const WHT: V3 = [1, 1, 1], GOLD: [V3, V3, V3] = [[1, 0.98, 0.86], [1, 0.8, 0.36], [1, 0.52, 0.12]];
@@ -115,7 +116,7 @@ export const MYTH: Record<string, Play> = {
     // 水柱冲天，龙顺着水柱一口气升上去
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.72, 1), g = out(seg(q, 0, 0.5)), rise = io(seg(q, 0.3, 0.95)) * 3.4;
-      b.field('wind', { k: 0.75 * f, g: 0.5 + g, r: 1.2 }).field('beam', { k: 0.8 * f, x: [b.up + 0.4, 0.6, 0.22 * hump(q, 0, 0.15, 0.8), 0.7] }).field('bolt', { x: [1, 3, 1, 0.8], g: 1.2 * hump(q, 0.05, 0.2, 0.6), k: 0.7, w: b.W });
+      b.field('wind', { k: 0.75 * f, g: 0.5 + g, r: 1.2 }).field('beam', { k: 0.8 * f, x: [b.up + 0.4, 0.6, 0.22 * hump(q, 0, 0.15, 0.8), 0.7] }); fall(b, 3, { k: 0.8 * hump(q, 0.05, 0.2, 0.6) });
       for (let i = 0; i < 3; i++) b.band(coil(54, b.t * 4 + i * 2.1, { r: (x) => 0.5 + 0.5 * x, y: (x) => -b.down + x * (b.up + b.down) * g, turns: 1.6, flat: 0.3 }), { wide: (x) => 0.2 * Math.sin(x * Math.PI) ** 0.8, mat: 1, k: 0.6 * f, seed: i, a: mixC(b.A, [0.2, 0.7, 1], 0.4) });
       serpent(b, 1.5, clamp(q * 3.4 + 0.1), f, true, [0, -1.1 + rise, 0.3], 2.1);
       b.bits({ n: 1100, way: 'burst', age: s, life: 1.8, at: [0, -1.2, 0], dir: [0, 1, 0], cone: 0.5, v: [1.6, 7], drag: 0.8, grav: 3.6, size: [0.01, 0.045], long: 0.8, br: 1.9 }).bits({ n: 900, way: 'helix', r: [1.3, 0.5], box: [0, 2.6, 0], w: 2, arms: 3, cone: 0.9, life: 1.1, size: [0.008, 0.034], long: 0.5, br: 1.8 * f, c: [b.W, b.B, b.A] });
@@ -137,11 +138,11 @@ export const MYTH: Record<string, Play> = {
   },
   plasma: {
     seal: 0,
-    idle(b) { b.field('orb', { k: 0.9, x: [0, 0.46], g: 1 }).field('bolt', { k: 0.8, g: 0.8, x: [2, 4, 1.1] }); for (let i = 0; i < 7; i++) { const T = b.t * 2.6 + i * 0.37, c = Math.floor(T), f = T - c, a = b.r(i, c) * TAU, x = (b.r(i, c + 1) - 0.5) * 1.2, y = (b.r(i, c + 2) - 0.5) * 1.2; b.wire([[x - Math.cos(a) * 1.2, y - Math.sin(a) * 1.2], [x + Math.cos(a) * 1.2, y + Math.sin(a) * 1.2]], 0.03, (1 - f) ** 2 * 1.4); } },
+    idle(b) { b.field('orb', { k: 0.9, x: [0, 0.46], g: 1 }); crackle(b, { n: 4, r: 1.1, k: 0.7 }); for (let i = 0; i < 7; i++) { const T = b.t * 2.6 + i * 0.37, c = Math.floor(T), f = T - c, a = b.r(i, c) * TAU, x = (b.r(i, c + 1) - 0.5) * 1.2, y = (b.r(i, c + 2) - 0.5) * 1.2; b.wire([[x - Math.cos(a) * 1.2, y - Math.sin(a) * 1.2], [x + Math.cos(a) * 1.2, y + Math.sin(a) * 1.2]], 0.03, (1 - f) ** 2 * 1.4); } },
     // 一秒一亿拳：光线从四面八方织成一张网
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.62, 0.95), N = 34;
-      b.field('bolt', { x: [3, 4, 1], g: 1.4 * f, k: 0.9 }).field('warp', { k: 0.8 * f, x: [44, 3, 0.2], g: 1 });
+      crackle(b, { n: 7, r0: 0.2, r: 1.9, k: f, fork: 5, every: 0.3 }).field('warp', { k: 0.8 * f, x: [44, 3, 0.2], g: 1 });
       for (let i = 0; i < N; i++) { const T = s * 5.2 + b.r(i, 1), c = Math.floor(T), e = T - c, a = (Math.floor(b.r(i, c + 3) * 6) / 6) * Math.PI + (b.r(i, c + 5) - 0.5) * 0.2, o_ = (b.r(i, c + 7) - 0.5) * 4.4, nx = -Math.sin(a), ny = Math.cos(a), L = 5.4, k = (1 - e) ** 1.6 * 2 * f, z = clamp(e * 7), x0 = nx * o_ - Math.cos(a) * L, y0 = ny * o_ - Math.sin(a) * L; if (k > 0.03) b.wire([[x0, y0], [x0 + Math.cos(a) * 2 * L * z, y0 + Math.sin(a) * 2 * L * z]], 0.045 + 0.05 * b.r(i, 6), k, { c: i % 4 ? b.A : b.B }); if (e < 0.4 && i % 3 === 0) { const l = (b.r(i, c + 9) - 0.5) * 3; b.star(nx * o_ + Math.cos(a) * l, ny * o_ + Math.sin(a) * l, 0.6 * (1 - e * 2.5), 3 * f); } }
       b.spray(s, { n: 1600, v: 7, life: 1, grav: 0 }).spray(s - 0.3, { n: 900, v: 6, life: 0.9, seed: 3 }).wave(seg(q, 0, 0.26), 3.4, { w: 0.14 }).wave(seg(q, 0.16, 0.44), 3.2, { w: 0.12 }).wave(seg(q, 0.32, 0.62), 3, { w: 0.12 }); b.post.rays = 0.6 * f; b.post.chroma += 0.004 * f;
     },
@@ -257,7 +258,7 @@ export const MYTH: Record<string, Play> = {
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.72, 1), g = out(seg(q, 0, 0.36));
       b.field('mist', { k: 1.15 * f, x: [0.95, 0.75, 0.2, 0.6], g: 0.7 }).field('hole', { k: 1 * f, x: [0.35 + 0.75 * g, 0.2 + q * 0.3, 0.24], at: [0, 0.75], g: 1.15 }); for (let i = 0; i < 3; i++) wings(b, (2.4 - i * 0.55) * (0.5 + 0.5 * g), g, (1.1 - i * 0.12) * f, [0, -0.1 - i * 0.42, -0.4 + i * 0.12], 'dark');
-      b.field('sigil', { x: [5, 0.72, -0.7, 2.2], at: [0, -1.3], g: g * 1.2, k: 0.9 * f }).field('bolt', { x: [1, 3, 1, 0.9], g: 1 * hump(q, 0.02, 0.15, 0.6), k: 0.8 });
+      b.field('sigil', { x: [5, 0.72, -0.7, 2.2], at: [0, -1.3], g: g * 1.2, k: 0.9 * f }); fall(b, 3, { k: 0.8 * hump(q, 0.02, 0.15, 0.6), seed: 3 });
       b.bits({ n: 210, way: 'fall', box: [b.ex, b.up + 0.6, 1.3], dir: [0.15, -1, 0], v: [0.4, 1.4], w: 0.3, spr: 'feather', solid: true, size: [0.07, 0.24], spin: 2, flip: 2, br: 0.55 * f, c: [mulC(b.A, 0.6), mulC(b.B, 0.4), b.A] }).bits({ n: 120, way: 'burst', age: s, life: 2.4, v: [1, 4.6], drag: 1.5, grav: 0.4, turb: 0.4, spr: 'feather', solid: true, size: [0.07, 0.2], spin: 4, flip: 3, br: 0.7, c: [b.A, mulC(b.B, 0.4), mulC(b.A, 0.3)] }).bits({ n: 1000 * f, way: 'gather', at: [0, 0.75, 0], life: 1.3, r: [1.6, 3.6], w: 2.6, size: [0.007, 0.028], long: 1.7, br: 2 }).spray(s, { n: 800, v: 4.6, life: 1.6 });
       b.wave(seg(q, 0, 0.42), 3.2).wave(seg(q, 0.2, 0.65), 3.2, { k: 0.6 }); b.post.rays = 0.7 * f;
     },

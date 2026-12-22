@@ -1,4 +1,5 @@
 // 收尾：泛光、光柱、冲击波把画面推歪、镜片色散、压高光。先按“真实亮度”画，最后才变成屏幕上的颜色，所以亮的地方会溢出光来。
+import { LIT } from './relight';
 export const FULL_VS = `layout(location=0) in vec2 a;out vec2 uv;void main(){uv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
 /** 缩小一半；第一次缩的时候只留亮的 */
 export const DOWN_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;uniform float uTh;out vec4 o;void main(){vec3 c=texture(uH,uv+uPx*vec2(-1.,-1.)).rgb+texture(uH,uv+uPx*vec2(1.,-1.)).rgb+texture(uH,uv+uPx*vec2(-1.,1.)).rgb+texture(uH,uv+uPx).rgb;c*=.25;c=clamp(c,vec3(0.),vec3(12.));if(!(c.r+c.g+c.b<99.))c=vec3(0.);if(uTh>0.){float m=max(c.r,max(c.g,c.b));c*=max(0.,m-uTh)/max(m,1e-3);}o=vec4(c,1.);}`;
@@ -14,25 +15,43 @@ vec3 tone(vec3 x){x=max(x,0.)*.82;float m=max(x.r,max(x.g,x.b))+1e-4;vec3 k=x/m*
 vec3 warm(vec3 c){float w=smoothstep(0.,.12,c.r-c.b)*smoothstep(-.12,.04,c.r-c.g);c.g*=1.-.26*w*(1.-smoothstep(.12,.85,c.g));return c;}
 float rnd(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}`;
 /** 整屏放招的最后一步 */
-export const FINAL_FS = TONE + `in vec2 uv;flat in float eye;uniform sampler2D uH,uB,uY,uN;uniform vec2 uS,uC;uniform vec4 uW[4];uniform float uCh,uHeat,uBl,uRa,uEx,uDim,uFl,uT,uGr;uniform vec3 uTint,uFlC;out vec4 o;
+export const FINAL_FS = TONE + LIT + `in vec2 uv;flat in float eye;uniform sampler2D uH,uB,uY,uN,uAv;uniform float uSee;uniform vec2 uS,uC;uniform vec4 uW[4];uniform float uCh,uHeat,uBl,uRa,uEx,uDim,uFl,uT,uGr;uniform vec3 uTint,uFlC;out vec4 o;
 void main(){vec2 u=uv,as=vec2(uS.x/uS.y,1.);
 for(int i=0;i<4;i++){if(uW[i].w<=0.)continue;vec2 d=(uv-uW[i].xy)*as;float l=length(d)+1e-4,w=(l-uW[i].z)/.055;u-=d/l/as*exp(-w*w)*uW[i].w*(w<0.?1.:.7);}
 if(uHeat>0.){vec2 z=uv*vec2(11.,8.)+vec2(0.,-uT*3.4),zi=floor(z),zf=fract(z);zf=zf*zf*zf*(zf*(zf*6.-15.)+10.);vec4 n=texture(uN,(zi+zf+.5)/256.);u+=(n.rg-.5)*uHeat*.03;}
 vec2 cd=(u-uC)*uCh;vec3 c=vec3(texture(uH,u+cd).r,texture(uH,u).g,texture(uH,u-cd).b);float cov=texture(uH,u).a;
-if(!(c.r+c.g+c.b<999.))c=vec3(0.);c+=vec3(texture(uB,u+cd*1.6).r,texture(uB,u).g,texture(uB,u-cd*1.6).b)*uBl+texture(uY,uv).rgb*uRa;
-float r=length((uv-uC)*as);c+=uTint*(1.-smoothstep(.0,1.05,r))*uDim;c*=uEx*eye;c=warm(tone(c));c=mix(c,uFlC,uFl);c*=1.-.5*smoothstep(.4,1.05,r)*uDim;c+=(rnd(uv*uS+uT)-.5)*uGr;
-float a=max(uDim,max(clamp(cov,0.,1.),max(c.r,max(c.g,c.b))));o=vec4(max(c,0.),clamp(a,0.,1.));}`;
+if(!(c.r+c.g+c.b<999.))c=vec3(0.);vec3 irr=texture(uB,u).rgb*uBl*.8+texture(uAv,uv).rgb*.5;irr/=1.+lum(irr)*.8;vec2 px=vec2(uv.x,1.-uv.y)*uS;
+float man=0.;if(uPk>0.){vec2 e=vec2(.05,.05*as.x);vec2 ld=dirOf(vec2(lum(texture(uAv,uv+vec2(e.x,0.)).rgb)-lum(texture(uAv,uv-vec2(e.x,0.)).rgb),lum(texture(uAv,uv-vec2(0.,e.y)).rgb)-lum(texture(uAv,uv+vec2(0.,e.y)).rgb)));vec4 z=onPic(px,irr,ld);float hot=smoothstep(2.5,6.,max(c.r,max(c.g,c.b)));man=z.a*(1.-.3*hot);c=mix(c,c/(1.+lum(c)*1.4)*.05,man)+z.rgb;cov*=1.-man;}
+c+=(vec3(texture(uB,u+cd*1.6).r,texture(uB,u).g,texture(uB,u-cd*1.6).b)*uBl+texture(uY,uv).rgb*uRa)*(1.-man*.82);
+float r=length((uv-uC)*as);c+=uTint*(1.-smoothstep(.0,1.05,r))*uDim;c*=uEx*eye;c=warm(tone(c));c=mix(c,uFlC,uFl*exp(-r*3.6));c*=1.-.5*smoothstep(.4,1.05,r)*uDim;c+=(rnd(uv*uS+uT)-.5)*uGr;
+/* 底下的页面也被照亮：越靠近光，压暗得越少 */float d_=uDim*(1.-uSee*clamp(lum(irr)*1.6,0.,1.));float a=max(d_,max(clamp(cov,0.,1.),max(c.r,max(c.g,c.b))));o=vec4(max(c,0.),clamp(a,0.,1.));}`;
 /** 小卡片的最后一步：贴在卡面上。浅色底上“加光”看不见，就换成更浓的颜色画上去 */
-export const CELL_FS = TONE + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud,uSharp;uniform int uShade;uniform vec4 uHole;uniform float uHr;out vec4 o;
-void main(){vec4 h=texture(uH,uv);vec3 c=h.rgb+textureLod(uH,uv,2.).rgb*.30+textureLod(uH,uv,3.5).rgb*.34+textureLod(uH,uv,5.).rgb*.30;float cov=clamp(h.a,0.,1.);
-if(uDark>.5){c=warm(tone(c));float a=max(cov,max(c.r,max(c.g,c.b)));o=vec4(c,a);}
-else{float m=max(c.r,max(c.g,c.b))+1e-4;vec3 k=c/m;float v=1.-exp(-m*1.5);vec3 deep=pow(k,vec3(1.7))*mix(.86,.6,smoothstep(.2,1.4,m));vec3 sol=tone(c)*.9;vec3 q=mix(deep,sol,cov);float a=max(v*.94,cov);if(uShade==5){q=mix(k,vec3(1.),.3)*mix(1.,.93,v);a*=.66;}o=vec4(q*a,a);}
-float s=1.;vec2 px=vec2(uv.x,1.-uv.y)*uS;
-if(uShade==1){float x0=uS.x*.16,x1=uS.x-uS.y*.55,k=clamp((px.x-x0)/(x1-x0),0.,1.);s=k<.45?mix(.12+uLoud*.45,.34+uLoud*.45,k/.45):mix(.34+uLoud*.45,1.,(k-.45)/.55);s*=1.-.52*(1.-uLoud*.8)*smoothstep(.42,.72,px.y/uS.y);}
+export const CELL_FS = TONE + LIT + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud;uniform vec4 uTone;uniform int uShade;uniform vec4 uHole;uniform float uHr,uCut,uEdge;out vec4 o;
+/* 把光晕开：直接取缩小图会露出一块块方的，绕一圈多取几下才是圆的 */
+const vec2 RING[6]=vec2[6](vec2(.68,.29),vec2(.09,.73),vec2(-.59,.45),vec2(-.68,-.29),vec2(-.09,-.73),vec2(.59,-.45));
+vec3 haze(float l,float r){vec2 t=exp2(l)/vec2(textureSize(uH,0))*r;vec3 c=vec3(0.);for(int i=0;i<6;i++)c+=textureLod(uH,uv+RING[i]*t,l).rgb;return c/6.;}
+float box(vec2 px,vec4 b,float r){vec2 d=abs(px-b.xy)-b.zw*.5+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
+void main(){vec2 px=vec2(uv.x,1.-uv.y)*uS;vec4 h=texture(uH,uv);
+/* 光根本照不到的地方直接空着，省一大半力气 */vec3 mid=textureLod(uH,uv,3.8).rgb;if(h.a+dot(h.rgb+mid,vec3(1.))<.004){o=vec4(0.);return;}
+vec3 m2=textureLod(uH,uv,1.6).rgb,m3=haze(2.6,1.6),m5=(haze(3.8,2.6)*6.+mid)/7.,c=h.rgb+m2*.26+m3*.32+m5*.34,irr=m3*.45+m5*.75;float cov=clamp(h.a,0.,1.);
+/* 铺得太满太亮就整体收一收：细的、星星点点的不受影响 */float ex=1./(1.+max(0.,lum(textureLod(uH,vec2(.5),12.).rgb)-.08)*3.2);c*=ex;irr*=ex;irr/=1.+lum(irr)*.8;
+/* 光从哪边来 */vec2 e=16./uS,ld=vec2(0.);if(uPk>0.)ld=dirOf(vec2(lum(textureLod(uH,uv+vec2(e.x,0.),3.5).rgb)-lum(textureLod(uH,uv-vec2(e.x,0.),3.5).rgb),lum(textureLod(uH,uv-vec2(0.,e.y),3.5).rgb)-lum(textureLod(uH,uv+vec2(0.,e.y),3.5).rgb)));
+/* 哪儿要让出来 */float s=1.;
+if(uShade==1){float x0=uS.x*.16,x1=uS.x-uS.y*.55,k=clamp((px.x-x0)/(x1-x0),0.,1.);s=k<.45?mix(.08+uLoud*.4,.26+uLoud*.42,k/.45):mix(.26+uLoud*.42,1.,(k-.45)/.55);s*=1.-.58*(1.-uLoud*.8)*smoothstep(.42,.72,px.y/uS.y);}
 else if(uShade==2){float d=(distance(px,uC)-uR*.5)/(max(uS.x*.8,uR*3.)-uR*.5);s=d<.3?mix(1.,.8,clamp(d/.3,0.,1.)):d<.62?mix(.8,.24+uLoud*.4,(d-.3)/.32):mix(.24+uLoud*.4,.07+uLoud*.2,min(1.,(d-.62)/.38));}
 else if(uShade==3){float d=distance(px,vec2(uS.x*.5,uS.y*.36))/(uS.y*.46);float k=d<.55?mix(.9,.66,d/.55):mix(.66,0.,min(1.,(d-.55)/.45));s=1.-k*(1.-uLoud);}
-else if(uShade==4)s=1.-smoothstep(.45,1.,px.y/uS.y);
-else if(uShade==5){vec2 e=smoothstep(vec2(0.),vec2(70.),min(px,uS-px));s=e.x*e.y;s*=s*(3.-2.*s);}
+else if(uShade==4){float x=distance(px,uC)/uR;s=(1.-smoothstep(.42,.92,px.y/uS.y))*mix(1.,.25+.4*uLoud,smoothstep(1.1,3.,x));}
+else if(uShade==5){vec2 k=smoothstep(vec2(0.),vec2(70.),min(px,uS-px));s=k.x*k.y;s*=s*(3.-2.*s);}
 else if(uShade==6)s=smoothstep(0.,130.,uS.y-px.y);
-if(uHole.z>0.){vec2 d=abs(px-uHole.xy)-uHole.zw*.5+uHr;float q=length(max(d,0.))+min(max(d.x,d.y),0.)-uHr;s*=smoothstep(-3.,9.,q);}
-o*=s;}`;
+float q=uHole.z>0.?box(px,uHole,uHr):1e3;
+if(uShade==7){float far=uS.x*(.15+.16*uLoud);s=exp(-max(q,0.)/far)*.92+.05;s*=smoothstep(0.,uS.y*.16,uS.y-px.y);}
+if(uDark>.5){vec4 z=onPic(px,irr,ld);float hid=1.-z.a*(.96-.12*uLoud*uLoud);
+/* 暗下去的地方往这一页的底色上靠，像在同一间屋子里 */float l=max(c.r,max(c.g,c.b));c=mix(c,uTone.rgb*l,uTone.a*exp(-l*1.6));c*=s;cov*=s;vec3 lit=z.rgb*mix(1.,s,.5);
+/* 贴着卡边：光绕过来一点点，边框自己也被照亮 */if(uCut>0.){float w=smoothstep(-5.,3.,q);c=c*w+irr*(1.-w)*exp(min(q,0.)/3.2)*1.5*s;cov*=w;}
+if(uEdge>0.){float d=box(px,vec4(uS*.5,uS),uEdge);lit+=irr*(exp(-(d+.8)*(d+.8)/.81)*1.7+exp(d/6.)*.22)*mix(.35,1.,s);}
+c=warm(tone(c))*hid;cov*=hid;vec3 g=warm(tone(lit));c=c+g*(1.-c);float a=max(cov,max(c.r,max(c.g,c.b)));o=vec4(c,a);}
+else{float m=max(c.r,max(c.g,c.b))+1e-4;vec3 k=c/m;float v=1.-exp(-m*1.5);vec3 deep=pow(k,vec3(1.55))*mix(.88,.62,smoothstep(.2,1.4,m));deep=mix(deep,uTone.rgb*lum(deep)*1.6,uTone.a*exp(-m*1.4));vec3 sol=tone(c)*.9;vec3 w=mix(deep,sol,cov);float a=max(v*.88,cov);if(uShade==5){w=mix(k,vec3(1.),.3)*mix(1.,.93,v);a*=.66;}a*=s;
+if(uCut>0.)a*=smoothstep(-5.,3.,q);
+if(uEdge>0.){float d=box(px,vec4(uS*.5,uS),uEdge),r=(1.-exp(-lum(irr)*2.6))*(exp(-(d+.8)*(d+.8)/.81)*.8+exp(d/6.)*.12);w=mix(w,k*.8,r*(1.-a));a=a+r*(1.-a);}
+o=vec4(w*a,a);}
+}`;

@@ -3,6 +3,7 @@ import { Brush, clamp, out, seg } from './kit';
 import { castMs, type Aura, type MoveId } from './catalog';
 import { drawCast, drawIdle, MOVES, tint, wear } from './moves';
 
+import type { PicOn } from './gl/lab';
 export type Look = {
   /** 画布在屏幕上多大（像素），清晰度几倍 */
   w: number; h: number; dpr: number;
@@ -19,7 +20,11 @@ export type Look = {
   /** 副招缩在哪儿；null：不画 */
   side?: [number, number, number] | null;
   /** 哪儿要淡掉，把字和脸让出来：left 左边淡、corner 只留右上角、face 中间淡、foot 底下淡、edge 四边淡、base 快到底才淡 */
-  shade?: 'left' | 'corner' | 'face' | 'foot' | 'edge' | 'base';
+  shade?: 'left' | 'corner' | 'face' | 'foot' | 'edge' | 'base' | 'around';
+  /** 这一页的底色和要往上面靠几成：特效暗下去的地方带着这个颜色 */ tone?: [number, number, number, number];
+  /** 卡片的圆角：给了就让卡边也被照亮 */ edge?: number;
+  /** 光照在哪张图上 */ pic?: PicOn;
+  /** hole 只用来算远近，不真的挖空 */ whole?: boolean;
   /** 前面站着一件东西（卡、星球），这一块不画，看着就像特效在它身后：x、y（中心）、宽、高、圆角 */
   hole?: [number, number, number, number, number];
   /** 随身兵器：参考图编号、种类 */
@@ -54,7 +59,7 @@ export function paint(g: G, L: Look, b: Beat) {
   const q = (b.t - b.poke) / POKE_S;
   if (q > 0 && q < 1 && !b.still) { tint(B, x.main, 0.95); wear(B, x); main.hit(B, q); }
   if (L.shade) shade(g, L, seg(q, 0, 0.2) * (1 - seg(q, 0.75, 1)));
-  if (L.hole) {
+  if (L.hole && !L.whole) {
     const [x, y, w, h, r] = L.hole;
     g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1; g.strokeStyle = 'rgba(0,0,0,.3)'; g.fillStyle = '#000'; g.lineJoin = 'round';
     g.beginPath(); g.roundRect(x - w / 2 + 6, y - h / 2 + 6, Math.max(0, w - 12), Math.max(0, h - 12), Math.max(0, r - 6));
@@ -74,6 +79,7 @@ function shade(g: G, L: Look, loud: number) {
 export type Show = {
   w: number; h: number; dpr: number; aura: Aura; move: MoveId; seed: number; arm?: { id?: string; kind?: string };
   /** 打开档案时的入场招：短，盖不住底下的字 */ lite?: boolean; /** 放多久（毫秒） */ ms?: number; /** 主角在哪儿、多大 */ at?: [number, number, number];
+  pic?: PicOn;
 };
 export { castMs };
 /** 整屏放招的一帧。底下永远是黑的，所以都按深色画 */

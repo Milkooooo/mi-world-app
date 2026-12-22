@@ -11,7 +11,7 @@ import { rolldown } from 'rolldown';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-shader-')), entry = '\0shader-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; window.fx = { Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
+const bundle = await rolldown({ input: entry, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; window.fx = { matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
 const file = path.join(tmp, 'fx.js');
 await bundle.write({ file, format: 'iife' });
 
@@ -22,7 +22,7 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '-
 const strict = (mode) => {
   const each = (t, n, two) => { const c = [...'xyzw'].slice(0, +t[3]); return `${t} ${n}(${t} x${two ? `,${t} y` : ''}){return ${t}(${c.map((k) => `${n}(x.${k}${two ? ',y.' + k : ''})`).join()});}`; };
   const V = ['vec2', 'vec3', 'vec4'];
-  const head = `float zBad(){return uintBitsToFloat(0x7fc00000u);}
+  const head = `bool zHit=false;float zBad(){zHit=true;return uintBitsToFloat(0x7fc00000u);}
 float zPow(float x,float y){return x<0.||(x==0.&&y<=0.)?zBad():pow(x,y);}${V.map((t) => each(t, 'zPow', true)).join('')}
 float zSqrt(float x){return x<0.?zBad():sqrt(x);}${V.map((t) => each(t, 'zSqrt')).join('')}
 float zAsin(float x){return abs(x)>1.?zBad():asin(x);}float zAcos(float x){return abs(x)>1.?zBad():acos(x);}float zLog(float x){return x<=0.?zBad():log(x);}
@@ -32,9 +32,13 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
 `;
   const set = WebGL2RenderingContext.prototype.shaderSource, at = 'precision highp int;\n';
   WebGL2RenderingContext.prototype.shaderSource = function (s, code) {
+    // 负数开方在正式的写法里会被悄悄当成 0：不坏，但画面是错的（整张卡被当成边框打光就是这么来的），也算坏点
+    code = code.replace('float pow_(float x,float y){return ', 'float pow_(float x,float y){return x<-1e-4?zBad():').replace(/vec([23]) pow_\(vec\d x,vec\d y\)\{return /g, (m, n) => `${m}any(lessThan(x,vec${n}(-1e-4)))?vec${n}(zBad()):`);
     code = code.replace(/\b(pow|sqrt|asin|acos|log|atan|normalize|smoothstep)\(/g, (_, n) => 'z' + n[0].toUpperCase() + n.slice(1) + '(');
     // 平时把最后兜底的那一层拿掉，看算式本身干不干净；broken：故意算坏，看兜底接不接得住
-    code = mode === 'broken' ? code.replace('main_();', 'main_();o=vec4(zBad());') : code.replace('if(bad_(o))o=vec4(0.);o=clamp(o,0.,64.);', '');
+    // last：只查合成的最后一道（贴到卡上、铺满整屏），坏点涂成洋红好数；中途算坏、后来又被盖过去的也算
+    if (mode === 'last') code = /uShade|uFl;|uFlC/.test(code) ? code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);') : code;
+    else code = mode === 'broken' ? code.replace('main_();', 'main_();o=vec4(zBad());') : code.replace('if(bad_(o))o=vec4(0.);o=clamp(o,0.,64.);', '');
     const k = code.indexOf(at) + at.length;
     return set.call(this, s, code.slice(0, k) + head + code.slice(k));
   };
@@ -64,19 +68,39 @@ const draw = ({ from, step, few }) => {
   });
   return { layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
+/** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
+const last = () => {
+  const { Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = [];
+  const g = new OffscreenCanvas(112, 160).getContext('2d'); g.fillStyle = '#7a86c8'; g.fillRect(0, 0, 112, 160); g.fillStyle = '#e8c9b0'; g.beginPath(); g.arc(56, 60, 26, 0, 7); g.fill(); g.fillStyle = '#33304a'; g.fillRect(20, 96, 72, 64);
+  lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
+  let shots = 0, lit = 0;
+  const count = (tag, w, h) => { const a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, cv.height - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); let n = 0; for (let i = 0; i < a.length; i += 4) { if (a[i] === 255 && !a[i + 1] && a[i + 2] === 255 && a[i + 3] === 255) n++; else if (a[i + 3] > 9) lit++; } shots++; if (n) bad.push(`${tag} ${n} 个`); };
+  for (const id of ['bolt', 'fire', 'light']) {
+    const who = { main: id, sub: [], skills: [], hue: 0 };
+    for (const [w, h] of [[180, 260], [390, 120]]) for (let shade = 0; shade < 8; shade++) for (const dark of [true, false]) for (const extra of [0, 1]) {
+      lab.sheet(w, h); s.begin(w, h, 21 + shade, 0.4);
+      idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: extra ? 0.3 : -1 });
+      lab.cell(s, 1, 0, 0, { dark, shade, loud: extra * 0.7, hole: extra || shade === 7 ? [w / 2, h / 2, w * 0.5, h * 0.5, 14] : undefined, cut: true, edge: extra ? 18 : 0, tone: [0.1, 0.09, 0.16, 0.4], pic: extra ? { id: 'p', map: [1 / w, 1 / h, 0, 0], foot: shade === 4 ? [80, 120] : undefined } : undefined });
+      count(`${id}·卡片${shade}${dark ? '夜' : '日'}${extra}`, w, h);
+    }
+    for (const p of [0.2, 0.36, 0.6]) for (const pic of [undefined, { id: 'p', map: [1 / 200, 1 / 285, 0, 0] }]) { s.begin(206, 420, (p * castMs(id)) / 1000 + 5, 0.4); castScene(s, who, id, p); lab.cast(s, 1, pic, pic ? 0.8 : 0); count(`${id}·整屏${p}${pic ? '带图' : ''}`, 206, 420); }
+  }
+  return { bad, shots, lit };
+};
 const errors = [];
-const go = async (mode, arg) => {
+const go = async (mode, arg, fn = draw) => {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (/少画/.test(m.text())) errors.push(m.text()); });
   await page.goto('about:blank'); await page.evaluate(strict, mode); await page.addScriptTag({ content: fs.readFileSync(file, 'utf8') });
-  const r = await page.evaluate(draw, arg);
+  const r = await page.evaluate(fn, arg);
   await page.close();
   return r;
 };
-const parts = await Promise.all([0, 1, 2, 3].map((from) => go('strict', { from, step: 4 })));
+const [end, ...parts] = await Promise.all([go('last', null, last), ...[0, 1, 2, 3].map((from) => go('strict', { from, step: 4 }))]);
 const bad = parts.flatMap((p) => p.bad), layers = parts.reduce((n, p) => n + p.layers, 0);
 check('每一种特效都画得出东西', parts.every((p) => p.lit > 1e5) && layers > parts[0].moves * 20, `${layers} 层`);
-check('照最较真的显卡来算，一个坏点也没有', !bad.length, bad.slice(0, 12).join('；'));
+check('照最较真的显卡来算，一个坏点也没有', !bad.length, [...new Set(bad.map((b) => b.replace(/^.*（(.*)）.*$/, '$1')))].join('、') + '：' + bad.slice(0, 12).join('；'));
+check('叠到卡面、铺到整屏的最后一道，也没有坏点', !end.bad.length && end.shots > 150 && end.lit > 1e5, `${end.shots} 张 ${end.lit} ` + end.bad.slice(0, 12).join('；'));
 const broken = await go('broken', { from: 0, step: 12, few: 6 });
 check('万一还是算坏了：当它没亮过，不会糊掉一大片', !broken.bad.length && !broken.lit, broken.bad.slice(0, 6).join('；'));
 check('着色器都编译得过', !errors.length, errors.slice(0, 3).join('；').slice(0, 900));

@@ -15,7 +15,7 @@ export type MoveInfo = {
 export type Aura = { main: MoveId; sub: MoveId[]; sky?: string; beast?: string; weapon?: string; /** 招式：名字 + 放哪一个特效 */ skills: { name: string; move: MoveId }[]; hue: number; /** 用自己的颜色，不用这一招默认的 */ own?: number };
 
 export const CATALOG: Record<MoveId, MoveInfo> = {
-  bolt: { label: '雷电', hue: 262, sat: 92, bits: ['bolt', 'spark'] },
+  bolt: { label: '雷电', hue: 252, hue2: 214, sat: 66, bits: ['bolt', 'spark'] },
   light: { label: '圣光', hue: 46, hue2: 210, sat: 70, bits: ['spark', 'star'] },
   void: { label: '黑洞', hue: 276, hue2: 320, sat: 78, bits: ['dot', 'spark'] },
   metal: { label: '金属', hue: 42, hue2: 205, sat: 46, bits: ['spark', 'dot'] },

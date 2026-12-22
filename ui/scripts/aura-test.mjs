@@ -25,10 +25,10 @@ globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.he
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-aura-')), entry = '\0aura-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')};` : null) }] });
+const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')}; export { matte } from ${src('fx/gl/relight.ts')};` : null) }] });
 const file = path.join(tmp, 'aura.mjs');
 await bundle.write({ file, format: 'esm' });
-const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx } = await import(pathToFileURL(file).href);
+const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx, matte } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -144,6 +144,16 @@ await test('关系走到哪一步：越亲越近，闹翻就远', () => {
 await test('没排先后的归档记录不算一步', () => {
   assert.equal(steps([{ story_order: 1 }, { story_order: 2 }, { story_order: null }]).length, 2);
   assert.equal(steps([{ story_order: null }, { story_order: null }, { story_order: 1 }]).length, 3);
+});
+await test('封面图里哪儿是人：背景干净就描准，背景花就猜个头和肩膀', () => {
+  globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
+  const W = 60, H = 88, pic = (back) => { const d = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const man = Math.hypot((x - 30) / 14, (y - 32) / 18) < 1 || (y > 50 && Math.abs(x - 30) < 22); d.set([...(man ? [224, 190, 170] : back(x, y)), 255], (y * W + x) * 4); } return matte(new ImageData(d, W, H)); };
+  const at = (m, x, y) => m.data[(y * W + x) * 4 + 3] / 255;
+  for (const [name, m] of [['干净', pic((x, y) => [40 + y, 60 + y, 140])], ['花', pic((x, y) => ((x * 7 + y * 13) % 5 < 2 ? [250, 240, 90] : [20, 30, 60]))]]) {
+    assert.ok(at(m, 30, 32) > 0.75 && at(m, 30, 78) > 0.75, name + '：脸和身子算人');
+    assert.ok(at(m, 3, 5) < 0.12 && at(m, 56, 5) < 0.12 && at(m, 3, 30) < 0.12, name + '：角上和两边不算');
+    assert.ok([...m.data].every((v) => Number.isFinite(v)));
+  }
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

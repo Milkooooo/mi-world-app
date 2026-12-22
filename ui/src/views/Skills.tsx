@@ -8,7 +8,8 @@ import { Planet } from '../components/Planet';
 import { Portrait } from '../components/Portrait';
 import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
-import { castOn, onGpu, pokePoster } from '../fx/live';
+import { cardIndex } from '../lib/indexes';
+import { castOn, litBy, onGpu, pokePoster } from '../fx/live';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy } from '../lib/lookup';
@@ -83,7 +84,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
       if (w < 50 || h < 50) return;
       el.replaceChildren(cv);
       let went = false;
-      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura, move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(170, h * 0.36), Math.min(w * 0.33, 150)] }, false, (m) => {
+      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura, move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(118, h * 0.3), Math.min(w * 0.33, 134)], pic: litBy(el, d.querySelector<HTMLImageElement>('.poster img'), cardIndex(useMi.getState().archive).cover.get(id) || '', [104, 196]) }, false, (m) => {
         if (m === 'go') { went = true; el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
         end();
         if (!went) return pokePoster(d); // 颜料实在没调好：至少让海报自己亮一下

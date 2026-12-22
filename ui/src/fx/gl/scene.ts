@@ -21,6 +21,8 @@ export type BitOpt = {
 };
 export type PropOpt = { at?: V3; m?: M3; /** 半高 */ size: number; k?: number; em?: number; rim?: number; sweep?: number; /** 烧掉几成 */ dis?: number; halo?: number; flash?: number; spirit?: boolean; tone?: V3; ghosts?: { m: M3; k: number; at?: V3; size?: number }[]; light?: V3 };
 export type Pt3 = [number, number, number?];
+/** 电丝网里的一根：路、多亮、光晕多宽、沿路怎么变 */
+export type Line = { p: V3[]; k: number; w: number; fade?: (f: number) => number };
 
 export function turn(rx = 0, ry = 0, rz = 0): M3 {
   const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), e = Math.cos(rz), f = Math.sin(rz);
@@ -41,12 +43,12 @@ export class Scene {
   /** 放出来以后：走到几成、过了几秒 */ q = -1; s = 0; dur = 1.9;
   /** 中间那团光有多亮，照在碎石花瓣上 */ core = 0.5;
   /** 粒子多少，跟着面积和手机快慢走 */ dense = 1;
-  /** 整屏放招（不是小卡片） */ full = false;
+  /** 整屏放招（不是小卡片） */ full = false; /** 通着电：鞭子上有电荷在跑 */ live = false;
   soft: Ink[] = []; back: Ink[] = []; main: Ink[] = []; over: Ink[] = [];
   need = new Set<string>();
   post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
-    this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = false;
+    this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = false;
     this.soft = []; this.back = []; this.main = []; this.over = [];
     this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
@@ -142,6 +144,33 @@ export class Scene {
     return this;
   }
 
+  /** 一大把细丝，合成一条一次画完。芯子永远只有一两个像素粗，粗细全靠外面那层光晕。len：芯子多粗 */
+  web(lines: Line[], o: { k?: number; over?: boolean; a?: V3; b?: V3; w?: V3; len?: number; mat?: number } = {}) {
+    const k = (o.k ?? 1) * this.k, L = lines.filter((l) => l.p.length > 1 && l.k > 0.01);
+    if (!L.length || k <= 0.004) return this;
+    this.need.add('band');
+    let n = 0; for (const l of L) n += l.p.length * 2 + 2;
+    const d = new Float32Array(n * 6);
+    let at = 0;
+    for (const l of L) {
+      const P = l.p.map(([x, y, z = 0]) => { const s = CAM / Math.max(0.2, CAM - z); return [x * s, y * s, s] as V3; }), m = P.length;
+      for (let i = 0; i < m; i++) {
+        const p = P[i], a = P[Math.max(0, i - 1)], c = P[Math.min(m - 1, i + 1)], q = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, nx = -(c[1] - a[1]) / q, ny = (c[0] - a[0]) / q, f = i / (m - 1), w = l.w * p[2], v = l.k * (l.fade ? l.fade(f) : 1);
+        // 一根接一根：中间用看不见的边连起来
+        if (!i) { d.set([p[0] + nx * w, p[1] + ny * w, f, 1, 0, w], at); at += 6; }
+        d.set([p[0] + nx * w, p[1] + ny * w, f, 1, v, w, p[0] - nx * w, p[1] - ny * w, f, -1, v, w], at); at += 12;
+        if (i === m - 1) { d.set([p[0] - nx * w, p[1] - ny * w, f, -1, 0, w], at); at += 6; }
+      }
+    }
+    const { cx, cy, h, R, t, A, B, W } = this;
+    (o.over ? this.over : this.main).push((lab, s, b) => {
+      const p = lab.prog('band').use();
+      lab.noiseTo(p);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).v3('cA', o.a || A).v3('cB', o.b || B).v3('cW', o.w || W).f('uT', t % 600).f('uK', k).f('uLen', (o.len ?? 1) * s).f('uSd', 0).i('uMat', o.mat ?? 10);
+      lab.strip(d);
+    });
+    return this;
+  }
   /** 一个立体方块：只画朝着镜头的那几面 */
   cube(at: V3, size: number, m: M3, o: Omit<PropOpt, 'size' | 'at' | 'm'> & { face?: string } = {}) {
     for (const [f, n] of SIDES) { const N: V3 = [m[0] * n[0] + m[3] * n[1] + m[6] * n[2], m[1] * n[0] + m[4] * n[1] + m[7] * n[2], m[2] * n[0] + m[5] * n[1] + m[8] * n[2]], c: V3 = [at[0] + N[0] * size * 0.9, at[1] + N[1] * size * 0.9, at[2] + N[2] * size * 0.9]; if (N[2] * (CAM - c[2]) - N[0] * c[0] - N[1] * c[1] > 0) this.prop(o.face || 'icon/tile', { ...o, at: c, size, m: mulM(m, f) }); }

@@ -14,6 +14,7 @@ import { topModal } from '../motion/modals';
 import { useMi } from '../store';
 import { onLift } from '../lib/sortable';
 import { CATALOG, type Aura } from './catalog';
+import type { PicOn } from './gl/lab';
 import type { Look } from './paint';
 import type { Hear, Say } from './fx.worker';
 import FxWorker from './fx.worker?worker&inline';
@@ -80,26 +81,49 @@ function armFor(table: string, id: string, x: Aura): ArmOf | undefined {
   return arm;
 }
 
+/* ---------- 光照在画上：把封面的小图也送到后台，特效从人身后亮起来，头发和肩膀被照亮一圈 ---------- */
+const lent = new Set<string>();
+/** 图在界面上是怎么摆的，就怎么告诉后台。量的是排版上的位置，不管这会儿正不正在飞 */
+export function litBy(on: HTMLElement, img: HTMLImageElement | null | undefined, id: string, foot?: [number, number]): PicOn | undefined {
+  if (!gpu || !img || !id || !img.complete || !img.naturalWidth || !lab()) return undefined;
+  const at = (e: HTMLElement | null) => { let x = 0, y = 0; for (; e; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; } return [x, y]; };
+  const [ax, ay] = at(on), [bx, by] = at(img), w = img.offsetWidth, h = img.offsetHeight, css = getComputedStyle(img), [px, py] = css.objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5)), z = parseFloat(css.scale) || 1;
+  if (w < 20 || h < 20) return undefined;
+  const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * z, W = img.naturalWidth * k, H = img.naturalHeight * k;
+  // 先铺满再从对齐的那一点放大，两步合起来还是同一个对齐比例
+  const x = bx - ax + (w - W) * px, y = by - ay + (h - H) * py;
+  if (!lent.has(id)) { lent.add(id); if (lent.size > 40) lent.delete(lent.values().next().value!); createImageBitmap(img).then((b) => say({ k: 'pic', id, pic: b }, [b]), () => lent.delete(id)); }
+  return { id, map: [1 / W, 1 / H, -x / W, -y / H], foot };
+}
+/** 卡片的圆角 */
+const roundOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+/** 这一页的底色：特效的暗部带一点它，看着才像在同一间屋子里 */
+const toneOf = (h: number, k: number): [number, number, number, number] => { const f = (n: number) => { const q = (n + h / 30) % 12; return 0.68 - 0.32 * Math.max(-1, Math.min(q - 3, 9 - q, 1)); }; return [f(0), f(8), f(4), k]; };
+const artOf = (s: Spot) => (s.el.dataset.as === 'poster' ? s.host.querySelector<HTMLImageElement>('.poster img') : s.host.querySelector<HTMLImageElement>('.cs-art img, .face img'));
+
 function lookOf(s: Spot): Look | null {
   const { archive: a, fx } = useMi.getState(), [table, id] = s.key.split(':'), as = s.el.dataset.as as FxAs;
   const aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, fx);
   if (!aura) return null;
   const w = s.el.offsetWidth, h = s.el.offsetHeight;
   if (w < 20 || h < 20) return null;
-  const pic = table === 'characters' && !!cardIndex(a).cover.get(id), dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), base = { w, h, dpr, aura, arm: armFor(table, id, aura), seed: ringOf(s.key), figure: true, k: 1 };
+  const cover = table === 'characters' ? cardIndex(a).cover.get(id) : undefined, dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), arm = armFor(table, id, aura), base = { w, h, dpr, aura, arm, seed: ringOf(s.key), figure: true, k: 1, tone: night() ? toneOf(256, 0.36) : toneOf(268, 0.3) };
+  // 有封面图的：特效站到人的身后去，光照在人身上。图还没到就先等着，到了再画一次（见 wake 里的 load）
+  const img = cover && /^(tile|poster|face)$/.test(as) ? artOf(s) : null, pic = !!cover;
+  const lit = cover && img ? litBy(s.el, img, cover, as === 'poster' ? [104, 196] : undefined) : undefined, thing = !!(arm?.id || arm?.kind) && !aura.sky && !aura.beast;
   switch (as) {
-    case 'flat': return { ...base, dark: night(), k: night() ? 0.8 : 0.9, shade: 'left' };
-    case 'tile': return { ...base, dark: true, k: 0.9, figure: !pic, at: pic ? undefined : [w / 2, h * 0.4, w * 0.36], shade: pic ? 'face' : undefined };
-    case 'world': return { ...base, dark: night(), k: night() ? 0.8 : 0.9, at: [w - 24, 26, 62], shade: 'corner' };
-    case 'poster': return { ...base, dark: night() || pic, k: 0.95, at: pic ? [w * 0.77, h * 0.36, Math.min(82, w * 0.2)] : [w * 0.74, h * 0.42, Math.min(92, w * 0.23)], side: pic ? undefined : [w * 0.44, 34, 27], shade: 'foot' };
+    case 'flat': return { ...base, dark: night(), k: night() ? 0.72 : 0.8, shade: 'left', edge: roundOf(s.host) };
+    case 'tile': return { ...base, dark: true, k: pic ? 0.8 : 0.72, figure: !pic || !!(lit && !thing), at: pic ? [w / 2, h * 0.4, w * 0.48] : [w / 2, h * 0.4, w * 0.36], shade: pic && !lit ? 'face' : undefined, edge: roundOf(s.host), pic: lit };
+    case 'world': return { ...base, dark: night(), k: night() ? 0.72 : 0.8, at: [w - 24, 26, 62], shade: 'corner', edge: roundOf(s.host) };
+    case 'poster': return { ...base, dark: night() || pic, k: 0.85, at: !pic ? [w * 0.74, h * 0.42, Math.min(92, w * 0.23)] : lit && !thing ? [w * 0.5, h * 0.47, Math.min(126, w * 0.32)] : [w * 0.77, h * 0.36, Math.min(82, w * 0.2)], side: pic ? undefined : [w * 0.44, 34, 27], shade: 'foot', pic: lit };
     case 'cell': return { ...base, dark: true };
-    case 'deck': return { ...base, dark: true, k: 1.15, shade: 'base', figure: false, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] };
-    case 'face': return { ...base, dark: true, k: pic ? 0.8 : 1, at: pic ? [w * 0.75, h * 0.17, w * 0.2] : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined };
+    case 'deck': { const c = s.host.querySelector<HTMLElement>('.cs-slot'), cw = c?.offsetWidth || w * 0.78, ch = c?.offsetHeight || h * 0.8; return { ...base, dark: true, k: 0.85, shade: 'around', whole: true, hole: [w / 2, (c?.offsetTop ?? (h - ch) / 2) + ch / 2, cw, ch, 20], figure: false, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] }; }
+    case 'face': return { ...base, dark: true, k: pic ? 0.62 : 0.5, at: pic ? (lit && !thing ? [w * 0.5, h * 0.4, w * 0.46] : [w * 0.75, h * 0.17, w * 0.2]) : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined, edge: roundOf(s.el), pic: lit };
     case 'lift': { const p = (s.el.dataset.at || '').split(',').map(Number); return { ...base, dark: night(), k: night() ? 1 : 0.7, at: [w / 2, h / 2, Math.min(p[0] * 0.5, p[1] * 0.95)], lift: [p[0], p[1]], shade: 'edge', hole: [w / 2, h / 2, p[0], p[1], p[2] || 20] }; }
     case 'held': {
       const p = (s.el.dataset.at || '').split(',').map(Number);
       if (p.length < 5) return null;
-      return { ...base, dark: true, k: 1.1, at: [p[0], p[1], Math.max(p[2], p[3]) * (p[4] > p[2] * 0.4 ? 1.2 : 0.74)], hole: p as [number, number, number, number, number] };
+      return { ...base, dark: true, k: 0.8, shade: 'around', tone: p.length > 5 ? toneOf(p[5], 0.42) : base.tone, at: [p[0], p[1], Math.max(p[2], p[3]) * (p[4] > p[2] * 0.4 ? 1.2 : 0.6)], hole: p.slice(0, 5) as [number, number, number, number, number] };
     }
   }
 }
@@ -234,6 +258,12 @@ let ready = false;
 export function startFx() {
   if (ready || typeof document === 'undefined') return;
   ready = true;
+  // 封面图到了、换了：特效重新认一遍哪儿是人
+  document.addEventListener('load', (e) => {
+    const im = e.target as HTMLElement;
+    if (im.tagName !== 'IMG' || !im.closest('.face, .cs-art, .poster')) return;
+    for (const s of spots.values()) if (s.cell && s.host.contains(im) && artOf(s) === im) give(s);
+  }, true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) start(); });
   addEventListener('resize', () => again());
   useMi.subscribe((s, was) => {

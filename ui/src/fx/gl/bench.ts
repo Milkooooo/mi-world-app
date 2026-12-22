@@ -14,19 +14,20 @@ export type Cel = {
   cv: OffscreenCanvas; g: OffscreenCanvasRenderingContext2D; look: Look; born: number; poke: number; charge: number; /** 自己放的小招：动静小一点，别盖住字 */ hush?: boolean;
   taps: Tap[]; /** 拎着的卡现在在哪儿 */ pos?: [number, number]; path: Tap[]; shown: boolean;
 };
-const SHADE = { left: 1, corner: 2, face: 3, foot: 4, edge: 5, base: 6 };
+const SHADE = { left: 1, corner: 2, face: 3, foot: 4, edge: 5, base: 6, around: 7 };
 const AFTER = ['down', 'up', 'rays', 'final'];
 /** 先调哪些颜料：最常用的在前 */
-const COMMON = ['cell', 'bits', 'f:mist', ...AFTER, 'prop', 'band', 'f:orb', 'f:bolt', 'f:sigil', 'f:flare', 'f:shock', 'f:fire', 'f:beam', 'f:spiral', 'f:boom', 'f:slash', 'f:holo', 'f:veil', 'f:stage', 'f:sea', 'f:aura', 'f:ice', 'f:rift'];
+const COMMON = ['cell', 'bits', 'f:mist', ...AFTER, 'prop', 'band', 'f:orb', 'f:sigil', 'f:flare', 'f:shock', 'f:fire', 'f:beam', 'f:spiral', 'f:boom', 'f:slash', 'f:holo', 'f:veil', 'f:stage', 'f:sea', 'f:aura', 'f:ice', 'f:rift'];
 
 export class Bench {
   lab: Lab; s = new Scene();
   /** 卡片、整屏各画多细（0.45～1） */
   q = 1; cq = 0.85; /** 排查、截图用：画质钉住不变 */ fixed = false;
   private roof = 1; private slow = 0; private calm = 0;
-  constructor(arms: ReadonlyMap<string, { im: ImageData | null; kind: string }>, private keep: (q: number, cq: number) => void) {
+  constructor(arms: ReadonlyMap<string, { im: ImageData | null; kind: string }>, pics: ReadonlyMap<string, ImageData>, private keep: (q: number, cq: number) => void) {
     this.lab = new Lab(new OffscreenCanvas(64, 64), true);
     for (const [id, a] of arms) this.arm(id, a.im, a.kind);
+    for (const [id, p] of pics) this.lab.givePic(id, p);
   }
   /** 有没有真的显卡：没有的话（电脑上的模拟器）还不如老办法画得快 */
   get real() { const { gl } = this.lab, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
@@ -52,7 +53,7 @@ export class Bench {
       auraOut(s, [bw / 2, bh / 2], k, c.path.map((p) => ({ x: p.x - P[0], y: p.y - P[1], t: p.t })), t);
       const d = s.dense; s.dense = d * 0.8; idleScene(s, x, { k: 0.95 * k, figure: false, side: null, poke: q }); s.dense = d;
     } else {
-      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q });
+      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
       if (c.taps.length) { c.taps = c.taps.filter((p) => t - p.t < TAP_S); paintInk(s, L.aura.main, x); sparks(s, c.taps, t); }
     }
     s.need.add('cell');
@@ -71,7 +72,7 @@ export class Bench {
       const [c, x, y] = a, L = c.look;
       if (!this.lay(c, t, still)) continue;
       const q = (t - c.poke) / POKE_S;
-      lab.cell(this.s, L.dpr * k, x, y, { dark: L.dark, shade: L.shade ? SHADE[L.shade] : 0, loud: Math.max(c.charge, seg(q, 0, 0.14) * (1 - seg(q, 0.7, 1)) * (c.hush ? 0.3 : 1), c.taps.length ? hump(t - c.taps[0].t, 0, 0.1, TAP_S) * 0.6 : 0), hole: L.hole });
+      lab.cell(this.s, L.dpr * k, x, y, { dark: L.dark, shade: L.shade ? SHADE[L.shade] : 0, loud: Math.max(c.charge, seg(q, 0, 0.14) * (1 - seg(q, 0.7, 1)) * (c.hush ? 0.3 : 1), c.taps.length ? hump(t - c.taps[0].t, 0, 0.1, TAP_S) * 0.6 : 0), hole: L.hole, cut: !L.whole, edge: L.edge, tone: L.tone, pic: L.pic });
       did.push(a);
     }
     if (did.length) {
@@ -115,7 +116,7 @@ export class Bench {
     s.need.clear();
     for (const p of [0.05, 0.2, 0.3, 0.33, 0.4, 0.5, 0.62, 0.75, 0.9]) this.stage(o, x, p, 2);
     for (const k of s.need) need.add(k);
-    const show = (p: number, sec: number) => { this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
+    const show = (p: number, sec: number) => { this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
     const frame = () => {
       if (off) return;
       if (lab.lost) { off = true; return on('end'); }

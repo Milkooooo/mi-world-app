@@ -1,6 +1,7 @@
 // 兵器怎么亮出来、怎么使：粒子先聚成它的样子，再烧出实物，最后各使各的。
 import { clamp, hump, seg, turn, type Scene, type V3 } from './scene';
 import { back, inn, io, out, TAU } from '../kit';
+import { snaps } from './arcs';
 
 export type Arm = { /** 参考图编号（抠出来的真图） */ id?: string; kind?: string };
 export const armName = (a: Arm) => (a.id ? 'arm:' + a.id : 'arm/' + (a.kind || 'other'));
@@ -25,10 +26,15 @@ export function whip(b: Scene, k: number, q: number, at: V3, size: number, hot: 
     const f = i / (n - 1), an = hot ? 2.5 - q * 5.2 + f * (2.6 - q * 1.2) + Math.sin(f * 9 - t * 16) * 0.16 * f : 2.2 - f * 5.4 + Math.sin(t * 1.4 + f * 5) * 0.22, r = size * (hot ? 0.16 + f * 2.1 * Math.sin(Math.min(1, q * 2.4 + 0.2) * 1.57) : 0.25 + 0.75 * Math.sin(f * 2.6)) ;
     P.push([at[0] + Math.cos(an) * r, at[1] + Math.sin(an) * r * (hot ? 0.72 : 0.9) - (hot ? 0.25 : 0), at[2] + Math.sin(an * 1.3 + f * 3) * 0.4 * amp]);
   }
-  b.band(P, { wide: (f) => size * (0.052 - f * 0.04), mat: 3, k, len: 5 });
-  b.band(P, { wide: (f) => size * (0.17 - f * 0.1), mat: 0, k: k * (hot ? 1.3 : 0.45), len: 5, fade: (f) => 0.4 + f });
+  b.band(P, { wide: (f) => size * (0.034 - f * 0.026), mat: 3, k: k * 0.9, len: 5 });
+  b.band(P, { wide: (f) => size * (0.12 - f * 0.07), mat: 0, k: k * (hot ? 0.8 : 0.3), len: 5, fade: (f) => (0.3 + f) * clamp(f * 6) });
+  if (b.live) {
+    // 导电的鞭子：电荷一颗颗顺着鞭身跑，时不时在两截之间跳一道弧
+    const run = [0, 0.33, 0.66].map((o) => ((t * (hot ? 1.7 : 0.45) + o) % 1) * 1.2 - 0.1);
+    b.web([{ p: P, k: hot ? 1 : 0.7, w: size * 0.04, fade: (f) => 0.16 + 1.5 * run.reduce((v, o) => v + Math.exp(-(((f - o) * 16) ** 2)), 0) }, ...snaps(b, hot ? 5 : 2, hot ? 0.26 : 0.7, (id) => { const i = 4 + Math.floor(b.r(id, 71) * (n - 18)); return [P[i], P[i + 7 + Math.floor(b.r(id, 72) * 7)]]; }, { fork: 2, amp: 0.3, w: size * 0.036, k: hot ? 0.8 : 0.5, seed: 9 })], { k });
+  }
   const e = P.at(-1)!;
-  b.glow(e[0], e[1], size * (hot ? 0.5 : 0.2), k * (hot ? 1.6 : 0.8)).star(e[0], e[1], size * (hot ? 0.4 : 0.16), k * 1.6);
+  b.glow(e[0], e[1], size * (hot ? 0.36 : 0.2), k * (hot ? 1.3 : 0.7)).star(e[0], e[1], size * (hot ? 0.17 : 0.1), k * 1.7);
 }
 
 /** 放招：c 蓄力 0→1，q 放出来以后 0→1（还没放是 -1） */

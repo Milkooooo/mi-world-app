@@ -2,7 +2,8 @@
 import { BEAST } from '../figures';
 import { out, TAU } from '../kit';
 import { skyOf } from '../stars';
-import { clamp, mixC, seg, turn, type Scene, type V3 } from './scene';
+import { bush, plume } from './arcs';
+import { clamp, mixC, seg, turn, type Line, type Scene, type V3 } from './scene';
 
 /* ---------- 星座：一颗颗亮起来，光顺着连线跑 ---------- */
 export function sky(b: Scene, id: string, r: number, q: number, k: number, at: V3 = [0, 0, 0]) {
@@ -19,13 +20,26 @@ export function sky(b: Scene, id: string, r: number, q: number, k: number, at: V
 export function beast(b: Scene, kind: string, size: number, q: number, k: number, at: V3 = [0, 0, 0]) {
   if (q <= 0 || k <= 0) return;
   const t = b.t, id = kind === 'ninetail' ? 'fox' : kind;
-  if (kind === 'ninetail' || kind === 'skunk') { const n = kind === 'ninetail' ? 9 : 3; for (let i = 0; i < n; i++) { const a0 = kind === 'ninetail' ? 2.35 - (i / 8) * 2.1 : 1.2 + i * 0.16, len = size * (kind === 'ninetail' ? 1.5 : 1.2) * out(seg(q, i * 0.04, 0.6 + i * 0.04)), P: V3[] = []; let x = at[0] + size * (kind === 'ninetail' ? 0.2 : 0.46), y = at[1] - size * (kind === 'ninetail' ? 0.68 : 0.24), a = a0; for (let j = 0; j <= 20; j++) { const f = j / 20; P.push([x, y, at[2] - 0.1 - Math.abs(i - 4) * 0.02]); a += (-0.07 * Math.sign(Math.cos(a0) || 1) + Math.sin(t * 1.6 + i * 0.7 - f * 3.4) * 0.07) * (f + 0.3); x += Math.cos(a) * len / 20; y += Math.sin(a) * len / 20; } b.band(P, { wide: (f) => size * 0.17 * Math.sin(Math.min(1, f * 1.04) ** 0.75 * Math.PI), mat: 4, k: 1.15 * k, len: 1.6, seed: i }); } }
+// 九尾：不画狐狸的轮廓，只在主人身后展开九条尾巴
+  if (kind === 'ninetail') { tails(b, 9, size, q, k, [at[0], at[1] - size * 0.72, at[2] - 0.12], [2.78, 0.36]); return; }
+  if (kind === 'skunk') tails(b, 3, size, q, k, [at[0] + size * 0.46, at[1] - size * 0.24, at[2] - 0.12], [1.2, 1.52]);
   if (kind === 'griffin' || kind === 'wing') wings(b, size * 1.15, out(q), k, [at[0], at[1] + size * 0.08, at[2] - 0.15]);
   if (kind === 'snake' || kind === 'dragon') { serpent(b, size, q, k, kind === 'dragon', at); return; }
   if (!BEAST[id]) return;
   const m = turn(0, Math.sin(t * 0.6) * 0.3, 0), z = size * 0.98;
   b.bits({ n: 900, way: 'melt', thing: 'beast/' + id, life: 1.6, v: [0.05, 0.5], drag: 1.2, grav: -0.5, turb: 0.2, size: [0.006, 0.026], long: 0.5, m, at, fit: [z, z, 0, 0], br: 1.4 * k * q, tw: 0.4, seed: 15 });
   b.prop('beast/' + id, { size: z, m, at, k, spirit: true, dis: 1 - q, halo: 0.75 * q, em: 0.4 + b.core * 0.8 });
+}
+/** 一把尾巴：每条都是一缕缕光丝拢起来的，里面透着一点雾 */
+export function tails(b: Scene, n: number, size: number, q: number, k: number, at: V3, fan: [number, number], o: { hair?: number; len?: number; curl?: number } = {}) {
+  const L: Line[] = [], hair = o.hair ?? (b.R < 60 ? 4 : b.full ? 9 : 7), len = size * (o.len ?? (n > 5 ? 2 : 1.2));
+  for (let i = 0; i < n; i++) {
+    const f = n > 1 ? i / (n - 1) : 0.5, g = out(seg(q, f * 0.25, 0.7 + f * 0.25)); if (g <= 0.02) continue;
+    const { spine, hairs } = plume(b, at, fan[0] + (fan[1] - fan[0]) * f, len * (0.84 + 0.12 * Math.sin(f * Math.PI) + (i % 2 ? 0.09 : 0)), i, { q: g, hair, curl: o.curl });
+    b.band(spine, { wide: (u) => len * 0.115 * bush(u), mat: 11, k: 0.8 * k, len: 1.4, seed: i });
+    L.push(...hairs);
+  }
+  b.web(L, { k });
 }
 /** 一对翅膀：一根根会翻光的羽毛 */
 export function wings(b: Scene, r: number, open: number, k: number, at: V3 = [0, 0, 0], kind: 'light' | 'fire' | 'dark' = 'light') {

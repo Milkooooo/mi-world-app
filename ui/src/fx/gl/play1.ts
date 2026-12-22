@@ -1,14 +1,18 @@
 // 元素使的十二样。idle：平时待在卡上的样子；hit：放出来以后，q 从 0 走到 1。
-import { clamp, hue, hump, mixC, mulC, seg, turn, type Scene, type V3 } from './scene';
+import { creep, flash, snaps, tree } from './arcs';
+import { clamp, hue, hump, mixC, mulC, seg, turn, type Line, type Scene, type V3 } from './scene';
 import { back, inn, io, out, TAU } from '../kit';
 
-export type Play = { idle(b: Scene): void; hit(b: Scene, q: number): void; /** 蓄力时脚下的法阵有几个角；0：不要 */ seal?: number };
+export type Play = { idle(b: Scene): void; hit(b: Scene, q: number): void; /** 蓄力时脚下的法阵有几个角；0：不要 */ seal?: number; /** 炸开那一下、中间那团光留几成（不写就是全亮） */ calm?: number };
 const WHT: V3 = [1, 1, 1];
 /** 一条绕着轴往上盘的路 */
 export const coil = (n: number, t: number, o: { r: (f: number) => number; y: (f: number) => number; turns: number; flat?: number; ph?: number }): V3[] => Array.from({ length: n }, (_, i) => { const f = i / (n - 1), a = f * TAU * o.turns + t + (o.ph || 0), r = o.r(f); return [Math.cos(a) * r, o.y(f) + Math.sin(a) * r * (o.flat ?? 0.22), Math.sin(a) * r * 0.8]; });
 /** 从 a 到 b 随便弯一弯的藤 / 触手 */
 export const vine = (b: Scene, ang: number, len: number, i: number, wob = 1, x = 0, y = 0): V3[] => { const P: V3[] = [[x, y, 0]]; let a = ang; for (let k = 1; k <= 26; k++) { const f = k / 26; a += (Math.sin(f * 5 + b.r(i, 7) * 9 + b.t * 0.9) * 0.16 + (b.r(i, 8) - 0.5) * 0.1) * wob; const p = P[k - 1]; P.push([p[0] + Math.cos(a) * len / 26, p[1] + Math.sin(a) * len / 26, Math.sin(f * 4 + i) * 0.3]); } return P; };
 export const grown = (P: V3[], k: number) => P.slice(0, Math.max(2, Math.round(P.length * clamp(k))));
+
+/** 电的端点：绕着主角站一圈，自己慢慢飘 */
+const nodes = (b: Scene): V3[] => Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * TAU + b.r(i, 91) * 0.6 + Math.sin(b.t * 0.23 + i) * 0.12, r = 0.75 + 0.5 * b.r(i, 92); return [Math.cos(a) * r, Math.sin(a) * r * 0.92, Math.sin(b.t * 0.4 + i * 2) * 0.35]; });
 
 export const ELEMENTAL: Record<string, Play> = {
   fire: {
@@ -30,19 +34,31 @@ export const ELEMENTAL: Record<string, Play> = {
     },
   },
   bolt: {
-    seal: 0,
+    seal: 0, calm: 0.35,
+    // 平时：几个看不见的端点，电丝在它们之间慢慢爬，电荷顺着走；隔一阵子才啪地跳一下
     idle(b) {
-      b.field('orb', { k: 0.75, x: [0, 0.4], g: 0.8 }).field('bolt', { k: 0.95, g: 0.95, x: [2, 5, 1.15] }).field('mist', { k: 0.4, x: [1.6, 1, 0.7, 0.2], g: 0.5 + 0.7 * +(b.r(Math.floor(b.t * 7), 3) > 0.7) });
-      b.bits({ n: 60, way: 'orbit', r: [0.5, 1.3], box: [0, 0.5, 0], w: 1.6, size: [0.01, 0.035], tw: 1, br: 1.8, turb: 0.2, m: turn(0.4, 0, 0.3) });
+      const N = nodes(b), small = b.R < 60;
+      b.field('mist', { k: 0.26, x: [1.3, 1, 1.1, 0.08], g: 0.5 });
+      b.web(creep(b, (small ? [[0, 3], [1, 4], [2, 5]] : [[0, 3], [1, 4], [2, 5], [3, 6], [4, 0]]).map(([i, j]) => [N[i], N[j]]), { k: 0.55, w: 0.045 }));
+      b.web(snaps(b, small ? 2 : 3, 1.5, (id) => { const i = Math.floor(b.r(id, 71) * N.length), j = (i + 2 + Math.floor(b.r(id, 72) * 3)) % N.length; return [N[i], N[j]]; }, { fork: small ? 3 : 5, k: 0.95 }));
+      b.bits({ n: 46, way: 'orbit', r: [0.35, 1.3], box: [0, 0.6, 0], w: 0.9, size: [0.006, 0.018], long: 1.2, tw: 0.8, br: 1.5, turb: 0.25, m: turn(0.5, 0, 0.3) });
     },
+    // 放出来：先从中间劈到最近的几个点，再一个点接一个点连成一张网，最后整张网一起过载，电往天上走
     hit(b, q) {
-      const s = b.s, f = 1 - seg(q, 0.45, 0.95), fl = b.r(Math.floor(b.t * 15), 5);
-      b.field('bolt', { x: [1, 6, 1, 0.9], g: 1.7 * f, k: 1.15 }).field('bolt', { x: [0, 8, 2.6], g: 1.7 * (1 - seg(q, 0.1, 0.5)), k: 1.1, over: true, seed: 0.3 }).field('bolt', { x: [3, 2, 1], g: 1.2 * hump(q, 0.1, 0.3, 0.8), k: 0.8, seed: 0.7 });
-      b.field('mist', { k: 1 * f, x: [1.1, 0.7, 0.28, 0.3], g: 0.6 + fl * 2 * f }).field('quake', { k: 0.75 * f, x: [-1.05], g: 1.2 * out(seg(q, 0, 0.4)) });
-      b.wave(seg(q, 0, 0.32), 3.2, { w: 0.2 }).wave(seg(q, 0.16, 0.55), 3, { w: 0.12, k: 0.6 });
-      b.spray(s, { n: 1700, v: 6.5, grav: 1.6, life: 1.1, turb: 0.1 }).spray(s - 0.35, { n: 700, v: 4, grav: 4, life: 1.1, at: [0, -1, 0], dir: [0, 1, 0], cone: 0.6, seed: 9 });
-      b.bits({ n: 260, way: 'orbit', r: [0.8, 2.6], box: [0, 1.6, 0], w: 3.4, size: [0.008, 0.03], long: 1.6, tw: 0.9, br: 2.4 * f, m: turn(0.3, 0, 0) });
-      b.post.light *= 1 + (fl > 0.62 ? 0.8 * f : 0); b.post.chroma += 0.002 * f; b.post.rays = 0.45 * f;
+      const s = b.s, f = 1 - seg(q, 0.6, 0.98), wide = Math.min(b.ex * 0.86, 1.9), P: V3[] = Array.from({ length: 11 }, (_, i) => { const a = i * 2.399 + 0.6 + b.r(i, 81) * 0.5, r = 0.35 + 0.65 * Math.sqrt((i + 0.6) / 11); return [Math.cos(a) * r * wide, Math.sin(a) * r * wide * 0.95 - 0.12, (b.r(i, 82) - 0.5) * 0.9]; }), L: Line[] = [], over = 0.46 * b.dur, go = 0.05;
+      const link = (a: V3, z: V3, t0: number, id: number, k: number, fork: number, w = 0.06) => { const e = s - t0; if (e < 0) return; const last = Math.max(0, s - over), hum = 0.16 * f * (0.6 + 0.4 * Math.sin(b.t * 23 + id * 3)) * Math.exp(-last * 5), v = (e < go ? 0.45 : flash(e - go, id) + hum) * k + (s > over ? flash(s - over - 0.02 * (id % 4), id + 1) * k : 0); if (v > 0.015) L.push(...tree(b, a, z, id, { g: e / go, k: v, fork, w, amp: 0.17 })); };
+      for (let i = 0; i < 3; i++) link([0, 0, 0], P[i], 0.012 * i, 200 + i, 1, 5, 0.075);
+      for (let i = 3; i < P.length; i++) { let n = 0, d = 9; for (let j = 0; j < i; j++) { const l = Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); if (l < d) { d = l; n = j; } } link(P[n], P[i], 0.07 + i * 0.034, 220 + i, 0.9, 3); if (i % 2) link(P[i - 2], P[i], 0.13 + i * 0.036, 260 + i, 0.55, 2); }
+      // 过载：每个点都往外放
+      if (s > over) for (let i = 0; i < 7; i++) { const e = s - over - i * 0.016, p = P[(i * 3 + 1) % P.length], a = Math.atan2(p[1] + 0.3, p[0]) + (b.r(i, 84) - 0.5) * 0.5, r = 1.5 + 1.5 * b.r(i, 85); if (e > 0) { const v = flash(e - go, i) * 0.95 + 0.4 * +(e < go); if (v > 0.015) L.push(...tree(b, p, [p[0] + Math.cos(a) * r, p[1] + Math.sin(a) * r + 0.35, 0.3], 300 + i, { g: e / go, k: v, fork: 7, w: 0.085, amp: 0.15 })); } }
+      b.web(L, { len: 1.25 }).web(creep(b, [[P[4], P[7]], [P[2], P[9]], [P[5], P[10]], [P[3], P[8]]], { k: 0.6 * f, speed: 1.1, w: 0.05 }));
+      // 端点：打到的那一下亮个小圈
+      P.forEach((p, i) => { const e = s - (i < 3 ? 0.05 : 0.12 + i * 0.034), g = e < 0 ? 0 : Math.exp(-e * 3.2) * f; if (g > 0.02) { b.star(p[0], p[1], 0.05 + 0.09 * g, 1.5 * g); const r = Math.min(1, e / 0.4); if (r < 1) b.hoop(0.04 + 0.2 * out(r), turn(-0.9, 0, 0), p, 0.014, 0.9 * (1 - r)); } });
+      b.field('mist', { k: 0.3 * f, x: [1, 0.8, 0.34, 0.08], g: 0.35 + 0.9 * flash(s) + 1.1 * flash(s - over) });
+      b.wave(seg(s, over, over + 0.55), 3.2, { w: 0.09, k: 0.4, push: 0.035 });
+      b.spray(s, { n: 520, v: 4.6, grav: 1.4, life: 0.95, size: 0.7 }).spray(s - over, { n: 900, v: 5.4, grav: 1.8, life: 1.1, turb: 0.15, size: 0.75, seed: 9 });
+      b.bits({ n: 150, way: 'stream', box: [wide, 1.4, 0.8], at: [0, -0.6, 0], v: [0.3, 1.3], w: 0.1, freq: 2, life: 1.3, size: [0.005, 0.017], long: 1.3, tw: 0.8, br: 1.7 * f });
+      b.post.light *= 1 + 0.22 * flash(s - over); b.post.chroma += 0.0014 * flash(s - over); b.post.rays = 0.22 * f;
     },
   },
   light: {

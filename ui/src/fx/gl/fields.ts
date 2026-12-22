@@ -80,20 +80,9 @@ float hx=abs(max(q.x*.866+q.y*.5,q.y)-.26);d=min(d,hx+(1.-S(0.,.3,g)));float li=
 float fac=pow(max(0.,dot(normalize(vec3(nn*.9,1.)),normalize(vec3(cos(t+id*3.)*.8,sin(t*.8)*.8,1.)))),22.);float ed=exp(-v.y*30.),ed2=exp(-v.y*8.);float on=S(uG*2.2+.12,uG*2.2-.3,r+v.w*.4);float gone=step(push*.9,.3+v.w);
 vec2 s=u*2.6+nn*1.6;float refl=n1(s+t*.2)*.6+.4*n1(s*2.7);vec3 c=mix(cA,cB,id)*(.1+.34*refl*uX.z)+cW*fac*1.5*uX.z+mix(cA,cW,.6)*(ed*1.7+ed2*.24);o=vec4(c*on*gone*uK,on*gone*.3*uK*uX.z);}`,
 
-  /** 闪电。uX.x：0 往四面劈、1 从天上劈下来、2 电球、3 横贯一整张；uX.y 几道；uX.z 多长 */
-  bolt: `float bo(vec2 q,float L,float s,float amp){float t=clamp(q.x/L,0.,1.),e=t*(1.-t)*4.*.75+.25;float tk=floor(uT*17.+s*3.);float y=(n1(vec2(q.x*2.3+s*17.,tk*1.7))-.5)*amp+(n1(vec2(q.x*7.+s*9.,tk*2.3+5.))-.5)*amp*.42+(n1(vec2(q.x*21.,tk*3.1+s))-.5)*amp*.16;return length(vec2(q.x-clamp(q.x,0.,L),(q.y-y*e)));}
-void main(){vec3 c=vec3(0.);float n=uX.y;for(float i=0.;i<8.;i++){if(i>=n)break;float tk=floor(uT*(9.+h1(i)*7.)+i*3.7),on=step(.34-uG*.2,h1(tk+i*13.));if(on<.5)continue;float s=h1(tk*.37+i*5.1)*9.+i;vec2 q;float L=uX.z*(.6+.6*h1(s));
-if(uX.x<.5){float a=(i+h1(s+2.)*.9)/n*TAU+uSd*3.;q=rot(a)*p;}
-else if(uX.x<1.5){float x=(h1(s+1.)-.5)*uE.x*1.3*uX.w;q=vec2(uE.y+.1-p.y,p.x-x*(.4+.6*clamp((uE.y-p.y)/(2.*uE.y),0.,1.)));L=uE.y+1.+.2*h1(s);}
-else if(uX.x<2.5){float a=(i+h1(s))/n*TAU;q=rot(a+uT*.3)*p;L=uX.z;}
-else{q=vec2(p.x+uE.x+.1,p.y-(h1(s+1.)-.5)*uE.y*1.2);L=uE.x*2.+.3;}
-float d=bo(q,L,s,.5+.3*h1(s));float w=.007+.006*uG*h1(s+3.);c+=(cW*2.4*ln(d,w)+cA*ln(d,.05)*.62+cA*.10*ln(d,.22));
-vec2 b=q-vec2(L*(.25+.4*h1(s+6.)),0.);b=rot((h1(s+7.)>.5?1.:-1.)*.62)*b;float d2=bo(b,L*.42,s+3.,.4);c+=cW*1.1*ln(d2,w*.62)+cA*ln(d2,.035)*.35;}
-o=vec4(c*uK*uG,0.);}`,
-
   /** 从高处照下来的一束束光 + 一根光柱。uX：光源高低、散多开、光柱粗细（0 就没有）、光束浓淡 */
   beam: `void main(){vec2 s=vec2(0.,uX.x);vec2 d=p-s;float r=length(d),a=atan(d.x,-d.y);float n=n1(vec2(a*9.+uSd*7.,uT*.22))*n1(vec2(a*23.-uT*.17,4.))*1.9+.25*n1(vec2(a*51.,uT*.4));float fan=S(uX.y,uX.y*.25,abs(a));vec3 c=mix(cA,cW,.35)*n*fan*exp(-r*.32)*uX.w*1.4;
-if(uX.z>0.){float w=uX.z*uG,x=abs(p.x),fl=.82+.3*n1(vec2(p.x*9.,p.y*1.6-uT*5.)),y=S(-1.7,-1.1,p.y);c+=(cW*3.2*exp(-x*x/(w*w*.09))+mix(cA,cW,.4)*1.35*exp(-x/w*2.4)+cA*.4*exp(-x/w*.8))*fl*mix(.35,1.,y);float g=exp(-pow((p.y+1.15)*5.,2.))*exp(-x*1.5/max(w*3.,.2));c+=mix(cA,cW,.6)*g*1.9;}
+if(uX.z>0.){float w=uX.z*uG,x=abs(p.x),fl=.82+.3*n1(vec2(p.x*9.,p.y*1.6-uT*5.)),y=S(-1.7,-1.1,p.y);c+=(cW*3.2*exp(-x*x/(w*w*.09))+mix(cA,cW,.4)*1.35*exp(-x/w*2.4)+cA*.4*exp(-x/w*.8))*fl*mix(.35,1.,y);float g=exp(-sq((p.y+1.15)*5.))*exp(-x*1.5/max(w*3.,.2));c+=mix(cA,cW,.6)*g*1.9;}
 o=vec4(c*uK,0.);}`,
 
   /** 能量球 / 护罩。uX.x：0 等离子、1 六角护盾、2 气泡、3 太阳；uX.y 半径 */
@@ -117,7 +106,7 @@ float grow=S(0.,1.,uG),e=S(grow*1.15,grow*1.15-.14,r),edge=exp(-abs(r-grow*1.1)*
   /** 龙卷：一层层气流绕着轴转 */
   wind: `void main(){vec3 c=vec3(0.);float al=0.;for(int i=0;i<3;i++){float f=float(i),y=(p.y+1.25)/2.7;if(y<0.||y>1.15)continue;float w=(.12+.95*pow(y,1.35))*(.72+f*.24)*uG;float cx=sin(p.y*1.7-uT*2.1+f)*.13*(1.-y*.3);float x=(p.x-cx)/w;if(abs(x)>1.)continue;float th=asin(x),z=cos(th);
 float n=fbm(vec2(th*1.4+uT*(2.8-f*.5)+f*3.,p.y*3.2-uT*.5-th*.5)),m=n1(vec2(th*3.+uT*4.4,p.y*13.+f*5.));float st=pow(n,2.2)*(.5+m);float ed=pow(1.-z,1.5);float v=(st*1.9+ed*.8)*S(0.,.12,y)*S(1.15,.75,y);c+=mix(cA,cW,st*.8)*v*(.62-f*.1);al+=v*.10;}
-float g=exp(-pow((p.y+1.2)*4.5,2.))*exp(-abs(p.x)*1.2)*fb3(vec2(p.x*3.-uT*2.,uT))*1.6;c+=cA*g;o=vec4(c*uK,min(al,.5)*uK);}`,
+float g=exp(-sq((p.y+1.2)*4.))*exp(-p.x*p.x*1.6)*pow(fb3(vec2(p.x*2.2-uT*1.6,p.y*7.+uT*.6)),2.)*2.2;c+=cA*g;o=vec4(c*uK,min(al,.5)*uK);}`,
 
   /** 裂开的大地：从脚下往外裂，缝里透着光 */
   quake: `void main(){float hz=uX.x;float y=hz-p.y;if(y<=.02){o=vec4(0.);return;}float z=.62/y;vec2 g=vec2(p.x*z*1.6,z*2.3-1.5);float r=length(g-vec2(0.,-.55));vec4 v=voro(g*1.7+uSd*9.);vec4 v2=voro(g*4.3+uSd*3.);float fr=uG*2.7;float on=S(fr,fr-.7,r);float w=1./(1.+z*.35);float cr=exp(-v.y*(24.-12.*uG))*1.6+exp(-v2.y*34.)*.5*S(fr*.7,fr*.3,r);float n=fbm(g*3.);
@@ -126,7 +115,7 @@ vec3 rock=mix(vec3(.05),cA*.16,n)*(.5+.8*v.z);float hot=on*cr*(.6+.8*n1(g*3.+uT*
   /** 液态金属：像水银一样流动，映着周围的光。uX.x 半径 */
   chrome: `float hh(vec2 q){return fb3(q*1.25+vec2(uT*.16,-uT*.11))+.42*fb3(q*2.6-uT*.17);}
 void main(){vec2 q=p+uSd*7.;float r=length(p),e=.035;float a=hh(q),dx=hh(q+vec2(e,0.))-a,dy=hh(q+vec2(0.,e))-a;vec3 n=normalize(vec3(-dx,-dy,e*1.05));float an=atan(p.y,p.x);float edge=uX.x*uG*(.72+.62*fb3(vec2(cos(an),sin(an))*1.7+uT*.3));float m=S(edge,edge-.09,r);float rim=S(edge-.26,edge-.02,r)*m;n=normalize(n+vec3(p/max(r,.01)*rim*1.6,0.));
-vec3 R=reflect(vec3(0.,0.,-1.),n);float sky=S(-.15,.5,R.y),hor=exp(-pow(R.y*5.,2.)),st=pow(.5+.5*sin(R.x*7.+R.y*4.),8.);vec3 c=mix(vec3(.03,.035,.05),mix(cB,vec3(1.),.5)*.62,sky)+cA*hor*.95+cW*st*.55+cW*pow(max(0.,dot(R,normalize(vec3(-.4,.7,.6)))),26.)*4.;o=vec4((c*m+mix(cA,cW,.4)*exp(-max(r-edge,0.)*9.)*(1.-m)*.35)*uK,m*uK*.95);}`,
+vec3 R=reflect(vec3(0.,0.,-1.),n);float sky=S(-.15,.5,R.y),hor=exp(-sq(R.y*5.)),st=pow(.5+.5*sin(R.x*7.+R.y*4.),8.);vec3 c=mix(vec3(.03,.035,.05),mix(cB,vec3(1.),.5)*.62,sky)+cA*hor*.95+cW*st*.55+cW*pow(max(0.,dot(R,normalize(vec3(-.4,.7,.6)))),26.)*4.;o=vec4((c*m+mix(cA,cW,.4)*exp(-max(r-edge,0.)*9.)*(1.-m)*.35)*uK,m*uK*.95);}`,
 
   /** 全息：uX.x 0 代码雨、1 雷达、2 瞄准镜、3 扫描、4 格子 */
   holo: `float gly(vec2 g,float id){vec2 c=clamp(g,0.,1.);float i=floor(id*63.99);vec2 cell=vec2(mod(i,8.),floor(i/8.));return texture(uGl,(cell+vec2(c.x,1.-c.y))/8.).a*step(abs(g.x-.5),.5)*step(abs(g.y-.5),.5);}
@@ -140,7 +129,7 @@ else{vec2 g=p*uX.y;vec2 id=floor(g),f=fract(g)-.5;float h=h2(id).x,b=max(abs(f.x
 o=vec4(c*uK*uG,al*uK);}`,
 
   /** 舞台：几道追光在雾里扫，地上落着光斑 */
-  stage: `void main(){vec3 c=vec3(0.);float hz=fbm(p*1.6+vec2(uT*.15,-uT*.05));for(float i=0.;i<6.;i++){float f=(i-2.5)/2.5;vec2 s=vec2(f*uE.x*.95,uE.y+.25);float aim=sin(uT*(.55+.13*i)+i*1.9)*.5-f*.42;vec2 d=p-s;float r=length(d),a=atan(d.x,-d.y)-aim;float w=.085+.02*sin(i);vec3 k=mod(i,2.)<.5?cA:cB;float cone=exp(-pow(a/w,2.)*1.3);float b=cone*exp(-r*.28)*(.42+1.1*hz)*uG;c+=mix(k,cW,.18)*b*.8;c+=cW*exp(-r*9.)*1.6;
+  stage: `void main(){vec3 c=vec3(0.);float hz=fbm(p*1.6+vec2(uT*.15,-uT*.05));for(float i=0.;i<6.;i++){float f=(i-2.5)/2.5;vec2 s=vec2(f*uE.x*.95,uE.y+.25);float aim=sin(uT*(.55+.13*i)+i*1.9)*.5-f*.42;vec2 d=p-s;float r=length(d),a=atan(d.x,-d.y)-aim;float w=.085+.02*sin(i);vec3 k=mod(i,2.)<.5?cA:cB;float cone=exp(-sq(a/w)*1.3);float b=cone*exp(-r*.28)*(.42+1.1*hz)*uG;c+=mix(k,cW,.18)*b*.8;c+=cW*exp(-r*9.)*1.6;
 float gx=s.x+tan(aim)*(s.y+1.25);vec2 e=(p-vec2(gx,-1.25))*vec2(1.7,6.);c+=mix(k,cW,.4)*exp(-dot(e,e))*.5*uG;}o=vec4(c*uK,0.);}`,
 
   /** 眼睛：虹膜一根根的纹、瞳孔会缩、眼皮压下来的影子、两点高光。uX：睁多大、往哪儿看 xy、半宽 */
@@ -159,7 +148,7 @@ c+=mix(cA,cW,.15)*exp(-max(r-1.,0.)*2.3)*.62*step(1.,r)+cA*exp(-max(r-1.,0.)*9.)
   veil: `void main(){vec3 c=vec3(0.);for(float i=0.;i<4.;i++){float x=p.x*.9+i*2.3+uSd*5.;float y=uX.x+i*.16+(fb3(vec2(x*.8+uT*.07,i*3.+uT*.05))-.5)*1.5;float d=p.y-y;float st=.35+1.3*n1(vec2(x*7.+(fb3(vec2(x*2.,uT*.3))-.5)*5.,i*7.+uT*.35))*n1(vec2(x*19.,uT*.6+i));float b=step(0.,d)*exp(-d*1.75)+step(d,0.)*exp(d*17.);c+=mix(cA,cB,S(0.,1.2,d+.25*i))*b*st*(.95-.15*i);}o=vec4(c*uK*uG,0.);}`,
 
   /** 光速：光丝从正中间往外拉。uX：密度、多快、中间空多大 */
-  warp: `void main(){float r=length(p),a=atan(p.y,p.x);vec3 c=vec3(0.);for(float l=0.;l<3.;l++){float n=uX.x*(1.8+l*1.1),k=floor(a/TAU*n),h=h1(k+l*77.),h_=h1(k*1.7+l*13.);float da=abs(fract(a/TAU*n)-.5)*2.;float z=fract(h_-uT*uX.y*(.5+h));float R=uX.z+pow(1.-z,2.6)*3.4;float len=.12+R*.42*uG;float t=(r-R)/len;float ww=1.-abs(t*1.35-.95);float b=step(0.,t)*step(t,1.)*pow(t,1.3)*smoothstep(1.,.72,t)*1.5*smoothstep(max(.02,ww*.46),0.,da);c+=mix(mix(cA,cB,h_),cW,t*t*.8)*b*step(.35,h)*S(uX.z,uX.z+.5,r)*2.6;}o=vec4(c*uK*uG,0.);}`,
+  warp: `void main(){float r=length(p),a=atan(p.y,p.x);vec3 c=vec3(0.);for(float l=0.;l<3.;l++){float n=uX.x*(1.8+l*1.1),k=floor(a/TAU*n),h=h1(k+l*77.),h_=h1(k*1.7+l*13.);float da=abs(fract(a/TAU*n)-.5)*2.;float z=fract(h_-uT*uX.y*(.5+h));float R=uX.z+pow(1.-z,2.6)*3.4;float len=.12+R*.42*uG;float t=(r-R)/len;float ww=1.-abs(t*1.35-.95);float b=step(0.,t)*step(t,1.)*pow(max(t,0.),1.3)*smoothstep(1.,.72,t)*1.5*smoothstep(max(.02,ww*.46),0.,da);c+=mix(mix(cA,cB,h_),cW,t*t*.8)*b*step(.35,h)*S(uX.z,uX.z+.5,r)*2.6;}o=vec4(c*uK*uG,0.);}`,
 
   /** 彩墨在水里化开 */
   ink: `void main(){float t=uT*.14;vec2 q=p*1.1+uSd*8.;vec2 w=vec2(fbm(q+t),fbm(q+vec2(3.1,7.7)-t));vec2 w2=vec2(fbm(q+3.2*w+1.7),fbm(q+3.2*w+vec2(8.3,2.8)+t*.6));float d=fbm(q+3.4*w2),r=length(p);float R=uX.x*uG*(.55+.9*w.x);float m=S(R,R-.42,r+(d-.5)*.9);float h=w2.x*1.7+w.y*.8+d;vec3 k=mix(mix(cA,cB,S(.6,1.2,h)),.5+.5*cos(TAU*(h*.8+vec3(0.,.33,.62))),uX.y);float fil=pow(1.-abs(d*2.-1.),7.);float ed=S(.0,.3,m)*S(1.,.45,m);vec3 c=k*(m*(.22+.7*d)+ed*.65)+mix(k,cW,.55)*fil*m*1.6;o=vec4(c*uK*1.25,m*.4*uK);}`,
@@ -176,7 +165,7 @@ vec2 e=vec2(u.x,u.y*1.55+R*.62);float r=length(e),a=atan(e.x,e.y);float sw=mix(-
   shock: `void main(){vec2 u=p;u.y/=uX.z;float r=length(u),a=atan(u.y,u.x),n=fb3(vec2(cos(a),sin(a))*3.+uSd*9.+uX.x);float R=uX.x*(.96+.08*n),d=r-R,w=uX.y;float b=exp(-abs(d)/w*3.4)*2.3+step(d,0.)*exp(min(d,0.)/w*.9)*(.35+.9*n)*.75;float ray=pow(n1(vec2(a*21.+uSd*9.,1.)),3.)*exp(-abs(d)*1.4)*.9;o=vec4((mix(cA,cW,exp(-abs(d)/w*5.))*b+cA*ray)*uK,0.);}`,
 
   /** 镜头光斑：横贯画面的一条光、十字星芒、几个光圈 */
-  flare: `void main(){float r=length(p);float h=exp(-abs(p.y)*(30./uG))*exp(-abs(p.x)*.62)*1.5,v=exp(-abs(p.x)*60.)*exp(-abs(p.y)*2.4)*.8;float a=atan(p.y,p.x);float st=pow(abs(cos(a*4.+.4)),80.)*exp(-r*2.)*.8+pow(abs(cos(a*7.)),200.)*exp(-r*2.8)*.6;float core=exp(-r*r*22.)*4.+exp(-r*3.)*.65;float ha=exp(-pow((r-.92)*9.,2.))*.12;vec3 c=cW*(core+v+st)+mix(cA,cW,.3)*h+(.5+.5*cos(TAU*(r*1.1+vec3(0.,.33,.67))))*ha;for(float i=1.;i<4.;i++){vec2 q=p+vec2(.55,-.75)*i*.8;float d=length(q);c+=mix(cA,cB,i/3.)*S(.14*i*.6+.05,.1*i*.6,d)*(.10+.12*S(.0,.12*i*.6,d));}o=vec4(c*uK*uG,0.);}`,
+  flare: `void main(){float r=length(p);float h=exp(-abs(p.y)*(30./uG))*exp(-abs(p.x)*.62)*1.5,v=exp(-abs(p.x)*60.)*exp(-abs(p.y)*2.4)*.8;float a=atan(p.y,p.x);float st=pow(abs(cos(a*4.+.4)),80.)*exp(-r*2.)*.8+pow(abs(cos(a*7.)),200.)*exp(-r*2.8)*.6;float core=exp(-r*r*22.)*4.+exp(-r*3.)*.65;float ha=exp(-sq((r-.92)*9.))*.12;vec3 c=cW*(core+v+st)+mix(cA,cW,.3)*h+(.5+.5*cos(TAU*(r*1.1+vec3(0.,.33,.67))))*ha;for(float i=1.;i<4.;i++){vec2 q=p+vec2(.55,-.75)*i*.8;float d=length(q);c+=mix(cA,cB,i/3.)*S(.14*i*.6+.05,.1*i*.6,d)*(.10+.12*S(.0,.12*i*.6,d));}o=vec4(c*uK*uG,0.);}`,
 
   /** 大浪：一层压着一层，浪尖翻着白沫。uX.x 水面高低、uX.y 浪高 */
   sea: `void main(){vec3 c=vec3(0.);float al=0.;for(float i=0.;i<5.;i++){float f=i/4.,x=p.x*(1.5-f*.55)+i*3.7;float t=uT*(.5+f*.65);float y=uX.x-f*.52+uX.y*(1.-f*.35)*((n1(vec2(x*.9+t,i))-.5)*1.1+.42*abs(sin(x*1.25+t*1.3))*n1(vec2(x*.5-t*.4,i+5.))+(n1(vec2(x*3.4+t*1.8,i+9.))-.5)*.22);float d=y-p.y;if(d>-.12){float m=S(-.004,.02,d);float cau=pow(ridge(vec2(p.x*2.2+t*.5,d*4.2-t*.4)+i),3.);float fo=exp(-max(d,0.)*20.)*S(.25,.75,n1(vec2(x*9.+t*2.,d*24.+i)));vec3 k=mix(cA*(.10+.34*f),cB*.26,S(.0,1.3,d))+mix(cA,cW,.5)*cau*exp(-d*1.6)*.75+mix(cA,cW,.75)*(fo*1.6+exp(-abs(d)*46.)*1.1);c=mix(c,k,m);al=max(al,m);}}o=vec4(c*uK*uG,al*uK*.96);}`,

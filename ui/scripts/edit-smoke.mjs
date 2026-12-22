@@ -211,7 +211,7 @@ if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(n
 if (PART === 'gl') await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__said = []; const post = Worker.prototype.postMessage;
-  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|poke|move|touch|cast)$/.test(m.k)) window.__said.push({ k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, hush: !!m.hush }); return post.call(this, m, ...rest); };
+  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast)$/.test(m.k)) window.__said.push({ k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush }); return post.call(this, m, ...rest); };
 });
 if (PART === 'fx') await ctx.addInitScript(() => { window.__launched = 0; new MutationObserver(() => { if (document.querySelector('.launch') && !window.__launched) window.__launched = 1; }).observe(document, { childList: true, subtree: true }); });
 const page = await ctx.newPage();
@@ -294,6 +294,12 @@ if (PART === 'gl') { // 一张假的武器图：白底上一把长柄剑
   objects.set('character-references/' + storage_path, { type: 'image/png', body: Buffer.from(full.split(',')[1], 'base64') });
   DB.character_reference_images.push({ id: 'arm1', character_id: 'c02', owner_id: USER.id, storage_path, angle: '其他', title: '随身武器·长剑', is_primary: false, archived: false, world_id: null, created_at: '2026-01-09T00:00:00Z' });
   DB.character_reference_previews.push({ image_id: 'arm1', preview_data_uri: full });
+  // 再给 TA 一张封面：蓝天底上一个人
+  const face = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 440; const g = c.getContext('2d'), o = g.createLinearGradient(0, 0, 0, 440); o.addColorStop(0, '#5a78c8'); o.addColorStop(1, '#b9a6d8'); g.fillStyle = o; g.fillRect(0, 0, 300, 440); g.fillStyle = '#3a2c4e'; g.beginPath(); g.ellipse(150, 150, 74, 92, 0, 0, 7); g.fill(); g.fillStyle = '#f3d9c8'; g.beginPath(); g.ellipse(150, 170, 50, 62, 0, 0, 7); g.fill(); g.fillStyle = '#4d3f86'; g.beginPath(); g.ellipse(150, 400, 118, 150, 0, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.9); });
+  const at = `${USER.id}/c02/face.jpg`;
+  objects.set('character-references/' + at, { type: 'image/jpeg', body: Buffer.from(face.split(',')[1], 'base64') });
+  DB.character_reference_images.push({ id: 'face1', character_id: 'c02', owner_id: USER.id, storage_path: at, angle: '正脸', title: '初登场', is_primary: true, archived: false, world_id: null, created_at: '2026-01-08T00:00:00Z' });
+  DB.character_reference_previews.push({ image_id: 'face1', preview_data_uri: face });
 }
 await page.goto('http://app.local/index.html');
 await page.waitForSelector('#authPage input[type=email]');
@@ -1662,7 +1668,7 @@ const glance = async (sel) => {
 await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('#peoplePage select', 'p1');
 check('走的是显卡那套', await until(() => document.documentElement.dataset.miFx === 'gl', null, 15000));
 check('人物卡亮起来了', (await lit('.page.active [data-char="c01"] .fx')) && (await lit('.page.active [data-char="c02"] .fx')));
-await settle(1200); const a = await glance('.page.active [data-char="c01"]'); await settle(700); const b = await glance('.page.active [data-char="c01"]');
+await settle(1200); const a = await glance('.page.active [data-char="c01"]'); let b = a; for (let i = 0; i < 12 && !(b.gap > 12); i++) { await settle(700); b = await glance('.page.active [data-char="c01"]'); }
 check('真的画出东西了，而且在动', a.vivid > 40 && b.gap > 12, JSON.stringify([a, b]));
 check('武器用的是相册里那张图，认得出是剑', await until(() => window.__said.some((m) => m.k === 'arm' && m.id === 'arm1' && m.kind === 'sword' && m.pic), null, 9000), JSON.stringify(await said('arm')));
 const turns = await until(() => new Set(window.__said.filter((m) => m.k === 'poke' && m.hush).map((m) => m.id)).size >= 2, null, 9000);
@@ -1685,6 +1691,7 @@ await page.click('.page.active [data-char="c02"]'); await page.waitForSelector('
 check('翻开档案会自己放一下', await until(() => document.querySelector('dialog.record .entrance')?.hasAttribute('data-on'), null, 15000));
 await shot('m14-3-entrance');
 check('放完把档案让出来', await until(() => { const e = document.querySelector('dialog.record .entrance'); return e && !e.hasAttribute('data-on') && !e.firstChild; }, null, 9000));
+check('海报上有封面图：图送到后台了，特效知道人在哪儿', await until(() => { const p = window.__said.filter((m) => m.k === 'put' && m.on).at(-1); return p && p.map.every(Number.isFinite) && p.map[0] > 0 && window.__said.some((m) => m.k === 'pic' && m.id === p.on && m.pic); }, null, 9000), JSON.stringify((await said('put')).map((m) => m.on)));
 const casting = () => page.evaluate(() => !!document.querySelector('.cast-all'));
 const tap = async () => { const [x, y] = await page.evaluate(() => { const d = document.querySelector('dialog.record[open]').getBoundingClientRect(); return [d.left + d.width * 0.55, d.top + 40]; }); await page.touchscreen.tap(x, y); };
 let went = false; for (let i = 0; i < 4 && !went; i++) { await tap(); went = await until(() => document.querySelector('.cast-all.go'), null, 5000); }

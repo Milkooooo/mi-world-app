@@ -1,6 +1,7 @@
 // 画特效的后台线程。界面那边只说“这会儿画这几张”，画完的画面由浏览器直接送上屏幕，不占用滑动和点按的力气。
 // 有显卡就交给 gl/bench（粒子、光照、泛光都在那边）；没有、或者中途丢了，就用 paint 里的老办法画，照样能看。
 import { Bench, type Cel } from './gl/bench';
+import { matte, PIC_W } from './gl/relight';
 import { castMs, paint, paintCast, POKE_S, type Look, type Show } from './paint';
 
 export type Say =
@@ -13,6 +14,8 @@ export type Say =
   | { k: 'move'; id: number; t: number; x: number; y: number }
   | { k: 'charge'; id: number; v: number }
   | { k: 'arm'; id: string; kind: string; pic: ImageBitmap | null }
+  /** 封面图：光要照在上面 */
+  | { k: 'pic'; id: string; pic: ImageBitmap }
   | { k: 'warm'; looks: Pick<Look, 'aura' | 'arm'>[] }
   | { k: 'cast'; n: number; canvas: OffscreenCanvas; show: Show; still: boolean }
   | { k: 'hush'; n?: number };
@@ -24,14 +27,14 @@ const cells = new Map<number, Cell>(), tell = (m: Hear) => (self as unknown as W
 let turn = 0, show = 0, stop: (() => void) | null = null;
 const next: (f: () => void) => void = typeof requestAnimationFrame === 'function' ? (f) => { requestAnimationFrame(f); } : (f) => { setTimeout(f, 16); };
 /** 兵器图留一份：显卡歇过一觉，东西全没了，得重新搬进去 */
-const arms = new Map<string, { im: ImageData | null; kind: string }>();
+const arms = new Map<string, { im: ImageData | null; kind: string }>(), pics = new Map<string, ImageData>();
 
 /* ---------- 显卡 ---------- */
 let bench: Bench | null = null, want: 0 | 1 | 2 | 3 = 0, q0: [number, number] | null = null, tries = 0;
 function open() {
   bench = null;
   if (want) try {
-    const b = new Bench(arms, (q, cq) => tell({ k: 'q', q: [q, cq] }));
+    const b = new Bench(arms, pics, (q, cq) => tell({ k: 'q', q: [q, cq] }));
     if (want > 1 || b.real) { bench = b; b.fixed = want === 3; if (q0) [b.q, b.cq] = q0; warm(); }
   } catch { /* 没有显卡可用：老办法 */ }
   tell({ k: 'mode', gl: !!bench });
@@ -128,6 +131,13 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     arms.set(m.id, { im, kind: m.kind }); if (arms.size > 16) arms.delete(arms.keys().next().value!);
     const b = gpu(); b?.arm(m.id, im, m.kind);
     if (b) { const wait = [...cells.values()].filter((c) => c.still && c.shown && c.look.arm?.id === m.id); if (wait.length) { draw(b, wait, 0, true); retry(); } }
+  } else if (m.k === 'pic') {
+    const w = PIC_W, h = Math.max(8, Math.min(260, Math.round((w * m.pic.height) / m.pic.width))), g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
+    g.imageSmoothingQuality = 'high'; g.drawImage(m.pic, 0, 0, w, h); m.pic.close();
+    const im = matte(g.getImageData(0, 0, w, h));
+    pics.delete(m.id); pics.set(m.id, im); if (pics.size > 40) pics.delete(pics.keys().next().value!);
+    const b = gpu(); b?.lab.givePic(m.id, im);
+    if (b) { const wait = [...cells.values()].filter((c) => c.still && c.shown && c.look.pic?.id === m.id); if (wait.length) { draw(b, wait, 0, true); retry(); } }
   } else if (m.k === 'warm') { const b = gpu(); if (b) for (const l of m.looks) b.foresee(l); }
   else if (m.k === 'cast') {
     stop?.(); stop = null; show = m.n;

@@ -9,6 +9,8 @@ import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, UP_FS } from './p
 import type { Scene } from './scene';
 
 export type Buf = { w: number; h: number; tex: WebGLTexture; fb: WebGLFramebuffer };
+/** 光要照在哪张图上：map 把画布上的位置换成图上的位置（u = x·a + c，v = y·b + d）；foot：图从哪儿开始往下淡掉 */
+export type PicOn = { id: string; map: [number, number, number, number]; foot?: [number, number] };
 export type Real = { tex: WebGLTexture; nrm: WebGLTexture; pts: WebGLTexture; cols: WebGLTexture; n: number; w: number; h: number };
 
 const HEAD: Record<string, string> = { 'head/dragon': 'M-.8 -.5L-.2 -.62L-.9 -1.4L.1 -.72L.5 -.4L1.3 -.24L1.5 .02L1.1 .1L1.36 .3L.6 .42L-.1 .6L-.8 .5L-1.3 .9L-1 .2L-1.5 0ZM.36 -.24L.62 -.12L.4 -.06Z', 'head/snake': 'M-.9 -.42C-.2 -.8 .7 -.5 1.2 0C.7 .5 -.2 .8 -.9 .42ZM.42 -.26L.66 -.12L.44 -.08Z' };
@@ -19,6 +21,7 @@ export class Lab {
   cw = 0; ch = 0;
   private progs = new Map<string, Prog>(); private bufs = new Map<string, Buf>(); private things = new Map<string, Real | null>();
   private noise: WebGLTexture; private atlas: WebGLTexture; private glyphs: WebGLTexture;
+  private pics = new Map<string, WebGLTexture>();
   private quad: WebGLVertexArrayObject; private band: WebGLVertexArrayObject; private bandBuf: WebGLBuffer;
   constructor(readonly cv: OffscreenCanvas, /** 颜料没调好就先不画那一样，别停下来等 */ soft = true) {
     const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
@@ -107,8 +110,27 @@ export class Lab {
   }
 
   /* ---------- 画一幕 ---------- */
-  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点 */
-  cast(s: Scene, scale: number) {
+  /** 封面图也送进来一份（小小的，带着“哪儿是人”），光才能照在上面 */
+  givePic(id: string, im: ImageData | null) {
+    const { gl } = this, old = this.pics.get(id);
+    if (old) gl.deleteTexture(old);
+    this.pics.delete(id);
+    if (!im) return;
+    if (this.pics.size > 40) { const [k, t] = this.pics.entries().next().value!; gl.deleteTexture(t); this.pics.delete(k); }
+    const t = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, im.width, im.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(im.data.buffer));
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.pics.set(id, t);
+  }
+  /** px：这一步是按几倍的像素算的 */
+  private picTo(p: Prog, pic: PicOn | undefined, px: number) {
+    const t = pic && this.pics.get(pic.id), m = pic?.map;
+    this.bind(p, 'uPic', 5, t || this.noise);
+    p.f('uPk', t ? 1 : 0).v4('uPm', m ? m[0] / px : 0, m ? m[1] / px : 0, m ? m[2] : 0, m ? m[3] : 0).v2('uPf', (pic?.foot?.[0] || 0) * px, (pic?.foot?.[1] || 0) * px);
+  }
+  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点；see：底下的页面被照亮几成 */
+  cast(s: Scene, scale: number, pic?: PicOn, see = 0) {
     const { gl } = this, w = Math.max(8, Math.round(s.w * scale)), h = Math.max(8, Math.round(s.h * scale));
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     const H = this.buf('main', w, h);
@@ -126,20 +148,22 @@ export class Lab {
     this.into(null, true, w, h);
     const p = this.prog('final').use();
     this.noiseTo(p); this.bind(p, 'uH', 1, H.tex); this.bind(p, 'uB', 2, L[0].tex); this.bind(p, 'uY', 3, Y.tex); this.bind(p, 'uAv', 4, L[4].tex);
-    p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W);
+    p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see);
+    this.picTo(p, pic, scale);
     for (let i = 0; i < 4; i++) { const k = P.waves[i]; p.v4(`uW[${i}]`, k ? k[0] : 0, k ? k[1] : 0, k ? k[2] : 0, k ? k[3] : 0); }
     this.square();
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
   /** 一张小卡片：画到工作台的 (x, y) 那一块 */
-  cell(s: Scene, scale: number, x: number, y: number, o: { dark: boolean; shade: number; loud: number; hole?: number[] }) {
+  cell(s: Scene, scale: number, x: number, y: number, o: { dark: boolean; shade: number; loud: number; hole?: number[]; cut?: boolean; edge?: number; tone?: number[]; pic?: PicOn }) {
     const { gl } = this, w = Math.max(4, Math.round(s.w * scale)), h = Math.max(4, Math.round(s.h * scale)), H = this.buf('cell', w, h, true);
     this.draw(s, H, scale, false);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.tex); gl.generateMipmap(gl.TEXTURE_2D);
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, this.cv.height - y - h, w, h);
     const p = this.prog('cell').use(), q = o.hole;
     this.bind(p, 'uH', 1, H.tex);
-    p.v2('uS', s.w, s.h).v2('uC', s.cx, s.cy).f('uR', s.R).f('uDark', o.dark ? 1 : 0).f('uLoud', o.loud).i('uShade', o.shade).v4('uHole', q?.[0] || 0, q?.[1] || 0, q ? q[2] : 0, q ? q[3] : 0).f('uHr', q?.[4] || 0);
+    p.v2('uS', s.w, s.h).v2('uC', s.cx, s.cy).f('uR', s.R).f('uDark', o.dark ? 1 : 0).f('uLoud', o.loud).i('uShade', o.pic && !o.shade && !this.pics.has(o.pic.id) ? 3 : o.shade).v4('uHole', q?.[0] || 0, q?.[1] || 0, q ? q[2] : 0, q ? q[3] : 0).f('uHr', q?.[4] || 0).f('uCut', q && o.cut !== false ? 1 : 0).f('uEdge', o.edge || 0).v4('uTone', ...((o.tone || [1, 1, 1, 0]) as [number, number, number, number]));
+    this.picTo(p, o.pic, 1);
     this.square();
     gl.enable(gl.BLEND);
     return [w, h];

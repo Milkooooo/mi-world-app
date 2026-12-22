@@ -49,7 +49,7 @@ export const seedOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t
 
 /* ---------- 着色器 ---------- */
 export type Prog = { use(): Prog; f(n: string, v: number): Prog; v2(n: string, a: number, b: number): Prog; v3(n: string, v: V3): Prog; v4(n: string, a: number, b: number, c: number, d: number): Prog; m4(n: string, m: M4): Prog; m3(n: string, m: Float32Array): Prog; i(n: string, v: number): Prog; p: WebGLProgram };
-const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\n';
+const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\nfloat sq(float x){return x*x;}\n';
 /** 有的手机显卡很较真：负数开方、0 除以 0 会算成“坏点”，坏点一糊就是一大片空白。这几样换成怎么算都不会坏的写法 */
 const SAFE = `float pow_(float x,float y){return pow(max(x,1e-20),y);}vec2 pow_(vec2 x,vec2 y){return pow(max(x,1e-20),y);}vec3 pow_(vec3 x,vec3 y){return pow(max(x,1e-20),y);}
 float sqrt_(float x){return sqrt(max(x,0.));}vec2 sqrt_(vec2 x){return sqrt(max(x,0.));}vec3 sqrt_(vec3 x){return sqrt(max(x,0.));}
