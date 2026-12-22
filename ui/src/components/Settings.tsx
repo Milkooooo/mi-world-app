@@ -16,7 +16,7 @@ type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => v
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
 
 export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { fxOn, setFxOn, session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi(useShallow((s) => ({ fxOn: s.fxOn, setFxOn: s.setFxOn, session: s.session, archive: s.archive, theme: s.theme, readingSize: s.readingSize, motion: s.motion, setTheme: s.setTheme, setReadingSize: s.setReadingSize, setMotion: s.setMotion, setDisplayName: s.setDisplayName, logout: s.logout })));
+  const { fxLevel, setFxLevel, session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi(useShallow((s) => ({ fxLevel: s.fxLevel, setFxLevel: s.setFxLevel, session: s.session, archive: s.archive, theme: s.theme, readingSize: s.readingSize, motion: s.motion, setTheme: s.setTheme, setReadingSize: s.setReadingSize, setMotion: s.setMotion, setDisplayName: s.setDisplayName, logout: s.logout })));
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,10 +76,9 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
       <div className="dsec" id="miFx">
         <h4>招牌特效</h4>
         <div className="seg" role="radiogroup" aria-label="招牌特效">
-          <button role="radio" aria-checked={fxOn} className={fxOn ? 'on' : ''} onClick={() => setFxOn(true)}>开</button>
-          <button role="radio" aria-checked={!fxOn} className={fxOn ? '' : 'on'} onClick={() => setFxOn(false)}>关</button>
+          {([['full', '全开'], ['calm', '安静点'], ['off', '关']] as const).map(([v, t]) => <button key={v} role="radio" aria-checked={fxLevel === v} className={fxLevel === v ? 'on' : ''} onClick={() => setFxLevel(v)}>{t}</button>)}
         </div>
-        <p className="muted small">{motion === 'off' && fxOn ? '动效关着，特效也跟着歇了；想看就把上面的动效打开。' : '每个人物、每条世界线都有自己的特效和招式，照着设定来。单独一张想换，去它的档案里点「换特效」。'}</p>
+        <p className="muted small">{motion === 'off' && fxLevel !== 'off' ? '动效关着，特效也跟着歇了；想看就把上面的动效打开。' : { full: '翻开档案先亮一招，停下来不划的时候卡片轮流放小招；点一下档案顶上的海报，就放下一招。', calm: '特效都在，但不会自己放：手指碰到哪张，哪张才动。', off: '卡片都素着，只留按钮和翻页的动效。' }[fxLevel]}{fxLevel !== 'off' && ' 单独一张想换，去它的档案里点「换特效」。'}</p>
       </div>
       {canBuzz() && (
         <div className="dsec" id="miHaptic">

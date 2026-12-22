@@ -1,0 +1,185 @@
+// 一幕：导演用的工具箱。每一招写成“这一刻台上有什么”，全是时间的函数：给一个时刻就能画出那一刻，不记任何状态。
+// 坐标都以主角为圆心、主角半径为 1，y 朝上，z 朝着镜头。
+import { hsl, type V3 } from '../../scene/gl';
+import { clamp, hump, mod, seg, TAU } from '../kit';
+import { PTS_W } from './arms';
+import { spriteAt, WAY, type Sprite, type Way } from './bits';
+import { SOFT } from './fields';
+import type { Buf, Lab, Real } from './lab';
+
+export type { V3 };
+type M3 = Float32Array;
+type Ink = (lab: Lab, scale: number, b: Buf) => void;
+export type FieldOpt = { /** 浓淡 */ k?: number; /** 有多旺 */ g?: number; q?: number; x?: number[]; y?: number[]; /** 圆心挪到哪儿 */ at?: [number, number]; /** 半径放大几倍 */ r?: number; ro?: number; a?: V3; b?: V3; w?: V3; /** 盖在兵器前面 */ over?: boolean; seed?: number };
+type Spr = Sprite | 'glow' | 'disc' | 'bubble';
+export type BitOpt = {
+  n: number; way?: Way; /** 什么样子；给几种就平分着用 */ spr?: Spr | Spr[]; kinds?: number;
+  /** 过了多少秒；不给就一直循环 */ age?: number; life?: number; spread?: number;
+  v?: [number, number]; r?: [number, number]; box?: V3; dir?: V3; cone?: number; drag?: number; grav?: number; turb?: number; freq?: number;
+  size?: [number, number]; /** 飞得快时拖多长 */ long?: number; spin?: number; tw?: number; /** 会翻身 */ flip?: number; fin?: number; fout?: number; w?: number; br?: number; /** 实心的（花瓣、石头），会挡住后面；给小数就是半透明 */ solid?: boolean | number;
+  at?: V3; m?: M3; /** 副色占几成 */ mix?: number; arms?: number; c?: [V3, V3, V3]; thing?: string; fit?: [number, number, number, number]; /** 用实物自己的颜色 */ warm?: number; seed?: number; over?: boolean; k?: number; /** 要在上面加密还是照样 */ fixed?: boolean;
+};
+export type PropOpt = { at?: V3; m?: M3; /** 半高 */ size: number; k?: number; em?: number; rim?: number; sweep?: number; /** 烧掉几成 */ dis?: number; halo?: number; flash?: number; spirit?: boolean; tone?: V3; ghosts?: { m: M3; k: number; at?: V3; size?: number }[]; light?: V3 };
+export type Pt3 = [number, number, number?];
+
+export function turn(rx = 0, ry = 0, rz = 0): M3 {
+  const a = Math.cos(rx), b = Math.sin(rx), c = Math.cos(ry), d = Math.sin(ry), e = Math.cos(rz), f = Math.sin(rz);
+  // Rx · Ry · Rz，按列排
+  return new Float32Array([c * e, a * f + b * d * e, b * f - a * d * e, -c * f, a * e - b * d * f, b * e + a * d * f, d, -b * c, a * c]);
+}
+const FLAT = turn();
+export const mulM = (a: M3, b: M3): M3 => { const r = new Float32Array(9); for (let c = 0; c < 3; c++) for (let i = 0; i < 3; i++) r[c * 3 + i] = a[i] * b[c * 3] + a[3 + i] * b[c * 3 + 1] + a[6 + i] * b[c * 3 + 2]; return r; };
+const SIDES: [M3, V3][] = [[turn(0, 0, 0), [0, 0, 1]], [turn(0, Math.PI, 0), [0, 0, -1]], [turn(0, Math.PI / 2, 0), [1, 0, 0]], [turn(0, -Math.PI / 2, 0), [-1, 0, 0]], [turn(-Math.PI / 2, 0, 0), [0, 1, 0]], [turn(Math.PI / 2, 0, 0), [0, -1, 0]]];
+export const mixC = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+export const mulC = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+export const hue = (h: number, s = 80, l = 56): V3 => hsl(mod(h, 360), s / 100, l / 100);
+export const CAM = 3.2;
+
+export class Scene {
+  w = 0; h = 0; cx = 0; cy = 0; R = 1; t = 0; seed = 0; A: V3 = [1, 1, 1]; B: V3 = [1, 1, 1]; W: V3 = [1, 1, 1];
+  /** 整体浓淡 */ k = 1;
+  /** 放出来以后：走到几成、过了几秒 */ q = -1; s = 0; dur = 1.9;
+  /** 中间那团光有多亮，照在碎石花瓣上 */ core = 0.5;
+  /** 粒子多少，跟着面积和手机快慢走 */ dense = 1;
+  /** 整屏放招（不是小卡片） */ full = false;
+  soft: Ink[] = []; back: Ink[] = []; main: Ink[] = []; over: Ink[] = [];
+  need = new Set<string>();
+  post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, waves: [] as [number, number, number, number][] };
+  begin(w: number, h: number, t: number, seed: number) {
+    this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = false;
+    this.soft = []; this.back = []; this.main = []; this.over = [];
+    this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], waves: [] };
+    if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
+    return this;
+  }
+  at(x: number, y: number, r: number) { this.cx = x; this.cy = y; this.R = r; return this; }
+  ink(h: number, h2 = h, sat = 80) { this.A = hue(h, Math.min(100, sat + 12), 55); this.B = hue(h2, Math.min(100, sat + 8), 58); this.W = mixC(hue(h, sat, 72), [1, 1, 1], 0.72); return this; }
+  /** 屏幕四边离圆心多远（以半径为 1） */
+  get ex() { return Math.max(this.cx, this.w - this.cx) / this.R; }
+  get up() { return this.cy / this.R; }
+  get down() { return (this.h - this.cy) / this.R; }
+  r(i: number, j = 0) { let x = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.floor(this.seed * 1e9)) | 0; x = Math.imul(x ^ (x >>> 15), 2246822519); x = Math.imul(x ^ (x >>> 13), 3266489917); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; }
+
+  /* ---------- 光、火、烟、水 ---------- */
+  field(id: string, o: FieldOpt = {}) {
+    const k = (o.k ?? 1) * this.k;
+    if (k <= 0.004) return this;
+    const { w, h, cx, cy, t, A, B, W } = this, R = this.R * (o.r ?? 1), [ax, ay] = o.at || [0, 0], X = o.x || [], Y = o.y || [], sd = mod(this.seed + (o.seed || 0)), ox = cx + ax * this.R, oy = h - cy + ay * this.R, q = o.q ?? Math.max(0, this.q);
+    this.need.add('f:' + id);
+    (o.over ? this.over : SOFT.has(id) ? this.soft : this.back).push((lab, s, b) => {
+      const p = lab.prog('f:' + id).use();
+      lab.noiseTo(p); if (id === 'holo') lab.glyphTo(p, 1);
+      p.v2('uO', ox * s, oy * s).v2('uS', b.w, b.h).f('uR', R * s).f('uRo', o.ro || 0).f('uT', t % 600).f('uQ', q).f('uG', o.g ?? 1).f('uK', k).f('uSd', sd).v3('cA', o.a || A).v3('cB', o.b || B).v3('cW', o.w || W)
+        .v4('uX', X[0] || 0, X[1] || 0, X[2] || 0, X[3] || 0).v4('uY', Y[0] || 0, Y[1] || 0, Y[2] || 0, Y[3] || 0).v2('uE', w / 2 / R, h / 2 / R);
+      lab.square();
+    });
+    return this;
+  }
+  /* ---------- 粒子 ---------- */
+  bits(o: BitOpt): this {
+    if (Array.isArray(o.spr)) { const L = o.spr; L.forEach((spr, i) => this.bits({ ...o, spr, n: o.n / L.length, seed: (o.seed || 0) + i * 3.7 })); return this; }
+    const loop = o.age === undefined, life = o.life ?? 1.2;
+    if (!loop && (o.age! < 0 || o.age! > life + (o.spread || 0))) return this;
+    const k = (o.k ?? 1) * this.k, n = o.fixed ? o.n : Math.max(1, Math.round(o.n * this.dense));
+    if (k <= 0.004) return this;
+    this.need.add('bits');
+    const { cx, cy, h, R, t, A, B, W, core: glow } = this, way = o.way || 'burst', at = o.at || [0, 0, 0], c = o.c || [W, A, B], sd = mod(this.seed * 0.7 + (o.seed || 0) * 0.137 + 0.11), spr = !o.spr || o.spr === 'glow' ? -1 : o.spr === 'disc' ? -2 : o.spr === 'bubble' ? -3 : spriteAt(o.spr);
+    (o.over ? this.over : this.main).push((lab, s, b) => {
+      const th: Real | null = o.thing ? lab.thing(o.thing) : null;
+      if (o.thing && !th) return;
+      const p = lab.prog('bits').use();
+      lab.atlasTo(p, 1);
+      if (th) { lab.bind(p, 'uPts', 2, th.pts); lab.bind(p, 'uPc', 3, th.cols); const F = o.fit || [1, 1, 0, 0]; p.i('uPw', PTS_W).i('uPn', th.n).v4('uFit', F[0] * (th.w / th.h), F[1], F[2], F[3]); }
+      else { p.i('uPts', 2).i('uPc', 3).i('uPw', 1).i('uPn', 1); }
+      p.f('uT', t % 600).f('uAge', loop ? t % 600 : o.age!).f('uLife', life).f('uSpread', o.spread ?? 0).f('uLoop', loop ? 1 : 0).f('uV0', o.v?.[0] ?? 0.5).f('uV1', o.v?.[1] ?? 2).f('uR0', o.r?.[0] ?? 0).f('uR1', o.r?.[1] ?? 1)
+        .f('uDrag', o.drag ?? 2).f('uGrav', o.grav ?? 0).f('uTurb', o.turb ?? 0).f('uFreq', o.freq ?? 1.6).f('uS0', o.size?.[0] ?? 0.012).f('uS1', o.size?.[1] ?? 0.05).f('uLong', o.long ?? 0).f('uSpin', o.spin ?? 0).f('uTw', o.tw ?? 0).f('uFlip', o.flip ?? 0).f('uIn', o.fin ?? 0.06).f('uOut', o.fout ?? 1.4)
+        .f('uCone', o.cone ?? 1).f('uW', o.w ?? 0).f('uSd', sd).f('uBr', o.br ?? 1).f('uSolid', Number(o.solid || 0)).f('uGlow', glow).f('uR', R * s).f('uK', k).f('uMixB', o.mix ?? 0.3).f('uCam', CAM).f('uArms', o.arms ?? 2).f('uWarm', o.warm ?? 0)
+        .v3('uPos', at).v3('uBox', o.box || (way === 'gather' ? [1, 1, 1] : [0, 0, 0])).v3('uDir', o.dir || [0, 1, 0]).v3('c0', c[0]).v3('c1', c[1]).v3('c2', c[2]).v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).i('uMode', WAY[way]).i('uSpr', spr).i('uSprN', o.kinds ?? 1);
+      p.m3('uM', o.m || FLAT);
+      lab.many(n);
+    });
+    return this;
+  }
+  /* ---------- 实物 ---------- */
+  prop(name: string, o: PropOpt) {
+    const k = (o.k ?? 1) * this.k;
+    if (k <= 0.01) return this;
+    this.need.add('prop');
+    const { cx, cy, h, R, t, A, B, W } = this;
+    this.main.push((lab, s, b) => {
+      const th = lab.thing(name);
+      if (!th) return;
+      const p = lab.prog('prop').use(), ar = th.w / th.h;
+      lab.noiseTo(p); lab.bind(p, 'uIm', 1, th.tex); lab.bind(p, 'uNo', 2, th.nrm);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).v3('uL', o.light || [Math.sin(t * 0.9) * 1.6, 1.5, 2]).v3('uTone', o.tone || [1, 1, 1]).f('uSpirit', o.spirit ? 1 : 0).f('uDis', o.dis ?? 0).f('uEm', o.em ?? 0.25).f('uRim', o.rim ?? 0.6).f('uSweep', o.sweep ?? -1).f('uFl', o.flash ?? 0);
+      const one = (m: M3, at: V3, size: number, pad: number, kk: number, halo: number, gh: number) => { p.v2('uZ', size * ar, size).v3('uPos', at).f('uPad', pad).f('uK', kk).f('uHalo', halo).f('uGh', gh); p.m3('uM', m); lab.square(); };
+      const m = o.m || FLAT, at = o.at || [0, 0, 0];
+      if (o.halo) one(m, at, o.size, 1.35, k, o.halo, 0);
+      for (const g of o.ghosts || []) one(g.m, g.at || at, g.size || o.size, 1, k, 0, g.k);
+      one(m, at, o.size, 1, k, 0, 0);
+    });
+    return this;
+  }
+  /** 一条带子：沿着 pts 走。wide：从头到尾多宽；mat：0 光丝 1 水 2 龙鳞 3 皮鞭 4 火苗绸带 5 细线 */
+  band(pts: Pt3[], o: { wide: (f: number) => number; mat?: number; k?: number; fade?: (f: number) => number; a?: V3; b?: V3; w?: V3; len?: number; over?: boolean; seed?: number }) {
+    const n = pts.length, k = (o.k ?? 1) * this.k;
+    if (n < 2 || k <= 0.004) return this;
+    this.need.add('band');
+    const d = new Float32Array(n * 12), P = pts.map(([x, y, z = 0]) => { const s = CAM / Math.max(0.2, CAM - z); return [x * s, y * s, s] as V3; });
+    let long = 0;
+    for (let i = 1; i < n; i++) long += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    for (let i = 0; i < n; i++) {
+      const p = P[i], a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l, f = i / (n - 1), w = o.wide(f) * p[2], v = o.fade ? o.fade(f) : 1;
+      d.set([p[0] + nx * w, p[1] + ny * w, f, 1, v, w, p[0] - nx * w, p[1] - ny * w, f, -1, v, w], i * 12);
+    }
+    const { cx, cy, h, R, t, A, B, W } = this;
+    (o.over ? this.over : this.main).push((lab, s, b) => {
+      const p = lab.prog('band').use();
+      lab.noiseTo(p);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).v3('cA', o.a || A).v3('cB', o.b || B).v3('cW', o.w || W).f('uT', t % 600).f('uK', k).f('uLen', o.len ?? long).f('uSd', mod(this.seed + (o.seed || 0) * 0.31)).i('uMat', o.mat ?? 0);
+      lab.strip(d);
+    });
+    return this;
+  }
+
+  /** 一个立体方块：只画朝着镜头的那几面 */
+  cube(at: V3, size: number, m: M3, o: Omit<PropOpt, 'size' | 'at' | 'm'> & { face?: string } = {}) {
+    for (const [f, n] of SIDES) { const N: V3 = [m[0] * n[0] + m[3] * n[1] + m[6] * n[2], m[1] * n[0] + m[4] * n[1] + m[7] * n[2], m[2] * n[0] + m[5] * n[1] + m[8] * n[2]], c: V3 = [at[0] + N[0] * size * 0.9, at[1] + N[1] * size * 0.9, at[2] + N[2] * size * 0.9]; if (N[2] * (CAM - c[2]) - N[0] * c[0] - N[1] * c[1] > 0) this.prop(o.face || 'icon/tile', { ...o, at: c, size, m: mulM(m, f) }); }
+    return this;
+  }
+  /** 连成一条的线，close：首尾接上 */
+  wire(p: Pt3[], w = 0.03, k = 1, o: { mat?: number; close?: boolean; over?: boolean; c?: V3 } = {}) { return this.band(o.close ? [...p, p[0]] : p, { wide: () => w, mat: o.mat ?? 0, k, over: o.over, a: o.c }); }
+  /** 空间里的一个圈 */
+  hoop(r: number, m: M3 = FLAT, at: V3 = [0, 0, 0], w = 0.03, k = 1, o: { mat?: number; n?: number; part?: number; from?: number; c?: V3 } = {}) { const n = o.n || 48, part = o.part ?? 1; return this.band(Array.from({ length: n + 1 }, (_, i) => { const a = (o.from || 0) + (i / n) * TAU * part, x = Math.cos(a) * r, y = Math.sin(a) * r; return [at[0] + m[0] * x + m[3] * y, at[1] + m[1] * x + m[4] * y, at[2] + m[2] * x + m[5] * y] as Pt3; }), { wide: () => w, mat: o.mat ?? 0, k, a: o.c }); }
+
+  /* ---------- 常用的几样 ---------- */
+  /** 一团光 */
+  glow(x: number, y: number, r: number, k: number, c: V3 = this.A) { return this.bits({ n: 1, fixed: true, way: 'orbit', at: [x, y, 0], r: [0, 0], size: [r, r], br: k, c: [c, c, c] }); }
+  /** 一颗大亮星，带星芒 */
+  star(x: number, y: number, r: number, k: number, c: V3 = this.W, spr: Sprite = 'spark') { return this.bits({ n: 1, fixed: true, way: 'orbit', at: [x, y, 0], r: [0, 0], size: [r, r], br: k, c: [c, c, c], spr }); }
+  /** 冲击波：看得见的一圈光 + 把画面推歪 */
+  wave(q: number, far = 2.6, o: { k?: number; w?: number; flat?: number; at?: [number, number]; push?: number } = {}) {
+    if (q <= 0 || q >= 1) return this;
+    const e = 1 - (1 - q) ** 2.4, [x, y] = o.at || [0, 0];
+    this.field('shock', { k: (o.k ?? 1) * (1 - q) ** 1.5, x: [e * far, (o.w ?? 0.3) * (0.4 + e), o.flat ?? 1], at: o.at, over: true });
+    if (this.full && this.post.waves.length < 4) this.post.waves.push([(this.cx + x * this.R) / this.w, 1 - (this.cy - y * this.R) / this.h, (e * far * this.R) / this.h, (o.push ?? 0.055) * (1 - q) ** 1.6]);
+    return this;
+  }
+  /** 往外迸：细小的光点拖着尾巴 + 几颗大的慢慢飘 */
+  spray(s: number, o: { n?: number; v?: number; life?: number; grav?: number; k?: number; size?: number; at?: V3; dir?: V3; cone?: number; turb?: number; seed?: number; c?: [V3, V3, V3]; mix?: number; drag?: number; r?: number } = {}) {
+    const n = o.n ?? 900, v = o.v ?? 3.4, life = o.life ?? 1.5, z = o.size ?? 1, all = { age: s, life, at: o.at, dir: o.dir, cone: o.cone, k: o.k, c: o.c, mix: o.mix, r: [o.r ?? 0, 0] as [number, number] };
+    this.bits({ ...all, n, v: [v * 0.26, v], drag: o.drag ?? 2.4, grav: o.grav ?? 0.6, turb: o.turb ?? 0.1, size: [0.008 * z, 0.026 * z], long: 1.6, br: 2.3, tw: 0.3, seed: o.seed });
+    this.bits({ ...all, n: n * 0.12, v: [v * 0.05, v * 0.6], drag: 3, grav: (o.grav ?? 0.6) * 0.3, turb: 0.35, size: [0.016 * z, 0.075 * z], br: 1.1, tw: 0.7, life: life * 1.25, seed: (o.seed || 0) + 3 });
+    return this;
+  }
+  /** 空气里飘的浮尘，近处的虚成大光斑 */
+  dust(k = 1, n = 90, up = 0.12) { return this.bits({ n, way: 'fall', box: [this.ex, Math.max(this.up, this.down), 1.6], dir: [0.1, 1, 0], v: [up * 0.3, up], size: [0.006, 0.03], br: 0.9 * k, tw: 0.9, w: 0.08, freq: 0.7, seed: 41 }).bits({ n: n * 0.12, way: 'fall', spr: 'disc', box: [this.ex, Math.max(this.up, this.down), 1.4], dir: [0, 1, 0.2], v: [up * 0.2, up], size: [0.03, 0.12], br: 0.16 * k, tw: 0.7, w: 0.05, seed: 42 }); }
+  /** 往中间聚 */
+  gather(c: number, o: { n?: number; k?: number; r?: number; w?: number; seed?: number; cs?: [V3, V3, V3] } = {}) {
+    if (c <= 0 || c >= 1) return this;
+    const k = (o.k ?? 1) * hump(c, 0, 0.25, 1) ** 0.5;
+    this.bits({ n: o.n ?? 1100, way: 'gather', age: c * 1.6, life: 1.15, spread: 0.85, r: [1.4, o.r ?? 3.4], w: o.w ?? 1.5, drag: 2.4, size: [0.007, 0.024], long: 1.9, br: 2 * k, fin: 0.25, fout: 0.25, c: o.cs, seed: 61 + (o.seed || 0) });
+    return this;
+  }
+}
+export { clamp, hump, mod, seg };

@@ -1,0 +1,141 @@
+// 工作台的管事：把要画的卡一张张摊到大画布上，用显卡画好，再分发到各自的画布；整屏放招也归它。
+// 手机画不动就自动把颗粒放粗、粒子放少，记住这台手机的快慢，下次一上来就用合适的。
+import type { Arm } from './wield';
+import type { Look, Show } from '../paint';
+import { POKE_S } from '../paint';
+import { clamp, hump, seg } from './scene';
+import { out } from '../kit';
+import { Lab } from './lab';
+import { castScene, idleScene, paintInk, type Cast } from './direct';
+import { Scene } from './scene';
+import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
+
+export type Cel = {
+  cv: OffscreenCanvas; g: OffscreenCanvasRenderingContext2D; look: Look; born: number; poke: number; charge: number; /** 自己放的小招：动静小一点，别盖住字 */ hush?: boolean;
+  taps: Tap[]; /** 拎着的卡现在在哪儿 */ pos?: [number, number]; path: Tap[]; shown: boolean;
+};
+const SHADE = { left: 1, corner: 2, face: 3, foot: 4, edge: 5, base: 6 };
+const AFTER = ['down', 'up', 'rays', 'final'];
+/** 先调哪些颜料：最常用的在前 */
+const COMMON = ['cell', 'bits', 'f:mist', ...AFTER, 'prop', 'band', 'f:orb', 'f:bolt', 'f:sigil', 'f:flare', 'f:shock', 'f:fire', 'f:beam', 'f:spiral', 'f:boom', 'f:slash', 'f:holo', 'f:veil', 'f:stage', 'f:sea', 'f:aura', 'f:ice', 'f:rift'];
+
+export class Bench {
+  lab: Lab; s = new Scene();
+  /** 卡片、整屏各画多细（0.45～1） */
+  q = 1; cq = 0.85; /** 排查、截图用：画质钉住不变 */ fixed = false;
+  private roof = 1; private slow = 0; private calm = 0;
+  constructor(arms: ReadonlyMap<string, { im: ImageData | null; kind: string }>, private keep: (q: number, cq: number) => void) {
+    this.lab = new Lab(new OffscreenCanvas(64, 64), true);
+    for (const [id, a] of arms) this.arm(id, a.im, a.kind);
+  }
+  /** 有没有真的显卡：没有的话（电脑上的模拟器）还不如老办法画得快 */
+  get real() { const { gl } = this.lab, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
+  arm(id: string, im: ImageData | null, kind: string) { if (im) this.lab.giveArm(id, im, kind); else this.lab.noArm(id); }
+  /** 趁闲着把颜料调好；还有没调的就返回 true */
+  warm(n = 1) { while (n-- > 0) { const k = COMMON.shift(); if (!k) return false; this.lab.prog(k); } return COMMON.length > 0; }
+
+  private who(L: Look): Cast {
+    let arm: Arm | undefined = L.arm;
+    if (arm?.id && !this.lab.hasArm(arm.id)) arm = undefined; // 图还在路上：先不亮，免得闪一下别的
+    else if (arm?.id && !this.lab.thing('arm:' + arm.id)) arm = arm.kind ? { kind: arm.kind } : undefined; // 图抠不出来：照种类画
+    return { ...L.aura, arm };
+  }
+  /** 把一张卡排好；颜料没齐就返回 false */
+  private lay(c: Cel, t: number, still: boolean) {
+    const { s } = this, L = c.look, age = still ? 9 : t - c.born, q = still ? -1 : (t - c.poke) / POKE_S, x = this.who(L);
+    s.begin(L.w, L.h, t + L.seed * 97, L.seed); s.need.clear();
+    if (L.at) s.at(...L.at);
+    s.dense = clamp((L.w * L.h) / 42000, 0.5, 1.5) * (0.55 + this.q * 0.45);
+    if (L.lift) {
+      const [bw, bh] = L.lift, k = clamp(age / 0.16, 0, 1), P = c.pos || [0, 0];
+      paintInk(s, L.aura.main, x);
+      auraOut(s, [bw / 2, bh / 2], k, c.path.map((p) => ({ x: p.x - P[0], y: p.y - P[1], t: p.t })), t);
+      const d = s.dense; s.dense = d * 0.8; idleScene(s, x, { k: 0.95 * k, figure: false, side: null, poke: q }); s.dense = d;
+    } else {
+      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q });
+      if (c.taps.length) { c.taps = c.taps.filter((p) => t - p.t < TAP_S); paintInk(s, L.aura.main, x); sparks(s, c.taps, t); }
+    }
+    s.need.add('cell');
+    return this.lab.ready(s.need);
+  }
+  /** 画一批卡。返回真的画出来了的那几张 */
+  cells(list: Cel[], t: number, still = false): Cel[] {
+    const { lab } = this, at: [Cel, number, number, number, number][] = [], k = still ? 1 : this.q, WIDE = 1536;
+    // 摊开：一行放不下就换行
+    let x = 0, y = 0, row = 0, far = 0;
+    for (const c of list) { const z = c.look.dpr * k, w = Math.max(4, Math.round(c.look.w * z)), h = Math.max(4, Math.round(c.look.h * z)); if (x && x + w > WIDE) { x = 0; y += row + 2; row = 0; } at.push([c, x, y, w, h]); x += w + 2; far = Math.max(far, x); row = Math.max(row, h); }
+    if (!at.length) return [];
+    lab.sheet(far, y + row);
+    const did: typeof at = [];
+    for (const a of at) {
+      const [c, x, y] = a, L = c.look;
+      if (!this.lay(c, t, still)) continue;
+      const q = (t - c.poke) / POKE_S;
+      lab.cell(this.s, L.dpr * k, x, y, { dark: L.dark, shade: L.shade ? SHADE[L.shade] : 0, loud: Math.max(c.charge, seg(q, 0, 0.14) * (1 - seg(q, 0.7, 1)) * (c.hush ? 0.3 : 1), c.taps.length ? hump(t - c.taps[0].t, 0, 0.1, TAP_S) * 0.6 : 0), hole: L.hole });
+      did.push(a);
+    }
+    if (did.length) {
+      const pic = lab.cv.transferToImageBitmap();
+      for (const [c, x, y, w, h] of did) { const { g, cv } = c; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.globalAlpha = 1; g.drawImage(pic, x, y, w, h, 0, 0, cv.width, cv.height); g.globalCompositeOperation = 'source-over'; }
+      pic.close();
+    }
+    return did.map((a) => a[0]);
+  }
+  /** 等显卡真的画完再叫一声 */
+  after(f: (ms: number) => void) {
+    const { gl } = this.lab, t0 = performance.now(), s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!s) return f(0);
+    gl.flush();
+    const ask = () => { const ms = performance.now() - t0; if (!this.lab.lost && ms < 1500 && gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(ask, 2); gl.deleteSync(s); f(ms); };
+    setTimeout(ask, 1);
+  }
+  /** 这一拍花了多久：太慢就画粗点，一直很闲再试着画细点 */
+  judge(ms: number) {
+    if (this.fixed) return;
+    this.slow = this.slow * 0.75 + ms * 0.25;
+    if (this.slow > 30 && this.q > 0.45) { this.roof = this.q * 0.95; this.q = Math.max(0.45, this.q * 0.82); this.slow = 16; this.calm = 0; this.keep(this.q, this.cq); }
+    else if (this.slow < 11) { if (++this.calm > 90 && this.q < this.roof) { this.q = Math.min(this.roof, this.q * 1.08); this.calm = 0; this.keep(this.q, this.cq); } } else this.calm = 0;
+  }
+
+  /* ---------- 整屏 ---------- */
+  private stage(o: Show, x: Cast, p: number, sec: number) {
+    const { s } = this;
+    s.begin(o.w, o.h, sec + o.seed * 97, o.seed);
+    s.at(...(o.at || ([o.w / 2, o.h * (o.w > o.h ? 0.46 : 0.4), Math.min(o.w * 0.4, o.h * 0.27)] as [number, number, number])));
+    s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
+    castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
+  }
+  /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
+  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5 }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); }
+  /** on：go 开演、end 散场。返回的函数用来叫停 */
+  cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void): () => void {
+    const g = cv.getContext('bitmaprenderer')!, { lab, s } = this, x = this.who(o as unknown as Look), need = new Set<string>(AFTER);
+    let off = false, t0 = 0, last = 0, seen = 0, slow = 0, flying = 0;
+    const born = performance.now();
+    s.need.clear();
+    for (const p of [0.05, 0.2, 0.3, 0.33, 0.4, 0.5, 0.62, 0.75, 0.9]) this.stage(o, x, p, 2);
+    for (const k of s.need) need.add(k);
+    const show = (p: number, sec: number) => { this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
+    const frame = () => {
+      if (off) return;
+      if (lab.lost) { off = true; return on('end'); }
+      const now = performance.now();
+      if (!t0) {
+        if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : o.lite ? 700 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 入场招来晚了就不放了
+        t0 = now; on('go');
+        if (still) { show(0.46, 3); return; }
+      } else {
+        slow = slow * 0.72 + (now - last) * 0.28;
+        // 掉帧了：放粗一档，粒子也少撒一点
+        if (++seen > 8 && slow > 25 && this.cq > 0.4 && !this.fixed) { this.cq = Math.max(0.4, this.cq * 0.84); seen = 0; slow = 0; this.keep(this.q, this.cq); }
+      }
+      last = now;
+      const p = (now - t0) / ms;
+      if (p >= 1) { off = true; g.transferFromImageBitmap(null); if (slow && slow < 18 && this.cq < 1) { this.cq = Math.min(1, this.cq * 1.06); this.keep(this.q, this.cq); } return on('end'); }
+      if (flying < 2) { flying++; show(p, (now - t0) / 1000 + 2); this.after(() => { flying--; }); }
+      next(frame);
+    };
+    frame();
+    return () => { off = true; };
+  }
+}

@@ -2,7 +2,9 @@
 // · 卡片里放一个 <Fx on="characters:编号" as="flat" />，露面了才给它一块画布，划走就收回来给下一张用。
 // · 滑动、切页、开弹层的那一小会儿全都停笔；只有正被手指按着的那张接着画。
 // · 动效「柔和」只画一幅静的，「关闭」就不画。
+import { armOf, type ArmOf } from '../lib/arms';
 import { ringOf, wornBy } from '../lib/aura';
+import { watchCovers } from '../lib/covers';
 import { cardIndex } from '../lib/indexes';
 import { isBusy, markBusy } from '../motion/busy';
 import { burst } from '../motion/burst';
@@ -10,19 +12,24 @@ import { holding, onPress } from '../motion/feel';
 import { motionLevel, moving } from '../motion/level';
 import { topModal } from '../motion/modals';
 import { useMi } from '../store';
-import { CATALOG } from './catalog';
+import { onLift } from '../lib/sortable';
+import { CATALOG, type Aura } from './catalog';
 import type { Look } from './paint';
 import type { Hear, Say } from './fx.worker';
 import FxWorker from './fx.worker?worker&inline';
 
-/** 摆在哪儿：flat 横版人物卡、tile 小卡牌、world 世界卡、poster 档案海报、deck 卡牌鉴赏背后、face 卡牌鉴赏的卡面、held 纵览里拿着的那件、cell 挑特效的小格子 */
-export type FxAs = 'flat' | 'tile' | 'world' | 'poster' | 'deck' | 'face' | 'held' | 'cell';
+/** 摆在哪儿：flat 横版人物卡、tile 小卡牌、world 世界卡、poster 档案海报、deck 卡牌鉴赏背后、face 卡牌鉴赏的卡面、held 纵览里拿着的那件、cell 挑特效的小格子、lift 正被拎着走的卡 */
+export type FxAs = 'flat' | 'tile' | 'world' | 'poster' | 'deck' | 'face' | 'held' | 'cell' | 'lift';
 type Cell = { id: number; cv: HTMLCanvasElement; fresh: boolean };
 type Spot = { el: HTMLElement; host: HTMLElement; cell: Cell | null; home: Element | null; on: boolean; key: string; poked: number };
 
 /* ---------- 后台线程 ---------- */
-let worker: Worker | null | undefined, waiting = 0;
-const casts = new Map<number, (m: 'go' | 'end') => void>();
+let worker: Worker | null | undefined, waiting = 0, gpu = false;
+const casts = new Map<number, (m: 'go' | 'end') => void>(), QKEY = 'mi_fx_q';
+/** 上次在这台手机上画多细才顺 */
+const loadQ = (): [number, number] | null => { try { const q = JSON.parse(localStorage.getItem(QKEY) || 'null'); return Array.isArray(q) && q.length === 2 && q.every((v) => v >= 0.4 && v <= 1) ? (q as [number, number]) : null; } catch { return null; } };
+/** 用不用显卡：1 看情况（有就用）。排查问题时可以在本机存 mi_fx_gl = 0 强行关、2 强行开、3 强行开并且画质钉住 */
+const wantGl = (): 0 | 1 | 2 | 3 => { try { const v = localStorage.getItem('mi_fx_gl'); return v === '0' ? 0 : v === '2' ? 2 : v === '3' ? 3 : 1; } catch { return 1; } };
 export function lab(): Worker | null {
   if (worker !== undefined) return worker;
   worker = null;
@@ -31,10 +38,13 @@ export function lab(): Worker | null {
     const w = new FxWorker();
     w.onmessage = ({ data: m }: MessageEvent<Hear>) => {
       if (m.k === 'done') waiting = 0;
-      else if (m.k === 'up') { for (const s of spots.values()) if (s.cell?.id === m.id) s.cell.cv.classList.add('up'); }
+      else if (m.k === 'up') { for (const s of spots.values()) if (s.cell?.id === m.id) { s.cell.cv.classList.add('up'); greet(s); } }
+      else if (m.k === 'mode') { gpu = m.gl; document.documentElement.dataset.miFx = gpu ? 'gl' : '2d'; }
+      else if (m.k === 'q') try { localStorage.setItem(QKEY, JSON.stringify(m.q.map((v) => +v.toFixed(2)))); } catch { /* 记不住就下次再试 */ }
       else casts.get(m.n)?.(m.k);
     };
     w.onerror = () => { worker = null; for (const s of spots.values()) drop(s); free.length = 0; for (const f of casts.values()) f('end'); }; // 后台开不起来：安静地没有特效，别的照常
+    w.postMessage({ k: 'hello', gl: wantGl(), q: loadQ() } satisfies Say);
     worker = w;
   } catch { /* 同上 */ }
   return worker;
@@ -48,21 +58,44 @@ let seq = 0;
 const night = () => useMi.getState().theme === 'night';
 const allowed = () => useMi.getState().fxOn && motionLevel() !== 'off';
 
+/* ---------- 随身兵器：要用的时候才把那张参考图送到后台去，抠出来当真家伙使 ---------- */
+const sent = new Map<string, 'wait' | 'none' | 'ok'>();
+function armFor(table: string, id: string, x: Aura): ArmOf | undefined {
+  const a = useMi.getState().archive, arm = armOf(a, table, id, x);
+  if (arm?.id && a && !sent.has(arm.id)) {
+    const { id: pic, kind = 'other' } = arm;
+    sent.set(pic, 'wait');
+    let off: () => void = () => undefined;
+    off = watchCovers(a.ownerId, [pic], (_, src) => {
+      const im = new Image();
+      im.onload = () => createImageBitmap(im).then((b) => { sent.set(pic, 'ok'); say({ k: 'arm', id: pic, kind, pic: b }, [b]); }, () => lack());
+      im.onerror = () => lack();
+      im.src = src;
+      setTimeout(() => off(), 0);
+    });
+    // 没网、或者云端没有小图：先照着种类画一件，图来了再换
+    const lack = () => { if (sent.get(pic) === 'wait') { sent.set(pic, 'none'); say({ k: 'arm', id: pic, kind, pic: null }); } };
+    setTimeout(lack, 5000);
+  }
+  return arm;
+}
+
 function lookOf(s: Spot): Look | null {
   const { archive: a, fx } = useMi.getState(), [table, id] = s.key.split(':'), as = s.el.dataset.as as FxAs;
   const aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, fx);
   if (!aura) return null;
   const w = s.el.offsetWidth, h = s.el.offsetHeight;
   if (w < 20 || h < 20) return null;
-  const pic = table === 'characters' && !!cardIndex(a).cover.get(id), dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), base = { w, h, dpr, aura, seed: ringOf(s.key), figure: true, k: 1 };
+  const pic = table === 'characters' && !!cardIndex(a).cover.get(id), dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), base = { w, h, dpr, aura, arm: armFor(table, id, aura), seed: ringOf(s.key), figure: true, k: 1 };
   switch (as) {
     case 'flat': return { ...base, dark: night(), k: night() ? 0.8 : 0.9, shade: 'left' };
     case 'tile': return { ...base, dark: true, k: 0.9, figure: !pic, at: pic ? undefined : [w / 2, h * 0.4, w * 0.36], shade: pic ? 'face' : undefined };
     case 'world': return { ...base, dark: night(), k: night() ? 0.8 : 0.9, at: [w - 24, 26, 62], shade: 'corner' };
     case 'poster': return { ...base, dark: night() || pic, k: 0.95, at: pic ? [w * 0.77, h * 0.36, Math.min(82, w * 0.2)] : [w * 0.74, h * 0.42, Math.min(92, w * 0.23)], side: pic ? undefined : [w * 0.44, 34, 27], shade: 'foot' };
     case 'cell': return { ...base, dark: true };
-    case 'deck': return { ...base, dark: true, k: 1.15, figure: false, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] };
+    case 'deck': return { ...base, dark: true, k: 1.15, shade: 'base', figure: false, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] };
     case 'face': return { ...base, dark: true, k: pic ? 0.8 : 1, at: pic ? [w * 0.75, h * 0.17, w * 0.2] : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined };
+    case 'lift': { const p = (s.el.dataset.at || '').split(',').map(Number); return { ...base, dark: night(), k: night() ? 1 : 0.7, at: [w / 2, h / 2, Math.min(p[0] * 0.5, p[1] * 0.95)], lift: [p[0], p[1]], shade: 'edge', hole: [w / 2, h / 2, p[0], p[1], p[2] || 20] }; }
     case 'held': {
       const p = (s.el.dataset.at || '').split(',').map(Number);
       if (p.length < 5) return null;
@@ -100,9 +133,9 @@ function drop(s: Spot) {
   if (free.length < 18) free.push(c);
 }
 
-/* ---------- 节拍：一秒二十来下，歇着的时候一下也不打 ---------- */
-let timer: ReturnType<typeof setTimeout> | undefined, since = 0;
-const line = new Set<Spot>();
+/* ---------- 节拍：平时一秒二十来下，正放着小招的那几张跟满帧，歇着的时候一下也不打 ---------- */
+let timer: ReturnType<typeof setTimeout> | undefined, since = 0, lastAll = 0;
+const line = new Set<Spot>(), HOT = 1450;
 function start() { if (!timer) timer = setTimeout(beat, 42); }
 function beat() {
   timer = undefined;
@@ -112,13 +145,37 @@ function beat() {
   if (line.size) start();
   const live = [...spots.values()].filter((s) => s.cell);
   if (!live.length || document.hidden || !moving()) return;
-  start();
+  const top = topModal() || document.querySelector('.space'), busy = isBusy(now) || !!casts.size, hot = (s: Spot) => now - s.poked < HOT;
+  parade(now, live, top, busy);
+  const quick = gpu && !casts.size && live.some((s) => hot(s) && s.home === top);
+  if (!timer) timer = setTimeout(beat, quick ? 14 : 42);
   if (waiting && now - since < 1200) return; // 上一拍还没画完
-  const top = topModal() || document.querySelector('.space'), busy = isBusy(now) || !!casts.size;
-  const ids = live.filter((s) => s.home === top && (!busy || now - s.poked < 1300 || s.el.dataset.busy !== undefined)).map((s) => s.cell!.id);
+  const all = now - lastAll > 38;
+  const ids = live.filter((s) => s.home === top && (hot(s) || (all && (!busy || s.el.dataset.busy !== undefined)))).map((s) => s.cell!.id);
+  if (all) lastAll = now;
   if (!ids.length) return;
   waiting = 1; since = now;
   say({ k: 'tick', t, ids });
+}
+
+/* ---------- 不用点，自己会放 ---------- */
+let stir = 0, lastShow = 0, turnOf: Element | null = null;
+const lively = () => useMi.getState().fxLevel === 'full';
+/** 停下来不划了：屏幕上的卡一张接一张，各放一小招 */
+function parade(now: number, live: Spot[], top: Element | null, busy: boolean) {
+  if (busy || top || finger) { stir = now; return; }
+  if (!lively() || now - stir < 800 || now - lastShow < 1900) return;
+  const row = live.filter((s) => { if (!/^(flat|tile|world)$/.test(s.el.dataset.as || '') || s.home || !s.cell?.cv.classList.contains('up') || s.host.classList.contains('turned')) return false; const r = s.el.getBoundingClientRect(), y = r.top + r.height / 2; return y > 90 && y < innerHeight - 110 && r.width > 0; });
+  if (!row.length) { lastShow = now - 900; return; }
+  row.sort((p, q) => (p.el.compareDocumentPosition(q.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const s = row[(row.findIndex((x) => x.el === turnOf) + 1) % row.length];
+  turnOf = s.el; lastShow = now;
+  poke(s.el, undefined, undefined, true);
+}
+/** 刚亮相的大图（鉴赏里换了一张、纵览里拿起一件）：先来一下打个招呼 */
+function greet(s: Spot) {
+  if (!lively() || !/^(deck|face|held)$/.test(s.el.dataset.as || '')) return;
+  setTimeout(() => { if (s.cell && !casts.size && !s.el.classList.contains('away')) poke(s.el); }, 320);
 }
 
 let io: IntersectionObserver | null = null;
@@ -143,24 +200,35 @@ const again = (which: (s: Spot) => boolean = () => true) => { for (const s of sp
 /** 位置、大小变了：重新量一遍 */
 export const remeasure = (el: HTMLElement | null) => { const s = el && spots.get(el); if (s?.cell) give(s); };
 export const charge = (el: HTMLElement | null, v: number) => { const s = el && spots.get(el); if (s?.cell) { s.poked = performance.now(); say({ k: 'charge', id: s.cell.id, v }); } };
-/** 让这张卡小小地放一招 */
-export function poke(el: HTMLElement | null) {
+/** 让这张卡小小地放一招；x、y：手指在屏幕上的位置，火星从那儿迸出来；hush：自己放的，动静小一点 */
+export function poke(el: HTMLElement | null, x?: number, y?: number, hush?: boolean) {
   const s = el && spots.get(el);
   if (!s?.cell || !moving()) return;
   s.poked = performance.now();
-  say({ k: 'poke', id: s.cell.id, t: clock() });
-  start();
+  const p = x === undefined ? null : inside(s, x, y!);
+  say({ k: 'poke', id: s.cell.id, t: clock(), hush, ...p });
+  hurry();
 }
+/** 屏幕上的位置换成这一格里的位置（格子可能正放大着） */
+function inside(s: Spot, x: number, y: number) { const r = s.el.getBoundingClientRect(); return { x: ((x - r.left) / (r.width || 1)) * s.el.offsetWidth, y: ((y - r.top) / (r.height || 1)) * s.el.offsetHeight }; }
+/** 别等下一拍了，现在就画 */
+function hurry() { clearTimeout(timer); timer = setTimeout(beat, 0); }
 
 /* ---------- 整屏放招 ---------- */
 let castSeq = 0;
-export function castOn(cv: HTMLCanvasElement, show: Extract<Say, { k: 'cast' }>['show'], still: boolean, on: (m: 'go' | 'end') => void): () => void {
+/** who：谁放的（兵器跟着人走） */
+export function castOn(cv: HTMLCanvasElement, who: [string, string], show: Extract<Say, { k: 'cast' }>['show'], still: boolean, on: (m: 'go' | 'end') => void): () => void {
   if (!lab()) { on('end'); return () => undefined; }
+  for (const f of [...casts.values()]) f('end'); // 台上只站得下一个
   const n = ++castSeq, canvas = cv.transferControlToOffscreen();
-  casts.set(n, on);
-  say({ k: 'cast', n, canvas, show, still }, [canvas]);
-  return () => { casts.delete(n); say({ k: 'hush' }); start(); };
+  casts.set(n, (m) => { if (m === 'end') casts.delete(n); on(m); });
+  say({ k: 'cast', n, canvas, show: { ...show, arm: armFor(...who, show.aura) }, still }, [canvas]);
+  return () => { casts.delete(n); say({ k: 'hush', n }); start(); };
 }
+/** 档案顶上那张海报自己亮一下 */
+export const pokePoster = (d: Element) => poke(d.querySelector<HTMLElement>('.fx-poster'));
+/** 显卡在画吗（放招的快慢、要不要另外撒纸屑，跟着它走） */
+export const onGpu = () => gpu;
 
 let ready = false;
 export function startFx() {
@@ -173,12 +241,50 @@ export function startFx() {
     else if (s.photoRev !== was.photoRev) again((x) => x.key.startsWith('characters:'));
     if (s.motion !== was.motion) setTimeout(() => again(), 0);
   });
-  // 手指按住一张卡：卡里放一小招，按久一点指尖再迸出几颗
+  const worn = (s: Spot) => wornBy(useMi.getState().archive, ...(s.key.split(':') as [string, string]), useMi.getState().fx);
+  // 手指按住一张卡：卡里放一小招，指尖迸出火星
   onPress((host, x, y) => {
     const el = host.querySelector<HTMLElement>(':scope > .fx'), s = el && spots.get(el);
     if (!s?.cell) return;
-    poke(el);
+    poke(el, x, y);
     markBusy(200);
-    setTimeout(() => { if (!holding(host)) return; const look = wornBy(useMi.getState().archive, ...(s.key.split(':') as [string, string]), useMi.getState().fx); if (look) burst(x, y, { bits: CATALOG[look.main].bits, hue: look.hue, sat: CATALOG[look.main].sat, n: 9, power: 150, size: 6, up: 30 }); }, 260);
+    if (!gpu) setTimeout(() => { if (!holding(host)) return; const look = worn(s); if (look) burst(x, y, { bits: CATALOG[look.main].bits, hue: look.hue, sat: CATALOG[look.main].sat, n: 9, power: 150, size: 6, up: 30 }); }, 260);
+  });
+  // 手指在特效上划过：走到哪儿亮到哪儿。只看不拦，滚动、翻页照常
+  document.addEventListener('pointerdown', (e) => {
+    finger = null;
+    if (!gpu || !e.isPrimary || !moving()) return;
+    const t = e.target as HTMLElement, el = t.closest?.<HTMLElement>('[data-feel]')?.querySelector<HTMLElement>(':scope > .fx') || t.closest?.<HTMLElement>('.cs-table, .space')?.querySelector<HTMLElement>(':scope > .fx') || poster(t, e.clientY), s = el && spots.get(el);
+    if (!s?.cell) return;
+    finger = { s, id: e.pointerId, x: e.clientX, y: e.clientY };
+    const look = s.key.startsWith('move:') ? null : worn(s);
+    if (look) say({ k: 'warm', looks: [{ aura: look, arm: armFor(...(s.key.split(':') as [string, string]), look) }] }); // 多半是要点开：先备着
+    if (s.el.dataset.as === 'poster') poke(s.el, e.clientX, e.clientY);
+  }, { capture: true, passive: true });
+  document.addEventListener('pointermove', (e) => {
+    if (!finger || e.pointerId !== finger.id || Math.hypot(e.clientX - finger.x, e.clientY - finger.y) < 7) return;
+    finger.x = e.clientX; finger.y = e.clientY;
+    const { s } = finger;
+    if (!s.cell) return void (finger = null);
+    s.poked = Math.max(s.poked, performance.now() - 300);
+    say({ k: 'touch', id: s.cell.id, t: clock(), ...inside(s, e.clientX, e.clientY) });
+    start();
+  }, { capture: true, passive: true });
+  for (const n of ['pointerup', 'pointercancel'] as const) document.addEventListener(n, (e) => { if (finger?.id === e.pointerId) finger = null; }, { capture: true, passive: true });
+  // 长按拎起来准备挪位置的卡：四边冒光，走到哪儿光落到哪儿
+  onLift((ghost, card, round) => {
+    const from = card.querySelector<HTMLElement>(':scope > .fx');
+    if (!gpu || !from?.dataset.fx || !allowed() || !moving()) return null;
+    const el = document.createElement('i'), M = 100;
+    el.className = 'fx fx-lift';
+    Object.assign(el.dataset, { fx: from.dataset.fx, as: 'lift', busy: '', at: [card.offsetWidth, card.offsetHeight, round].join() });
+    el.style.inset = -M + 'px';
+    ghost.prepend(el);
+    const off = fxRef(el), s = spots.get(el);
+    if (s) { s.on = true; give(s); poke(el); }
+    return { move: (x, y) => { if (s?.cell) { s.poked = performance.now(); say({ k: 'move', id: s.cell.id, t: clock(), x, y }); } }, end: () => off?.() };
   });
 }
+let finger: { s: Spot; id: number; x: number; y: number } | null = null;
+/** 手指落在档案顶上那张海报的范围里 */
+function poster(t: HTMLElement, y: number) { const el = t.closest?.('dialog.record')?.querySelector<HTMLElement>('.fx-poster'), r = el?.getBoundingClientRect(); return r && y < r.bottom ? el : null; }

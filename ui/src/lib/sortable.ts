@@ -21,6 +21,11 @@ export type SortHooks = {
   end: (ids: string[], changed: boolean, cancelled: boolean) => void;
 };
 
+/** 卡浮起来的时候，特效那边要跟着动：返回的 move 每挪一下叫一次，end 放下时叫 */
+type Lifted = { move: (x: number, y: number) => void; end: () => void };
+let lifted: ((ghost: HTMLElement, card: HTMLElement, round: number) => Lifted | null) | null = null;
+export const onLift = (f: typeof lifted) => { lifted = f; };
+
 const HOLD = 380, HOLD_HANDLE = 110, SLOP = 9;
 type Slot = { l: number; t: number; w: number; h: number };
 
@@ -76,7 +81,7 @@ export function moveAll(order: string[], picked: Set<string>, where: 'top' | 'en
 export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let press: { x: number; y: number; id: number; el: HTMLElement; handle: boolean } | null = null;
-  let live: { id: string; first: string[]; ghost: HTMLElement; dx: number; dy: number; slots: Slot[]; scroller: HTMLElement; raf: number; x: number; y: number; lean: number; px: number; trail: Trail | null } | null = null;
+  let live: { id: string; first: string[]; ghost: HTMLElement; dx: number; dy: number; slots: Slot[]; scroller: HTMLElement; raf: number; x: number; y: number; lean: number; px: number; trail: Trail | null; fx?: Lifted | null } | null = null;
   let quietUntil = 0;
 
   const kids = () => [...box.children] as HTMLElement[];
@@ -105,6 +110,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     for (const x of [copy, ...copy.querySelectorAll<HTMLElement>('[id]')]) x.removeAttribute('id');
     copy.style.transform = 'none';
     copy.querySelector('.card-back')?.remove();
+    copy.querySelector(':scope > .fx')?.remove(); // 画布搬不过来，另给它一圈
     ghost.append(copy);
     const badge = hooks.badge?.(id);
     if (badge) ghost.dataset.badge = badge;
@@ -119,6 +125,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     try { box.setPointerCapture(p.id); } catch { /* 抓不住也能用，手指别出容器就行 */ }
     buzz('thud');
     hooks.start(id);
+    live.fx = lifted?.(ghost, p.el, parseFloat(getComputedStyle(p.el).borderTopLeftRadius) || 16);
     place();
     live.raf = requestAnimationFrame(edge);
   }
@@ -126,6 +133,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   function place() {
     const g = live!;
     g.ghost.style.transform = `translate3d(${g.x - g.dx}px, ${g.y - g.dy}px, 0) scale(1.03)`;
+    g.fx?.move(g.x - g.dx, g.y - g.dy);
     markBusy(250);
   }
 
@@ -190,7 +198,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     quietUntil = performance.now() + 160;
     buzz('tap');
     box.classList.remove('sorting');
-    const done = () => { el?.classList.remove('sort-hole'); g.ghost.remove(); };
+    const done = () => { el?.classList.remove('sort-hole'); g.fx?.end(); g.ghost.remove(); };
     const r = el?.getBoundingClientRect();
     if (r && motionLevel() !== 'off') g.ghost.animate([{ transform: g.ghost.style.transform }, { transform: `translate3d(${r.left}px, ${r.top}px, 0) scale(1)` }], { duration: 170, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished.then(done, done);
     else done();

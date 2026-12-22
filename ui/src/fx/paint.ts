@@ -18,10 +18,14 @@ export type Look = {
   at?: [number, number, number];
   /** 副招缩在哪儿；null：不画 */
   side?: [number, number, number] | null;
-  /** 哪儿要淡掉，把字和脸让出来：left 左边淡、corner 只留右上角、face 中间淡、foot 底下淡 */
-  shade?: 'left' | 'corner' | 'face' | 'foot';
+  /** 哪儿要淡掉，把字和脸让出来：left 左边淡、corner 只留右上角、face 中间淡、foot 底下淡、edge 四边淡、base 快到底才淡 */
+  shade?: 'left' | 'corner' | 'face' | 'foot' | 'edge' | 'base';
   /** 前面站着一件东西（卡、星球），这一块不画，看着就像特效在它身后：x、y（中心）、宽、高、圆角 */
   hole?: [number, number, number, number, number];
+  /** 随身兵器：参考图编号、种类 */
+  arm?: { id?: string; kind?: string };
+  /** 正被拎着走的卡：卡本身的宽、高 */
+  lift?: [number, number];
 };
 export type Beat = { t: number; born: number; /** 被按了一下的时刻 */ poke: number; /** 蓄力到几成 */ charge: number; still: boolean };
 type G = CanvasRenderingContext2D;
@@ -67,10 +71,13 @@ function shade(g: G, L: Look, loud: number) {
   else { const r = g.createLinearGradient(0, h * 0.45, 0, h); r.addColorStop(0, ink(1)); r.addColorStop(1, ink(0)); hide(r, 'destination-in'); }
 }
 
-export type Show = { w: number; h: number; dpr: number; aura: Aura; move: MoveId; seed: number };
+export type Show = {
+  w: number; h: number; dpr: number; aura: Aura; move: MoveId; seed: number; arm?: { id?: string; kind?: string };
+  /** 打开档案时的入场招：短，盖不住底下的字 */ lite?: boolean; /** 放多久（毫秒） */ ms?: number; /** 主角在哪儿、多大 */ at?: [number, number, number];
+};
 export { castMs };
 /** 整屏放招的一帧。底下永远是黑的，所以都按深色画 */
 export function paintCast(g: G, s: Show, p: number, sec: number) {
-  start(g, { ...s, dark: true, at: [s.w / 2, s.h * (s.w > s.h ? 0.46 : 0.4), Math.min(s.w * 0.4, s.h * 0.27)] }, sec);
+  start(g, { ...s, dark: true, at: s.at || [s.w / 2, s.h * (s.w > s.h ? 0.46 : 0.4), Math.min(s.w * 0.4, s.h * 0.27)] }, sec);
   drawCast(B, s.aura, s.move, p);
 }

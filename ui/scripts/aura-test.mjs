@@ -25,10 +25,10 @@ globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.he
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-aura-')), entry = '\0aura-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, platform: 'node', plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')};` : null) }] });
+const bundle = await rolldown({ input: entry, platform: 'node', plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')};` : null) }] });
 const file = path.join(tmp, 'aura.mjs');
 await bundle.write({ file, format: 'esm' });
-const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf } = await import(pathToFileURL(file).href);
+const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -85,6 +85,17 @@ await test('谁都有特效：什么本事都没写的，也有一份固定的�
   assert.ok(CATALOG[a.main]); assert.deepEqual(a, b);
   assert.ok(CATALOG[auraOfWorld({ id: 'w1', name: '某个世界', world_kind: '正史' }).main]);
   for (let i = 0; i < 200; i++) { const v = ringOf('id' + i); assert.ok(v >= 0 && v < 1); }
+});
+await test('武器图认得准：是谁的、是哪一样，没图就按设定画', () => {
+  const own = (x) => ({ profile_facets: { 专属武器: x } }), a = who('光系术士', '操控光。', own('锏')), b = who('守门人', '守门。', own('苦无')), c = who('光系术士', '操控光。', { ...own('锏'), project_id: 'p2', canonical_name: a.canonical_name }), d = who('路人', '什么都不会。');
+  const img = (id, x, title, more = {}) => ({ id, character_id: x.id, title, angle: '其他', archived: false, ...more });
+  const db = { characters: [a, b, c, d], referenceImages: [img('i0', a, '正面立绘', { angle: '全身' }), img('i1', a, '随身武器·锏'), img('i2', b, '旧武器', { archived: true }), img('i3', d, '这张没有武器')] };
+  const of = (x) => armOf(db, 'characters', x.id, auraOf(db, x));
+  assert.deepEqual(of(a), { id: 'i1', kind: 'mace' }, '锏就是锏，不是剑');
+  assert.deepEqual(of(b), { id: undefined, kind: 'kunai' }, '收起来的图不算，照设定画');
+  assert.equal(of(c)?.id, 'i1', '同一个人在别的故事里，用同一把');
+  assert.equal(of(d), undefined);
+  assert.equal(armOf(db, 'worlds', 'w1', auraOf(db, a)), undefined);
 });
 await test('自己换的算数：换一种、不要、恢复', () => {
   const c = who('冰系术士', '操控寒冰。'), db = { characters: [c], worlds: [] };

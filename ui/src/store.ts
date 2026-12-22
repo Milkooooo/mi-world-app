@@ -6,7 +6,7 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
 import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
-import { loadFxOn, loadFxPicks, saveFxOn, saveFxPick, type FxPick } from './lib/aura';
+import { loadFxLevel, loadFxPicks, saveFxLevel, saveFxPick, type FxLevel, type FxPick } from './lib/aura';
 import { saveCoverPick, type CoverPick } from './lib/covers';
 import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
@@ -95,10 +95,12 @@ type State = {
   /** 封面用哪张图、怎么取景（只存在这台手机上）；传 null = 交还给自动挑 */
   setCover: (characterId: string, pick: CoverPick | null) => boolean;
   /** 招牌特效：总开关、自己给谁换过哪一样（只存在这台手机上）、正在给谁挑 */
+  /** 招牌特效开几成：full 全开、calm 安静点、off 关 */
+  fxLevel: FxLevel;
   fxOn: boolean;
   fx: Record<string, FxPick>;
   dressing: RecordRef | null;
-  setFxOn: (v: boolean) => void;
+  setFxLevel: (v: FxLevel) => void;
   setFx: (id: string, pick: FxPick | null) => boolean;
   openDress: (r: RecordRef | null) => void;
   /** 整屏放一招；n：第几次（同一招连着放也算新的一次） */
@@ -188,7 +190,8 @@ export const useMi = create<State>((set, get) => {
     editing: null,
     deck: null,
     covering: null,
-    fxOn: loadFxOn(),
+    fxLevel: loadFxLevel(),
+    fxOn: loadFxLevel() !== 'off',
     fx: {},
     dressing: null,
     casting: null,
@@ -356,7 +359,7 @@ export const useMi = create<State>((set, get) => {
       set((s) => ({ photoRev: s.photoRev + 1 }));
       return ok;
     },
-    setFxOn(fxOn) { set({ fxOn }); saveFxOn(fxOn); },
+    setFxLevel(fxLevel) { set({ fxLevel, fxOn: fxLevel !== 'off' }); saveFxLevel(fxLevel); },
     setFx(id, pick) {
       const owner = get().session?.user.id;
       if (!owner) return false;

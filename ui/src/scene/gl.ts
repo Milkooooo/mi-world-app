@@ -48,7 +48,7 @@ export function rng(seed: number) { let s = (seed >>> 0) || 1; return () => { s 
 export const seedOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
 
 /* ---------- 着色器 ---------- */
-export type Prog = { use(): Prog; f(n: string, v: number): Prog; v2(n: string, a: number, b: number): Prog; v3(n: string, v: V3): Prog; v4(n: string, a: number, b: number, c: number, d: number): Prog; m4(n: string, m: M4): Prog; i(n: string, v: number): Prog; p: WebGLProgram };
+export type Prog = { use(): Prog; f(n: string, v: number): Prog; v2(n: string, a: number, b: number): Prog; v3(n: string, v: V3): Prog; v4(n: string, a: number, b: number, c: number, d: number): Prog; m4(n: string, m: M4): Prog; m3(n: string, m: Float32Array): Prog; i(n: string, v: number): Prog; p: WebGLProgram };
 const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\n';
 
 /** 着色器里共用的噪声 */
@@ -67,7 +67,7 @@ const blank = (gl: WebGL2RenderingContext) => { let p = blanks.get(gl); if (!p) 
 /* 显卡可以在旁边慢慢调颜料，调好没有随时能问、不用干等（少数手机不支持，那就照老样子等） */
 const crowds = new WeakMap<WebGL2RenderingContext, Set<WebGLProgram>>();
 const crowd = (gl: WebGL2RenderingContext) => { let s = crowds.get(gl); if (!s) crowds.set(gl, (s = new Set())); return s; };
-const brewed = (gl: WebGL2RenderingContext, p: WebGLProgram) => { const x = gl.getExtension('KHR_parallel_shader_compile'); if (x && gl.getProgramParameter(p, x.COMPLETION_STATUS_KHR) === false) return false; crowd(gl).delete(p); return true; };
+export const brewed = (gl: WebGL2RenderingContext, p: WebGLProgram) => { const x = gl.getExtension('KHR_parallel_shader_compile'); if (x && gl.getProgramParameter(p, x.COMPLETION_STATUS_KHR) === false) return false; crowd(gl).delete(p); return true; };
 /** 目前叫过的颜料都调好了没有 */
 export const allBrewed = (gl: WebGL2RenderingContext) => [...crowd(gl)].every((p) => brewed(gl, p));
 /** soft：锦上添花的光效。这台手机不认的话就不画它，别的照常 */
@@ -96,7 +96,7 @@ export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, sof
     },
     f(n, v) { if (!mute) gl.uniform1f(u(n), v); return me; }, i(n, v) { if (!mute) gl.uniform1i(u(n), v); return me; },
     v2(n, a, b) { if (!mute) gl.uniform2f(u(n), a, b); return me; }, v3(n, v) { if (!mute) gl.uniform3f(u(n), v[0], v[1], v[2]); return me; }, v4(n, a, b, c, d) { if (!mute) gl.uniform4f(u(n), a, b, c, d); return me; },
-    m4(n, m) { if (!mute) gl.uniformMatrix4fv(u(n), false, m); return me; },
+    m4(n, m) { if (!mute) gl.uniformMatrix4fv(u(n), false, m); return me; }, m3(n, m) { if (!mute) gl.uniformMatrix3fv(u(n), false, m); return me; },
   };
   return me;
 }

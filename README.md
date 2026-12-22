@@ -39,7 +39,7 @@ ui/                       阶段 1 的 React 新界面（Vite + TypeScript）
 ui/src/data/              登录、续期、同步、本机档案缓存
 ui/scripts/pack.mjs       把构建结果装成界面包 ui/dist/bundle.json
 ui/scripts/ui-smoke.mjs   新界面自动化测试（假数据）
-ui/scripts/edit-smoke.mjs 提修改 / 拖动排序 / 分段和多选 / 参考图 / 卡片手感 / 招牌特效 / 时间线和资料柜 / 纵览模式的自动化测试（假数据）
+ui/scripts/edit-smoke.mjs 提修改 / 拖动排序 / 分段和多选 / 参考图 / 卡片手感 / 招牌特效（普通画法 + 显卡画法）/ 时间线和资料柜 / 纵览模式的自动化测试（假数据）
 docs/phase1.md            阶段 1 计划与功能对齐清单
 docs/phase2.md            阶段 2 动效计划：十个仓库各自负责什么
 docs/licenses.md          直接带着的第三方内容的许可全文

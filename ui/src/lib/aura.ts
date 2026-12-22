@@ -130,9 +130,10 @@ export type FxPick = MoveId | 'none';
 export function loadFxPicks(owner: string): Record<string, FxPick> {
   try { const v = JSON.parse(localStorage.getItem(key(owner)) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, m]) => m === 'none' || (typeof m === 'string' && MOVES[m]))) as Record<string, FxPick> : {}; } catch { return {}; }
 }
-/** 总开关 */
-export const loadFxOn = () => { try { return localStorage.getItem('mi_fx') !== 'off'; } catch { return true; } };
-export const saveFxOn = (v: boolean) => { try { localStorage.setItem('mi_fx', v ? 'on' : 'off'); } catch { /* 存不下就这一次有效 */ } };
+/** 总开关：full 全开（自己会放）、calm 安静点（碰它才动）、off 关 */
+export type FxLevel = 'full' | 'calm' | 'off';
+export const loadFxLevel = (): FxLevel => { try { const v = localStorage.getItem('mi_fx'); return v === 'off' || v === 'calm' ? v : 'full'; } catch { return 'full'; } };
+export const saveFxLevel = (v: FxLevel) => { try { localStorage.setItem('mi_fx', v === 'full' ? 'on' : v); } catch { /* 存不下就这一次有效 */ } };
 /** 传 null = 交还给自动认 */
 export function saveFxPick(owner: string, id: string, move: FxPick | null) {
   const all = loadFxPicks(owner);

@@ -13,6 +13,20 @@
 /* 档案海报上那一层 */
 .fx-poster { left: 0; right: 0; top: 0; bottom: auto; height: 250px; z-index: 0; border-radius: 0; }
 
+.poster-touch { position: absolute; left: 0; right: 0; top: 0; height: 236px; z-index: 0; }
+/* 名字那行让手指穿过去点到海报，按钮照旧；正文永远在点击区上面，不会被盖住 */
+.record.has-poster .rhead { pointer-events: none; }
+.record.has-poster .rhead :is(button, a, input) { pointer-events: auto; }
+.record.has-poster .record-body { position: relative; z-index: 1; }
+/* 翻开档案先亮的那一招：盖在上半截，往下慢慢淡掉，不挡手 */
+.entrance { position: absolute; left: 0; right: 0; top: 0; height: min(100%, 620px); z-index: 4; display: block; pointer-events: none; overflow: hidden; opacity: 0; -webkit-mask: linear-gradient(#000 52%, #000a 72%, transparent); mask: linear-gradient(#000 52%, #000a 72%, transparent); }
+.entrance[data-on] { opacity: 1; }
+.entrance > canvas { width: 100%; height: 100%; display: block; }
+.poster-tip { position: absolute; z-index: 5; left: 0; right: 0; top: 74px; width: max-content; max-width: 90%; margin: 0 auto; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; line-height: 1.45; color: #fff; background: #1a1424b0; box-shadow: inset 0 0 0 1px #ffffff30, 0 6px 20px #0005; pointer-events: none; animation: fx-tip 3.4s ease both; }
+@keyframes fx-tip { 0% { opacity: 0; transform: translateY(-8px); } 12%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
+/* 拎起来的卡：光在它身后 */
+.sort-ghost > .fx-lift { position: absolute; width: auto; height: auto; background: none !important; box-shadow: none !important; animation: none; border-radius: 0; z-index: -1; }
+
 /* 一排招式 */
 .skills { display: flex; gap: 8px; margin: 2px -16px 12px; padding: 4px 16px 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .skills::-webkit-scrollbar { display: none; }
@@ -78,7 +92,8 @@
 .cs-front > .fx-face { z-index: 2; border-radius: inherit; }
 .cs-cast { color: #fff; border-color: hsl(var(--h) 80% 72% / .6); background: linear-gradient(120deg, hsl(var(--h) 70% 52% / .62), hsl(var(--h) 70% 40% / .3)); }
 .cs-slot { scale: calc(1 - var(--pow, 0) * .045); }
-.cs-slot::before { content: ""; position: absolute; inset: -3px; border-radius: 23px; pointer-events: none; opacity: var(--pow, 0); box-shadow: 0 0 calc(var(--pow, 0) * 60px) calc(var(--pow, 0) * 9px) hsl(var(--aura, 44) 92% 66% / .75); }
+.cs-slot::before { content: ""; position: absolute; inset: -3px; border-radius: 23px; pointer-events: none; opacity: var(--pow, 0); box-shadow: 0 0 56px 8px hsl(var(--aura, 44) 92% 66% / .75); }
+html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 .cs-table[data-full] .cs-slot { animation: fx-shiver .13s linear infinite; }
 @keyframes fx-shiver { 25% { translate: 1.4px -1px; } 50% { translate: -1.2px 1.2px; } 75% { translate: 1px .8px; } }
 .cs-table::after { content: "松手，放招"; position: absolute; z-index: 7; left: 0; right: 0; bottom: 10px; width: max-content; margin: 0 auto; padding: 7px 16px; border-radius: 999px; font-size: 13px; line-height: 1.4; color: #1f1534; background: linear-gradient(120deg, #fff0c6, #e8c276); box-shadow: 0 6px 24px #0008; opacity: 0; transform: translateY(12px); transition: opacity .16s, transform .16s; pointer-events: none; }

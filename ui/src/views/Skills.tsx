@@ -8,7 +8,7 @@ import { Planet } from '../components/Planet';
 import { Portrait } from '../components/Portrait';
 import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
-import { castOn } from '../fx/live';
+import { castOn, onGpu, pokePoster } from '../fx/live';
 import { auraOf, auraOfWorld, ringOf, wornBy, type FxPick } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy } from '../lib/lookup';
@@ -44,6 +44,47 @@ export function Skills({ table, id }: { table: 'characters' | 'worlds'; id: stri
   );
 }
 
+/* ---------- 翻开档案：先亮一招 ---------- */
+/** 刚看过的人，再翻回来就不重复放了 */
+const met = new Map<string, number>(), AGAIN = 60_000, LITE = 1900, TIP = 'mi_fx_tip';
+/** 盖在档案上半截的一层光：不挡手、不挡读；手一动它就让开。放完提示一次“点海报能放招” */
+export function Entrance({ table, id, turned }: { table: string; id: string; turned: boolean }) {
+  const aura = useAura(table, id), full = useMi((s) => s.fxLevel === 'full'), box = useRef<HTMLElement>(null), on = !!aura && full, [tip, setTip] = useState(false);
+  useEffect(() => {
+    const el = box.current, d = el?.closest('dialog');
+    if (!on || !el || !d || !moving()) return;
+    const key = table + id, fresh = performance.now() - (met.get(key) ?? -1e9) > AGAIN;
+    met.set(key, performance.now());
+    let stop: (() => void) | null = null, bye: Animation | null = null;
+    const end = () => { stop?.(); stop = null; el.replaceChildren(); delete el.dataset.on; };
+    // 手一动：光很快淡掉，把档案让出来
+    const away = () => { if (!stop || bye) return; bye = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); bye.finished.then(() => { end(); bye?.cancel(); }, () => undefined); };
+    const timer = setTimeout(() => {
+      if (useMi.getState().casting || d.scrollTop > 30) return;
+      if (!fresh || !onGpu()) return pokePoster(d);
+      const cv = document.createElement('canvas'), w = el.offsetWidth, h = el.offsetHeight, move = aura.skills[0]?.move || aura.main;
+      if (w < 50 || h < 50) return;
+      el.replaceChildren(cv);
+      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura, move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(170, h * 0.36), Math.min(w * 0.33, 150)] }, false, (m) => {
+        if (m === 'go') { el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
+        end();
+        try { const n = Number(localStorage.getItem(TIP) || 0); if (n < 3 && d.open) { localStorage.setItem(TIP, String(n + 1)); setTip(true); } } catch { /* 不提示也行 */ }
+      });
+    }, turned ? 300 : 210);
+    const down = (e: Event) => { if (!(e.target as HTMLElement).closest('.poster-touch')) away(); }, roll = () => { if (d.scrollTop > 24) away(); };
+    d.addEventListener('pointerdown', down, { passive: true }); d.addEventListener('scroll', roll, { passive: true });
+    return () => { clearTimeout(timer); end(); d.removeEventListener('pointerdown', down); d.removeEventListener('scroll', roll); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, table, id]);
+  return <><i ref={box} className="entrance" aria-hidden="true" />{tip && <span className="poster-tip" aria-hidden="true" onAnimationEnd={() => setTip(false)}>点一下海报，放下一招</span>}</>;
+}
+/** 海报就是放招的地方：点一下放一招，再点放下一招 */
+export function PosterTouch({ table, id }: { table: string; id: string }) {
+  const ult = useCast(table, id), at = useRef<[number, number, number] | null>(null);
+  if (!ult) return null;
+  return <div className="poster-touch" aria-hidden="true" onPointerDown={(e) => { at.current = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; }} onClick={(e) => { const p = at.current; at.current = null; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 9 && e.timeStamp - p[2] < 600) ult.fire(); }} />;
+}
+
 /* ---------- 整屏放招 ---------- */
 export function CastHost() {
   const x = useMi((s) => s.casting);
@@ -62,7 +103,7 @@ function Cast({ x }: { x: Casting }) {
     try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
     const timers: ReturnType<typeof setTimeout>[] = [], later = (f: () => void, t: number) => timers.push(setTimeout(f, t));
     const still = !moving();
-    const stop = castOn(c, { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move) }, still, (m) => {
+    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move) }, still, (m) => {
       if (m === 'end') return shut();
       setGo(true);
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }

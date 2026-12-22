@@ -27,7 +27,7 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
-import { Skills } from './Skills';
+import { Entrance, PosterTouch, Skills } from './Skills';
 
 export function RecordHost() {
   const { records, archive, closeRecord, favorites, toggleFavorite } = useMi(useShallow((s) => ({ records: s.records, archive: s.archive, closeRecord: s.closeRecord, favorites: s.favorites, toggleFavorite: s.toggleFavorite })));
@@ -88,6 +88,7 @@ export function RecordHost() {
   const head = top && row && archive ? (
     <>
     <Poster key={top.table + top.id} a={archive} table={top.table} row={row} src={cover} />
+    {live && postered(top.table) && <Entrance key={'in' + top.table + top.id} table={top.table} id={top.id} turned={records.length > 1} />}
     <div className="rhead">
       {top.table === 'characters' && <button className="rhead-face" data-land aria-label="拿起这张卡看看" onClick={() => openDeck({ ids: deckOf(archive, String((row as Character).project_id || '')), at: top.id })}><Portrait id={top.id} name={title} size="m" /><i aria-hidden="true"><Icon name="expand" size={11} /></i></button>}
       {top.table === 'worlds' && <button className="rhead-planet" data-land aria-label="转一转这颗星球" onClick={(e) => spinPlanet(e.currentTarget.querySelector('.planet'), 2600)}><Planet w={row as World} moons={moonsOf(cardIndex(archive).eventsPerWorld.get(top.id) || 0)} /></button>}
@@ -156,6 +157,7 @@ function Poster({ a, table, row, src }: { a: Archive; table: string; row: Row; s
         <div className="poster-in">{src ? <img key={src.length} src={src} alt="" draggable={false} style={frameStyle(idx.frame.get(id), 1.42, 0.27)} /> : <i className="poster-glow" />}</div>
       </div>
       <Fx on={table + ':' + id} as="poster" />
+      <PosterTouch table={table} id={id} />
       {who && <button type="button" className={'poster-swap' + (src ? ' on-pic' : '')} data-feel="ink" onClick={() => openCover({ id })}><Icon name="photo" size={14} />换封面</button>}
     </>
   );

@@ -1,25 +1,69 @@
 // 画特效的后台线程。界面那边只说“这会儿画这几张”，画完的画面由浏览器直接送上屏幕，不占用滑动和点按的力气。
+// 有显卡就交给 gl/bench（粒子、光照、泛光都在那边）；没有、或者中途丢了，就用 paint 里的老办法画，照样能看。
+import { Bench, type Cel } from './gl/bench';
 import { castMs, paint, paintCast, POKE_S, type Look, type Show } from './paint';
 
 export type Say =
+  /** 开工。gl：0 不用显卡、1 看情况、2 一定用、3 一定用而且画质钉住；q：上次记住的画质 */
+  | { k: 'hello'; gl: 0 | 1 | 2 | 3; q: [number, number] | null }
   | { k: 'put'; id: number; look: Look; t: number; still: boolean; canvas?: OffscreenCanvas; fresh: boolean }
   | { k: 'tick'; t: number; ids: number[] }
-  | { k: 'poke'; id: number; t: number }
+  | { k: 'poke'; id: number; t: number; x?: number; y?: number; hush?: boolean }
+  | { k: 'touch'; id: number; t: number; x: number; y: number }
+  | { k: 'move'; id: number; t: number; x: number; y: number }
   | { k: 'charge'; id: number; v: number }
+  | { k: 'arm'; id: string; kind: string; pic: ImageBitmap | null }
+  | { k: 'warm'; looks: Pick<Look, 'aura' | 'arm'>[] }
   | { k: 'cast'; n: number; canvas: OffscreenCanvas; show: Show; still: boolean }
-  | { k: 'hush' };
-export type Hear = { k: 'up'; id: number } | { k: 'done'; ms: number } | { k: 'go'; n: number } | { k: 'end'; n: number };
+  | { k: 'hush'; n?: number };
+export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number };
 
 type G = CanvasRenderingContext2D;
-type Cell = { cv: OffscreenCanvas; g: G; look: Look; born: number; poke: number; charge: number };
+type Cell = Cel & { id: number; still: boolean };
 const cells = new Map<number, Cell>(), tell = (m: Hear) => (self as unknown as Worker).postMessage(m);
-let turn = 0, show = 0;
+let turn = 0, show = 0, stop: (() => void) | null = null;
 const next: (f: () => void) => void = typeof requestAnimationFrame === 'function' ? (f) => { requestAnimationFrame(f); } : (f) => { setTimeout(f, 16); };
+/** 兵器图留一份：显卡歇过一觉，东西全没了，得重新搬进去 */
+const arms = new Map<string, { im: ImageData | null; kind: string }>();
 
-const one = (c: Cell, t: number, still: boolean) => { try { paint(c.g, c.look, { t, born: c.born, poke: c.poke, charge: c.charge, still }); } catch { /* 这一帧画坏了就算了，下一帧再来 */ } };
+/* ---------- 显卡 ---------- */
+let bench: Bench | null = null, want: 0 | 1 | 2 | 3 = 0, q0: [number, number] | null = null, tries = 0;
+function open() {
+  bench = null;
+  if (want) try {
+    const b = new Bench(arms, (q, cq) => tell({ k: 'q', q: [q, cq] }));
+    if (want > 1 || b.real) { bench = b; b.fixed = want === 3; if (q0) [b.q, b.cq] = q0; warm(); }
+  } catch { /* 没有显卡可用：老办法 */ }
+  tell({ k: 'mode', gl: !!bench });
+}
+/** 用之前看一眼它还在不在。丢了先用老办法顶着，过一会儿再开一块 */
+function gpu(): Bench | null {
+  if (bench?.lab.lost) { bench = null; tell({ k: 'mode', gl: false }); if (tries++ < 4) setTimeout(open, 1500 * tries); }
+  return bench;
+}
+let warming: ReturnType<typeof setTimeout> | undefined, lastTick = 0;
+function warm() { clearTimeout(warming); warming = setTimeout(() => { if (!bench) return; if (show || performance.now() - lastTick < 60) return warm(); if (bench.warm(1)) warm(); }, 110); }
 
+/* ---------- 卡片 ---------- */
+const flat = (c: Cell, t: number, still: boolean) => { try { paint(c.g as unknown as G, c.look, { t, born: c.born, poke: c.poke, charge: c.charge, still }); } catch { /* 这一帧画坏了就算了，下一帧再来 */ } };
+const up = (c: Cell) => { if (!c.shown) { c.shown = true; tell({ k: 'up', id: c.id }); } };
+/** 等颜料的那几张（画静止画面的不会再有下一拍，得自己回头补） */
+const later = new Set<Cell>();
+let again: ReturnType<typeof setTimeout> | undefined;
+function retry() {
+  clearTimeout(again);
+  if (later.size) again = setTimeout(() => { const b = gpu(), all = [...later]; later.clear(); if (!b) for (const c of all) { flat(c, 0, true); up(c); } else for (const c of draw(b, all, 0, true)) up(c); retry(); }, 60);
+}
+function draw(b: Bench, list: Cell[], t: number, still: boolean): Cell[] {
+  let did: Cel[] = [];
+  try { did = b.cells(list, t, still); } catch (e) { console.warn('显卡这一拍没画成', e); }
+  if (still) for (const c of list) if (!did.includes(c)) later.add(c);
+  return did as Cell[];
+}
+
+/* ---------- 整屏放招（老办法） ---------- */
 function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
-  const g = cv.getContext('2d') as unknown as G, ms = castMs(s.move);
+  const g = cv.getContext('2d') as unknown as G, ms = s.ms || castMs(s.move);
   let dpr = s.dpr, t0 = 0, last = 0, slow = 0, seen = 0;
   const size = () => { cv.width = Math.round(s.w * dpr); cv.height = Math.round(s.h * dpr); };
   size();
@@ -35,7 +79,7 @@ function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
     }
     last = now;
     const p = (now - t0) / ms;
-    if (p >= 1) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); tell({ k: 'end', n }); return; }
+    if (p >= 1) { show = 0; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); tell({ k: 'end', n }); return; }
     paintCast(g, { ...s, dpr }, p, (now - t0) / 1000 + 2);
     next(frame);
   };
@@ -43,29 +87,52 @@ function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
 }
 
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
-  if (m.k === 'put') {
+  if (m.k === 'hello') { want = m.gl; q0 = m.q; open(); }
+  else if (m.k === 'put') {
     let c = cells.get(m.id);
-    if (m.canvas) cells.set(m.id, c = { cv: m.canvas, g: m.canvas.getContext('2d') as unknown as G, look: m.look, born: m.t, poke: -9, charge: 0 });
+    if (m.canvas) cells.set(m.id, c = { id: m.id, cv: m.canvas, g: m.canvas.getContext('2d')!, look: m.look, born: m.t, poke: -9, charge: 0, taps: [], path: [], shown: false, still: m.still });
     if (!c) return;
-    c.look = m.look;
-    if (m.fresh) { c.born = m.t; c.poke = -9; c.charge = 0; }
+    c.look = m.look; c.still = m.still;
+    if (m.fresh) { c.born = m.t; c.poke = -9; c.charge = 0; c.taps = []; c.path = []; c.pos = undefined; c.shown = false; }
     const w = Math.round(m.look.w * m.look.dpr), h = Math.round(m.look.h * m.look.dpr);
-    if (c.cv.width !== w || c.cv.height !== h) { c.cv.width = w; c.cv.height = h; }
-    one(c, m.t, m.still);
-    tell({ k: 'up', id: m.id });
+    if (c.cv.width !== w || c.cv.height !== h) { c.cv.width = w; c.cv.height = h; } else if (m.fresh) { c.g.setTransform(1, 0, 0, 1, 0, 0); c.g.clearRect(0, 0, w, h); }
+    const b = gpu();
+    if (!b) { flat(c, m.t, m.still); up(c); }
+    else if (m.still || (!m.fresh && !show)) { for (const d of draw(b, [c], m.t, m.still)) up(d); retry(); }
   } else if (m.k === 'tick') {
-    // 一次最多画这么久；没轮到的，下一拍从它开始
-    const t0 = performance.now(), n = m.ids.length;
-    let i = 0;
-    for (; i < n; i++) {
-      const c = cells.get(m.ids[(turn + i) % n]);
-      if (c) one(c, m.t, false);
-      if (performance.now() - t0 > 22) { i++; break; }
+    lastTick = performance.now();
+    const all = m.ids.map((id) => cells.get(id)).filter((c): c is Cell => !!c), n = all.length, b = gpu();
+    if (b && show) return tell({ k: 'done', ms: 0, q: b.q }); // 正放着招：工作台让给它
+    if (b) {
+      // 一拍最多摊开这么大一片；没轮到的，下一拍从它开始
+      const list: Cell[] = [];
+      let area = 0;
+      for (let i = 0; i < n; i++) { const c = all[(turn + i) % n], z = c.look.dpr * b.q; area += c.look.w * c.look.h * z * z; if (list.length && area > 1.5e6) break; list.push(c); }
+      turn = (turn + list.length) % Math.max(1, n);
+      for (const c of draw(b, list, m.t, false)) up(c);
+      b.after((ms) => { b.judge(ms); tell({ k: 'done', ms, q: b.q }); });
+      return;
     }
+    const t0 = performance.now();
+    let i = 0;
+    for (; i < n; i++) { const c = all[(turn + i) % n]; flat(c, m.t, false); up(c); if (performance.now() - t0 > 22) { i++; break; } }
     turn = (turn + i) % Math.max(1, n);
     tell({ k: 'done', ms: performance.now() - t0 });
-  } else if (m.k === 'poke') { const c = cells.get(m.id); if (c && m.t - c.poke > POKE_S * 0.6) c.poke = m.t; }
+  } else if (m.k === 'poke') { const c = cells.get(m.id); if (!c) return; if (m.x !== undefined) c.taps.push({ x: m.x, y: m.y!, t: m.t, hard: true }); if (m.t - c.poke > POKE_S * 0.6) { c.poke = m.t; c.hush = m.hush; } }
+  else if (m.k === 'touch') { const c = cells.get(m.id); if (c) { c.taps.push({ x: m.x, y: m.y, t: m.t }); if (c.taps.length > 26) c.taps.shift(); } }
+  else if (m.k === 'move') { const c = cells.get(m.id); if (c) { const l = c.path.at(-1); c.pos = [m.x, m.y]; if (!l || Math.hypot(l.x - m.x, l.y - m.y) > 16) { c.path.push({ x: m.x, y: m.y, t: m.t }); if (c.path.length > 16) c.path.shift(); } } }
   else if (m.k === 'charge') { const c = cells.get(m.id); if (c) c.charge = m.v; }
-  else if (m.k === 'cast') { show = m.n; cast(m.n, m.canvas, m.show, m.still); }
-  else if (m.k === 'hush') show = 0;
+  else if (m.k === 'arm') {
+    let im: ImageData | null = null;
+    if (m.pic) { const k = Math.min(1, 640 / Math.max(m.pic.width, m.pic.height)), w = Math.max(1, Math.round(m.pic.width * k)), h = Math.max(1, Math.round(m.pic.height * k)), g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!; g.drawImage(m.pic, 0, 0, w, h); im = g.getImageData(0, 0, w, h); m.pic.close(); }
+    arms.set(m.id, { im, kind: m.kind }); if (arms.size > 16) arms.delete(arms.keys().next().value!);
+    const b = gpu(); b?.arm(m.id, im, m.kind);
+    if (b) { const wait = [...cells.values()].filter((c) => c.still && c.shown && c.look.arm?.id === m.id); if (wait.length) { draw(b, wait, 0, true); retry(); } }
+  } else if (m.k === 'warm') { const b = gpu(); if (b) for (const l of m.looks) b.foresee(l); }
+  else if (m.k === 'cast') {
+    stop?.(); stop = null; show = m.n;
+    const b = gpu(), n = m.n;
+    if (b) stop = b.cast(m.canvas, m.show, m.still, m.show.ms || castMs(m.show.move), (k) => { if (k === 'end' && show === n) show = 0; tell({ k, n }); }, next);
+    else cast(n, m.canvas, m.show, m.still);
+  } else if (m.k === 'hush') { if (m.n && m.n !== show) return; show = 0; stop?.(); stop = null; }
 };
