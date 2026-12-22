@@ -202,7 +202,8 @@ let going = false, rerun = false, asked = false, brake: AbortController | null =
 /** 整包下好了要做什么 */
 export const onPacked = (f: (n: number) => void) => { done = f; };
 const isFull = (e: unknown) => (e as DOMException)?.name === 'QuotaExceededError' || /quota|space/i.test(String((e as Error)?.message || ''));
-function halt(run?: Run) { clearTimeout(again); brake?.abort(); if (run) set({ run }); }
+/** 停手。之前排着的“下完再查一遍”也一起作废，不然刚按了暂停又会自己接着下 */
+function halt(run?: Run) { clearTimeout(again); rerun = false; brake?.abort(); if (run) set({ run }); }
 const pause1 = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 async function work() {

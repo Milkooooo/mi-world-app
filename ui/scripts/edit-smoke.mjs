@@ -971,7 +971,7 @@ check('点一颗星球，报上名字和节点数', (await card()) === '世界�
 check('选中的星球身后也有特效', await until(() => document.querySelector('.space > .fx-held canvas.up'), null, 9000));
 await page.click('.sc-side:has-text("进时间线")');
 check('进时间线是时光隧道', (await ready('timeline')) && (await sc()).count === 40 && (await sc()).world === 'w1', JSON.stringify(await sc()));
-await page.click('.ride .sc-turn[aria-label="下一段"]'); await settle(900);
+await page.click('.ride .sc-turn[aria-label="下一段"]'); await until(() => { const p = window.__miScene.probe(); return p.at === 1 && Math.abs(p.pos - 1) < 0.1; });
 check('往后走一段', (await sc()).at === 1 && /^2/.test((await texts('.ride-no'))[0]), JSON.stringify(await sc()));
 await page.evaluate(() => { const i = document.querySelector('.ride input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 25); i.dispatchEvent(new Event('input', { bubbles: true })); });
 await until(() => Math.abs(window.__miScene.probe().pos - 25) < 0.1, null, 6000);
@@ -1381,6 +1381,7 @@ tickets = 2;
 await page.click('.pack-card .pk-go');
 check('点了就开始装，看得见走到哪儿', (await run('going')) && (await until(() => window.__miPack.now().have === 2)) && /正在装 2 \/ 5 张 · 还剩/.test((await texts('.pack-card'))[0]), (await texts('.pack-card'))[0]);
 await settle(300); await shot('m12-2-going');
+await page.click('.top [aria-label*="同步"]'); await toast(/最新|同步/); await settle(600); // 下到一半又清点了一遍：这之后按暂停也得真停
 await page.click('.pack-card .pk-go');
 check('能暂停', (await run('paused')) && (await until(() => /停在 2 \/ 5 张/.test(document.querySelector('.pack-card')?.textContent || ''))), (await texts('.pack-card'))[0]);
 tickets = 0;
