@@ -20,6 +20,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
   const host = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const fitRef = useRef<() => void>(() => {});
+  const zoomRef = useRef<(f: number) => void>(() => {});
   const selectRef = useRef<(id: string | null) => void>(() => {});
   const theme = useMi((s) => s.theme);
   const motion = useMi((s) => s.motion);
@@ -39,7 +40,8 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     const live = motionLevel() === 'full';
     const animated = motionLevel() !== 'off';
 
-    const stage = new Konva.Stage({ container: el, width: W, height: H, draggable: true });
+    // 不开 Konva 自带的拖动：它一旦开始拖，就收不到第二根手指了（双指缩放会变成平移）。拖动和缩放都在下面自己管
+    const stage = new Konva.Stage({ container: el, width: W, height: H });
     stageRef.current = stage;
     (el as unknown as { __stage?: Konva.Stage }).__stage = stage; // 方便测试里检查画了什么
     const edgeLayer = new Konva.Layer({ listening: false });
@@ -70,7 +72,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
       const label = new Text({ text: n.label.length > 9 ? n.label.slice(0, 8) + '…' : n.label, fontSize: 12, fontStyle: n.weight >= maxW * 0.5 || n.core ? 'bold' : 'normal', fill: ink, y: r + 6, align: 'center', listening: false, perfectDrawEnabled: false });
       label.offsetX(label.width() / 2);
       g.add(halo, glow, core, label);
-      g.on('click tap', (ev) => { ev.cancelBubble = true; selectRef.current(n.id); });
+      g.on('click tap', (ev) => { ev.cancelBubble = true; if (!moved) selectRef.current(n.id); });
       g.on('mouseenter', () => { stage.container().style.cursor = 'pointer'; });
       g.on('mouseleave', () => { stage.container().style.cursor = ''; });
       starLayer.add(g);
@@ -155,10 +157,10 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
       const links = graph.edges.filter((e) => e.a === id || e.b === id).map((edge) => ({ edge, other: byId.get(edge.a === id ? edge.b : edge.a)! })).filter((x) => x.other);
       setPicked({ node, links });
     };
-    stage.on('click tap', (ev) => { if (ev.target === stage) selectRef.current(null); });
+    stage.on('click tap', (ev) => { if (ev.target === stage && !moved) selectRef.current(null); });
 
-    // 双指缩放 + 滚轮缩放（以手指中点为中心）
-    let lastDist = 0;
+    // 手势：单指拖动；双指捏合缩放，同时跟着两指中点平移；滚轮缩放。
+    // 第一根手指先落下、已经拖起来了，第二根手指再放上来也会马上切成缩放；抬起一根，剩下那根接着拖、不跳。
     const zoomAt = (px: number, py: number, factor: number) => {
       const next = Math.min(fitZs * 6, Math.max(fitZs * 0.45, zs * factor));
       const lx = (px - stage.x()) / zs, ly = (py - stage.y()) / zs;
@@ -167,18 +169,74 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
       place();
       updateLabels();
     };
-    stage.on('touchmove', (ev) => {
-      const t = (ev.evt as TouchEvent).touches;
-      if (t.length !== 2) return;
-      ev.evt.preventDefault();
-      if (stage.isDragging()) stage.stopDrag();
-      const rect = el.getBoundingClientRect();
-      const [a, b] = [t[0], t[1]];
-      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-      if (lastDist) zoomAt((a.clientX + b.clientX) / 2 - rect.left, (a.clientY + b.clientY) / 2 - rect.top, dist / lastDist);
-      lastDist = dist;
-    });
-    stage.on('touchend', () => { lastDist = 0; });
+    const pts = new Map<number, { x: number; y: number }>();
+    let anchor: { x: number; y: number; dist: number } | null = null; // 上一次处理时的手指中点和两指距离
+    let downAt = { x: 0, y: 0 };
+    let moved = false; // 这次按下后动过（或用了两根手指）：松手时不算“点了一下”
+    let frame = 0;
+    const local = (e: PointerEvent) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const reanchor = () => {
+      const ps = [...pts.values()];
+      if (!ps.length) anchor = null;
+      else if (ps.length === 1) anchor = { x: ps[0].x, y: ps[0].y, dist: 0 };
+      else anchor = { x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2, dist: Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) };
+    };
+    const apply = () => {
+      frame = 0;
+      const ps = [...pts.values()];
+      if (!anchor || !ps.length) return;
+      const two = ps.length >= 2;
+      const mx = two ? (ps[0].x + ps[1].x) / 2 : ps[0].x;
+      const my = two ? (ps[0].y + ps[1].y) / 2 : ps[0].y;
+      const dist = two ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0;
+      stage.position({ x: stage.x() + mx - anchor.x, y: stage.y() + my - anchor.y });
+      if (two && anchor.dist > 0 && dist > 0) zoomAt(mx, my, dist / anchor.dist);
+      else stage.batchDraw();
+      anchor = { x: mx, y: my, dist };
+    };
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pts.set(e.pointerId, local(e));
+      if (pts.size === 1) { moved = false; downAt = local(e); }
+      else moved = true; // 第二根手指放上来：这次是缩放，不是点星
+      reanchor();
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      const p = local(e);
+      pts.set(e.pointerId, p);
+      if (!moved) { if (Math.hypot(p.x - downAt.x, p.y - downAt.y) < 6) return; moved = true; }
+      if (!frame) frame = requestAnimationFrame(apply); // 一帧只处理一次
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return;
+      if (frame && pts.size) { cancelAnimationFrame(frame); apply(); } // 先把这一帧的移动用掉，再换锚点
+      reanchor();
+      if (!pts.size && frame) { cancelAnimationFrame(frame); frame = 0; }
+    };
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    const unGesture = () => {
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      cancelAnimationFrame(frame);
+    };
+    // 放大、缩小按钮：以画框中心为准，平滑过去
+    zoomRef.current = (f: number) => {
+      const from = zs;
+      const to = Math.min(fitZs * 6, Math.max(fitZs * 0.45, zs * f));
+      if (!animated) { zoomAt(W / 2, H / 2, to / zs); return; }
+      let cur = from;
+      tween(260, (t) => {
+        const next = from + (to - from) * (1 - Math.pow(1 - t, 3));
+        zoomAt(W / 2, H / 2, next / cur);
+        cur = next;
+      });
+    };
     stage.on('wheel', (ev) => {
       ev.evt.preventDefault();
       const p = stage.getPointerPosition();
@@ -210,7 +268,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     let breath = 0, lastBreath = 0, visible = true;
     const breathe = (now: number) => {
       breath = requestAnimationFrame(breathe);
-      if (now - lastBreath < 50 || intro < 1 || stage.isDragging() || lastDist || isBusy(now)) return;
+      if (now - lastBreath < 50 || intro < 1 || pts.size || isBusy(now)) return;
       lastBreath = now;
       const t = now / 1000;
       for (const st of stars) st.glow.opacity((night ? 0.15 : 0.11) + Math.sin(t * 1.3 + st.phase) * (night ? 0.08 : 0.05));
@@ -226,6 +284,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
     document.addEventListener('visibilitychange', onVis);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
+      unGesture();
       io?.disconnect();
       running.forEach(cancelAnimationFrame);
       running = [];
@@ -244,6 +303,8 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
       <div className="starmap-frame">
         <div ref={host} className="starmap-canvas" role="img" aria-label={`${kind}星图：${graph.nodes.length} 颗星，${graph.edges.length} 条连线`} />
         <div className="starmap-tools">
+          <button className="icon" aria-label="放大星图" onClick={() => zoomRef.current(1.6)}><span className="zoom-sign" aria-hidden="true">+</span></button>
+          <button className="icon" aria-label="缩小星图" onClick={() => zoomRef.current(1 / 1.6)}><span className="zoom-sign" aria-hidden="true">−</span></button>
           <button className="icon" aria-label="星图复位" onClick={() => { selectRef.current(null); fitRef.current(); }}><Icon name="orbit" size={18} /></button>
         </div>
         <div className="starmap-legend muted small">
@@ -267,7 +328,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
           <button className="primary wide" onClick={() => openRecord(picked.node.table, picked.node.id)}>打开档案</button>
         </div>
       ) : (
-        <p className="muted small starmap-hint">单指拖动，双指缩放，点一颗星看看它连着谁。</p>
+        <p className="muted small starmap-hint">单指拖动，双指捏合缩放（或点右上角 + −），点一颗星看看它连着谁。</p>
       )}
       <ul className="sr-only" aria-label={`${kind}星图里的星`}>
         {graph.nodes.map((n) => <li key={n.id}><button data-star={n.id} onClick={() => openRecord(n.table, n.id)}>{n.label}</button></li>)}

@@ -642,3 +642,5 @@ dialog.cmdk { padding-top: 18px; }
 .result-card .desc { white-space: normal; }
 .readmore { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--a); }
 :root[data-mi-motion="off"] .hit { animation: none; }
+.zoom-sign { font: 600 20px/1 var(--sans); }
+.starmap-tools .icon { touch-action: manipulation; }

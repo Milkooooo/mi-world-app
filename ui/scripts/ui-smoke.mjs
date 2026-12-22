@@ -390,6 +390,59 @@ const stars = await page.evaluate(() => ({ list: [...document.querySelectorAll('
 check('星图里是这个项目的 3 个人物、1 条关系线', stars.list.length === 3 && stars.list.includes('角色1') && /3 颗星，1 条连线/.test(stars.label || ''), JSON.stringify(stars));
 await settle(1200);
 await shot('ui-8-starmap');
+// 双指缩放：模拟真手机——第一根手指先落下、已经滑了一点（开始拖了），第二根才放上来，两指张开
+const touch = await ctx.newCDPSession(page);
+const tp = (list) => list.map(([x, y], i) => ({ x, y, id: i + 1, radiusX: 4, radiusY: 4, force: 1 }));
+const sendTouch = (type, list) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: tp(list) });
+const mapState = () => page.evaluate(() => {
+  const s = document.querySelector('#projectPage .starmap-canvas').__stage;
+  const g = s.find('.star');
+  const xs = g.map((n) => n.x()), ys = g.map((n) => n.y());
+  const r = s.container().getBoundingClientRect();
+  return { spread: Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys), x: s.x(), y: s.y(), left: r.left, top: r.top, w: r.width, h: r.height,
+    stars: Object.fromEntries(g.map((n) => [n.getChildren()[3]?.text?.() || '', { x: r.left + s.x() + n.x(), y: r.top + s.y() + n.y() }])) };
+});
+let ms = await mapState();
+const mcx = ms.left + ms.w / 2, mcy = ms.top + ms.h / 2 + 40;
+const spread0 = ms.spread;
+await sendTouch('touchStart', [[mcx - 20, mcy]]);
+for (let i = 1; i <= 4; i++) { await sendTouch('touchMove', [[mcx - 20 + i * 6, mcy + i * 2]]); await settle(20); }
+await sendTouch('touchStart', [[mcx + 4, mcy + 8], [mcx + 30, mcy + 8]]);
+for (let i = 1; i <= 10; i++) { await sendTouch('touchMove', [[mcx + 4 - i * 9, mcy + 8], [mcx + 30 + i * 9, mcy + 8]]); await settle(20); }
+await sendTouch('touchEnd', []);
+await settle(150);
+ms = await mapState();
+check('双指张开能放大（先落下的手指已经拖起来了也一样）', ms.spread > spread0 * 2, `${spread0.toFixed(0)} → ${ms.spread.toFixed(0)}`);
+const spread1 = ms.spread;
+await sendTouch('touchStart', [[mcx - 100, mcy], [mcx + 100, mcy]]);
+for (let i = 1; i <= 8; i++) { await sendTouch('touchMove', [[mcx - 100 + i * 10, mcy], [mcx + 100 - i * 10, mcy]]); await settle(20); }
+await sendTouch('touchEnd', []);
+await settle(150);
+ms = await mapState();
+check('双指捏拢能缩小', ms.spread < spread1 * 0.7, `${spread1.toFixed(0)} → ${ms.spread.toFixed(0)}`);
+await page.click('.starmap-tools [aria-label="放大星图"]');
+await settle(450);
+const spread2 = (await mapState()).spread;
+check('右上角 + 按钮也能放大', spread2 > ms.spread * 1.4, `${ms.spread.toFixed(0)} → ${spread2.toFixed(0)}`);
+await page.click('.starmap-tools [aria-label="星图复位"]');
+await page.evaluate(() => document.querySelector('#projectPage .starmap-frame').scrollIntoView({ block: 'center' }));
+await settle(700);
+ms = await mapState();
+const onCanvas = await page.evaluate((pts) => pts.every((p) => document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS'), [ms.stars['角色1'], ms.stars['角色2']]);
+check('测试用的两颗星都露在画布上（没被导航栏挡住）', onCanvas);
+const c1 = ms.stars['角色1'], c2 = ms.stars['角色2'];
+await sendTouch('touchStart', [[c1.x, c1.y]]);
+await sendTouch('touchEnd', []);
+await settle(400);
+check('单指点一下星星能选中', (await text('#projectPage .starmap-pick .title')).join('') === '角色1', (await text('#projectPage .starmap-pick .title')).join(''));
+const panBefore = await mapState();
+await sendTouch('touchStart', [[c2.x, c2.y]]);
+for (let i = 1; i <= 8; i++) { await sendTouch('touchMove', [[c2.x + i * 8, c2.y + i * 4]]); await settle(20); }
+await sendTouch('touchEnd', []);
+await settle(300);
+const panAfter = await mapState();
+check('单指拖动平移星图；从星星上拖不算点它', Math.abs(panAfter.x - panBefore.x - 64) < 4 && Math.abs(panAfter.y - panBefore.y - 32) < 4 && (await text('#projectPage .starmap-pick .title')).join('') === '角色1', JSON.stringify({ dx: panAfter.x - panBefore.x, dy: panAfter.y - panBefore.y, pick: await text('#projectPage .starmap-pick .title') }));
+await touch.detach();
 await page.evaluate(() => document.querySelector('#projectPage [data-star="c1"]').click());
 await settle(400);
 d = await dlg();
