@@ -238,7 +238,7 @@ export class Stage {
       const b = box(), p = { x: e.clientX - b.left, y: e.clientY - b.top };
       at.set(e.pointerId, p);
       try { cv.setPointerCapture(e.pointerId); } catch { /* 有的浏览器不让 */ }
-      if (at.size === 1) { moved = 0; two = false; t0 = last = performance.now(); vx = vy = 0; this.scene?.down?.(p.x, p.y); }
+      if (at.size === 1) { moved = 0; two = false; t0 = last = e.timeStamp; vx = vy = 0; this.scene?.down?.(p.x, p.y); }
       else { two = true; const [a, c] = [...at.values()]; gap = Math.hypot(a.x - c.x, a.y - c.y); this.scene?.up?.(); }
     };
     const move = (e: PointerEvent) => {
@@ -255,7 +255,7 @@ export class Stage {
       if (two) return; // 两指松开一根：剩下那根不接着拖，免得画面一跳
       moved += Math.hypot(dx, dy);
       if (moved < 7) return;
-      const now = performance.now(), dt = Math.max(1, now - last);
+      const now = e.timeStamp, dt = Math.max(1, now - last);
       last = now;
       vx = vx * 0.6 + (dx / dt) * 400; vy = vy * 0.6 + (dy / dt) * 400;
       this.scene?.pan?.(dx, dy, x, y);
@@ -266,9 +266,10 @@ export class Stage {
       at.delete(e.pointerId);
       if (at.size) return;
       this.scene?.up?.();
-      if (two || e.type === 'pointercancel' || this.swap) return;
-      if (moved < 7) { if (performance.now() - t0 < 600) this.scene?.tap?.(p.x, p.y); }
-      else if (performance.now() - last < 60) this.scene?.fling?.(clamp(vx, -4000, 4000), clamp(vy, -4000, 4000));
+      if (two || e.type === 'pointercancel' || this.swap?.make) return; // 换场时，新画面一露出来就能点
+      // 时间一律看手指真正按下、松开的那一刻：画面卡住时处理得晚，也不会把“点一下”当成长按丢掉
+      if (moved < 7) { if (e.timeStamp - t0 < 600) this.scene?.tap?.(p.x, p.y); }
+      else if (e.timeStamp - last < 60) this.scene?.fling?.(clamp(vx, -4000, 4000), clamp(vy, -4000, 4000));
     };
     const wheel = (e: WheelEvent) => { e.preventDefault(); const b = box(); this.scene?.pinch?.(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top); };
     for (const [n, f] of [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['wheel', wheel]] as [string, (e: never) => void][]) {

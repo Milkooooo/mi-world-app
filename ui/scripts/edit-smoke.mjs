@@ -216,11 +216,12 @@ async function swipe(sel, dir = 1, { far = 0.6, drop = true } = {}) {
   if (drop) await touch('touchEnd');
 }
 /** 在纵览画面里点一样东西：不写编号就点离屏幕中间最近、正对着人的那个 */
-const tapScene = async (id) => {
-  const s = await page.evaluate((id) => {
+const spotOf = (id) => page.evaluate((id) => {
     const all = window.__miScene.probe().spots || [], ok = all.filter((s) => s.x > 40 && s.x < innerWidth - 40 && s.y > 150 && s.y < innerHeight - 170 && (s.front === undefined || s.front > 0.8));
     return id ? all.find((s) => s.id === id) : ok.sort((a, b) => Math.hypot(a.x - innerWidth / 2, a.y - innerHeight / 2) - Math.hypot(b.x - innerWidth / 2, b.y - innerHeight / 2))[0];
   }, id);
+const tapScene = async (id) => {
+  const s = await spotOf(id);
   if (s) await page.touchscreen.tap(s.x, s.y); else check('画面里有东西可点', false, id || '');
 };
 const has = (sel, cls) => page.evaluate(([s, c]) => !!document.querySelector(s)?.classList.contains(c), [sel, cls]);
@@ -896,7 +897,7 @@ check('空抽屉也说一声', /还没有档案/.test((await texts('.cab-tray .e
 /* ---------- 9 纵览模式：宇宙、星系、时光隧道、卡牌塔、图书馆 ---------- */
 async space() {
 const sc = () => page.evaluate(() => { const p = window.__miScene?.probe(); if (p) delete p.spots; return p; });
-const ready = (kind) => until((k) => { const p = window.__miScene?.probe(); return p && p.kind === k && p.fade === 1; }, kind, 8000);
+const ready = (kind) => until((k) => { const p = window.__miScene?.probe(); return p && p.kind === k && p.fade === 1 && !window.__miScene.stage.swap; }, kind, 8000);
 const card = () => page.evaluate(() => document.querySelector('.sc-card h2')?.firstChild.textContent || null);
 const active = () => page.evaluate(() => document.querySelector('.page.active')?.id);
 const go = (id) => page.click(`.bottom .nav[data-go="${id}"]`);
@@ -946,13 +947,17 @@ await page.selectOption('.sc-pick select', 'p2');
 check('换个项目看', (await ready('people')) && (await until(() => window.__miScene.probe().count === 6)), JSON.stringify(await sc()));
 await go('archivePage');
 check('档案馆是图书馆', (await ready('archive')) && (await sc()).at === 0);
-await page.selectOption('.sc-pick select', 'all'); await ready('archive'); await settle(900);
+await page.selectOption('.sc-pick select', 'all'); await until(() => window.__miScene.probe().books === 36); await ready('archive'); await settle(900);
 check('章节一排书架，一章一本', (await sc()).books === 36, JSON.stringify(await sc()));
 await tapScene(); await until(() => window.__miScene.probe().k > 0.98); 
 check('抽一本出来翻开', !!(await sc()).on && (await sc()).k > 0.98 && !!(await page.$('.sc-card.slim')), JSON.stringify(await sc()));
 await shot('m9-5-library');
 await page.click('.sc-main'); await page.waitForSelector('dialog.record[open]'); check('看全文', /潮声/.test((await texts('dialog.record[open]'))[0])); await back(); await until(() => !document.querySelector('dialog[open]'));
 await back(); await until(() => window.__miScene.probe().k < 0.02); check('返回键把书放回去', !(await sc()).on && (await sc()).kind === 'archive');
+const bk = await spotOf(); await touch('touchStart', bk.x, bk.y);
+await Promise.all([page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 900); }), settle(60).then(() => touch('touchEnd'))]);
+check('画面卡住的时候点一下，也算点到', await until(() => window.__miScene.probe().on), JSON.stringify(await sc()));
+await back(); await until(() => window.__miScene.probe().k < 0.02);
 await page.click('[data-case="threads"]'); await until(() => document.querySelector('[data-case="threads"].on')); await settle(900);
 check('点铭牌走到那一排', (await sc()).books === 1, JSON.stringify(await sc()));
 await page.click('.sc-exit'); await until(() => !document.querySelector('.space')); await settle(500);
