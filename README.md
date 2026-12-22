@@ -32,7 +32,7 @@ assets/                   图标与启动图源文件（八芒星）
 scripts/fetch-builtin.mjs 打包前把云端启用版本更新进 www/builtin
 scripts/check.mjs         打包前体检（含“钥匙文件不准进仓库”）
 scripts/shell-smoke.mjs   外壳自动化测试（首次启动 / 新版本 / 断网 / 坏版本 / 返回键 / 系统栏 / 安装包更新）
-android/app/src/main/java/com/miworld/archive/MiShellPlugin.java  原生小插件：系统栏上色、下载并安装新安装包
+android/app/src/main/java/com/miworld/archive/MiShellPlugin.java  原生小插件：系统栏上色、下载并安装新安装包、震动反馈（0.15.0 起）
 supabase/functions/mi-world-apk/  云端安装包接口（已部署到 Supabase；改了要重新部署）
 supabase/functions/mi-world-release/  云端界面版本接口（正式 / 测试渠道；已部署）
 ui/                       阶段 1 的 React 新界面（Vite + TypeScript）

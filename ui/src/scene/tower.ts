@@ -11,6 +11,7 @@ import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
 import { add, dotCloud, frame4, hsl, makeCard, makeMesh, makeProg, makeTex, mixM, mulS, norm, putTex, QUAD, type V3 } from './gl';
 import { board, face } from './paint';
+import { useMi } from '../store';
 import { ease, type Host, type Label, type Scene, type Stage } from './stage';
 
 const R = 2.15, W = 0.5, H = 0.722, STEP = 0.72, RISE = 0.2, TW = 144, TH = 208, MAX = 256;
@@ -41,18 +42,27 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   let mips = false;
   const paint = (i: number) => {
     const x = list[i];
-    face(c2, TW, TH, { ...x, img: imgs.get(x.c.id) });
+    face(c2, TW, TH, { ...x, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) });
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, TW, TH, 1, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     mips = true;
   };
-  const byCover = new Map(list.map((x, i) => [idx.cover.get(x.c.id), i] as const).filter((x): x is [string, number] => !!x[0]));
   let gone = false;
-  const stop = watchCovers(a.ownerId, [...byCover.keys()], (image, src) => {
-    const i = byCover.get(image)!, im = new Image();
-    im.onload = () => { if (gone) return; imgs.set(list[i].c.id, im); todo.push(i); if (on === i) paintBig(i); };
-    im.src = src;
-  });
+  /** 每张卡现在画的是哪张图、怎么取景 */
+  const drawn = new Map<number, string>();
+  const markOf = (id: string) => idx.cover.get(id) + JSON.stringify(idx.frame.get(id) || 0);
+  const watch = (which: number[]) => {
+    const byCover = new Map(which.map((i) => [idx.cover.get(list[i].c.id), i] as const).filter((x): x is [string, number] => !!x[0]));
+    for (const i of which) drawn.set(i, markOf(list[i].c.id));
+    return watchCovers(a.ownerId, [...byCover.keys()], (image, src) => {
+      const i = byCover.get(image)!, im = new Image();
+      im.onload = () => { if (gone || idx.cover.get(list[i].c.id) !== image) return; imgs.set(list[i].c.id, im); todo.push(i); if (on === i) paintBig(i); };
+      im.src = src;
+    });
+  };
+  const stops = [watch(list.map((_, i) => i))];
+  // 在这儿把卡拿起来换了封面：塔上那张跟着换
+  stops.push(useMi.subscribe((s, was) => { if (s.photoRev !== was.photoRev) stops.push(watch(list.map((_, i) => i).filter((i) => drawn.get(i) !== markOf(list[i].c.id)))); }));
 
   const inst = new Float32Array(n * 8);
   list.forEach((x, i) => inst.set([...x.pos, x.g, i, x.hue / 360, i * 0.37, 1], i * 8));
@@ -73,7 +83,7 @@ c+=hc*smoothstep(.022,0.,abs(d+.012))*.75;float dist=length(uE-w);c*=mix(1.,.3,s
   const hi = Math.max(-1.3, bottom / 2), lo = Math.min(hi, bottom + 1.1);
   let yaw = 0.35, y = hi, ty: number | null = null, tyaw: number | null = null, vy = 0, vyaw = 0, held = false, zoom = 1, tz = 1, on = -1, last = -1, up = 0, swing = 0, grow = motionLevel() === 'full' ? 0 : 2, dragged = 0;
   const dist = () => (R + 0.72) / (0.483 * Math.min(1, st.w / st.h)) * zoom;
-  const paintBig = (i: number) => { const x = list[i]; face(bigC, ...BIG, { ...x, img: imgs.get(x.c.id) }); putTex(gl, bigTex, bigCv); };
+  const paintBig = (i: number) => { const x = list[i]; face(bigC, ...BIG, { ...x, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) }); putTex(gl, bigTex, bigCv); };
   const goTo = (i: number) => { const x = list[i]; ty = x.y; const turn = Math.PI * 2; tyaw = x.g + Math.round((yaw - x.g) / turn) * turn; vy = vyaw = 0; };
 
   const scene: Scene = {
@@ -140,7 +150,7 @@ c+=hc*smoothstep(.022,0.,abs(d+.012))*.75;float dist=length(uE-w);c*=mix(1.,.3,s
       on = k2; for (const l of labels) l.hide = on >= 0;
     },
     step(d) { if (n) host.pick({ table: 'characters', id: list[((on < 0 ? 0 : on + d) + n) % n].c.id }); },
-    drop() { gone = true; stop(); card.drop(); mesh.drop(); dust.drop(); gl.deleteProgram(prog.p); gl.deleteTexture(tex); gl.deleteTexture(bigTex); },
+    drop() { gone = true; for (const f of stops) f(); card.drop(); mesh.drop(); dust.drop(); gl.deleteProgram(prog.p); gl.deleteTexture(tex); gl.deleteTexture(bigTex); },
     probe: () => ({ kind: 'people', count: n, on: on >= 0 ? list[on].c.id : null, yaw, y, spots: list.map((x) => ({ id: x.c.id, ...st.project(x.pos), front: Math.cos(x.g - yaw) })) }),
   };
   if (id) scene.focus(id);

@@ -197,7 +197,7 @@ export function TableSection({ table, pid, tabs }: { table: string; pid?: string
       <p className="muted small count-line">{rows.length} 份{dq || active ? '（已筛选）' : ''}</p>
       <div className="stack archive-list" key={picked}>
         {rows.slice(0, shown).map((r) => <ArchiveCard key={String(r.id)} table={table} row={r} terms={terms} />)}
-        {!rows.length && <Empty>{dq || active ? '没有符合条件的档案' : '这一类还没有档案'}</Empty>}
+        {!rows.length && <Empty kind={dq || active ? 'search' : 'archive'}>{dq || active ? '没有符合条件的档案' : '这一类还没有档案'}</Empty>}
       </div>
       {rows.length > limit && <button className="wide more" onClick={() => setLimit(limit + PAGE)}>再看 {Math.min(PAGE, rows.length - limit)} 份（还剩 {rows.length - limit}）</button>}
     </>

@@ -7,6 +7,7 @@ import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickT
 import { recentSearches, rememberSearch } from '../lib/recent';
 import { LookAround } from '../scene/Overview';
 import { useMi } from '../store';
+import { Empty } from '../views/lists';
 import { Shelf } from '../views/Shelf';
 import { SortButton, SortGrid } from '../views/Sortable';
 import { Counter, SplitTitle } from '../motion/anime';
@@ -105,7 +106,7 @@ export function HomePage() {
       <m.div variants={listV} initial="hidden" animate="show" key={ready ? 'ready' : 'wait'}>
         <SortGrid scope={scope} rows={projects} className="grid" render={(p) => <ProjectCard key={p.id} p={p} />}>
         {!ready && !projects.length && [0, 1].map((i) => <div key={i} className="card project-card skeleton-card" aria-hidden="true"><span className="shimmer-block w60" /><span className="shimmer-block w90" /><span className="shimmer-block w40" /></div>)}
-        {ready && !projects.length && <div className="empty">{filter ? '没有找到这个世界' : '还没有世界项目，从第一个故事开始吧'}</div>}
+        {ready && !projects.length && <Empty kind={filter ? 'search' : 'book'}>{filter ? '没有找到这个世界' : '还没有世界项目，从第一个故事开始吧'}</Empty>}
         </SortGrid>
       </m.div>
 
@@ -127,7 +128,7 @@ export function HomePage() {
             ))}
           </>
         ) : (
-          <div className="empty">{ready ? '目前没有待核对修改' : '…'}</div>
+          <Empty kind={ready ? 'clear' : undefined}>{ready ? '目前没有待核对修改，都对得上' : '…'}</Empty>
         )}
       </div>
     </>

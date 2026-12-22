@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { burstAt } from './burst';
 import { markBusy } from './busy';
 import { motionLevel, moving } from './level';
+import { buzz } from './haptic';
 import { clamp, Spring } from './spring';
 
 /** 哪些卡正翻着面（或正在翻）：背面只给它们画 */
@@ -145,6 +146,7 @@ export function flip(el: HTMLElement, dir = 1) {
   const l = live(el);
   showBack(l.key, true);
   const base = Math.round(l.turn.x / 180) * 180;
+  buzz('tap');
   settleTurn(l, base + 180 * dir);
 }
 export function unflip(el: HTMLElement) { if (el.classList.contains('turned')) flip(el, -1); }
@@ -204,6 +206,7 @@ function drop(done: boolean) {
     quiet = performance.now() + 80;
     const go = (h.px - h.x0) / Math.min(h.w, 260), far = Math.abs(go) > 0.3 || (Math.abs(h.vx) > 0.35 && Math.sign(h.vx) === Math.sign(go));
     letDown(l);
+    if (done && far) buzz('tap');
     settleTurn(l, h.from + (done && far ? Math.sign(go) * 180 : 0));
   } else if (l) letDown(l);
 }

@@ -30,7 +30,7 @@ export function TimelineLanes({ projectId, worldId, onWorld }: { projectId: stri
   const loose = by.get('');
   const shown = useProgressive(worlds.length, 2, 3);
   const warm = useIdleCount(worlds.length + 1);
-  if (!events.length) return <Empty>当前筛选没有剧情节点</Empty>;
+  if (!events.length) return <Empty kind="timeline">当前筛选没有剧情节点</Empty>;
   const one = worldId !== 'all', solo = one || worlds.length + (loose ? 1 : 0) === 1;
   return (
     <>

@@ -59,9 +59,11 @@ await ctx.route('**/*', async r => {
 // 模拟原生外壳插件：记录外壳要求的系统栏颜色
 await ctx.addInitScript(() => {
   window.__barsCalls = [];
+  window.__buzz = [];
   window.__apk = { calls: [], mode: 'installing', listeners: [] };
-  window.Capacitor = { isNativePlatform: () => false, Plugins: { MiShell: {
+  window.Capacitor = { isNativePlatform: () => localStorage.getItem('t_native') === '1', Plugins: { MiShell: {
     setBarsColor: o => { window.__barsCalls.push(o); return Promise.resolve(); },
+    haptic: o => { window.__buzz.push(o.kind); return o.kind === 'tick' ? Promise.reject(new Error('震不了')) : Promise.resolve(); },
     getAppInfo: () => Promise.resolve({ versionCode: 100, versionName: '0.13.0+7', canInstall: true, sdk: 36 }),
     addListener: (ev, cb) => { window.__apk.listeners.push(cb); return { remove() { window.__apk.listeners = window.__apk.listeners.filter(f => f !== cb); } }; },
     installApk: o => { window.__apk.calls.push(o); window.__apk.listeners.forEach(cb => cb({ loaded: 50, total: 100 })); return new Promise(r => setTimeout(() => r({ status: window.__apk.mode }), 400)); },
@@ -231,6 +233,12 @@ if (live) {
   s = await state();
   check('真实云端：下载并解码启用版本', s.toastShown && /已下载好/.test(s.toast || ''), s.toast);
 }
+
+// 震动：装在手机里才有这个开关；界面说一声哪种手感就转给原生，震不了也不报错
+check('在浏览器里打开时没有震动', await page.evaluate(() => typeof window.__MI_SHELL__.haptic === 'undefined'));
+await page.evaluate(() => localStorage.setItem('t_native', '1'));
+await page.reload(); await settle(1500);
+check('装在手机里能震，震不了也不出错', await page.evaluate(async () => { window.__MI_SHELL__.haptic('done'); window.__MI_SHELL__.haptic('tick'); await new Promise(r => setTimeout(r, 100)); return window.__buzz.join() === 'done,tick'; }));
 
 const unexpected = errors.filter(e => !/故意弄坏的(界面|测试版)/.test(e));
 check('没有意外脚本错误', unexpected.length === 0, unexpected.slice(0, 3).join(' | '));

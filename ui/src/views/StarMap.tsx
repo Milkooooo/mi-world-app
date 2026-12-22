@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Icon } from '../components/Icon';
 import { CATS, CAT_ORDER, type Cat, type Graph } from '../lib/graph';
 import { useMi } from '../store';
+import { Empty } from './lists';
 import { StarCard } from './starmap/Card';
 import { createStarMap, prepareStarMap, type Focus, type StarMapHandle } from './starmap/engine';
 
@@ -60,7 +61,7 @@ export function StarMap({ graph, kind, empty }: { graph: Graph; kind: string; em
   }, [full]);
 
   const close = useCallback(() => setFocus(null), []);
-  if (!graph.nodes.length) return <div className="empty">{empty}</div>;
+  if (!graph.nodes.length) return <Empty kind={kind === '人物关系' ? 'people' : 'worlds'}>{empty}</Empty>;
 
   const cats = CAT_ORDER.map((c) => ({ c, n: graph.edges.filter((e) => e.cat === c).length })).filter((x) => x.n);
   const camps = graph.groups.filter((g) => g.label);

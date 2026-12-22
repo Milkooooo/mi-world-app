@@ -229,6 +229,7 @@ dialog.closing::backdrop { animation: mi-fade-out .19s ease forwards; }
   dialog[open] { animation-name: mi-sheet-in; animation-duration: .36s; }
   dialog.closing { animation-name: mi-sheet-out; }
   .grab { display: grid; place-items: center; position: sticky; top: -24px; height: 24px; margin: -24px -20px 0; touch-action: none; z-index: 3; cursor: grab; }
+  .grab::before { content: ""; position: absolute; inset: 0 0 -8px; z-index: -1; background: linear-gradient(var(--p) 58%, transparent); pointer-events: none; } /* 往下翻时，字从小横条后面过去，不叠在一起 */
   .grab span { width: 42px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--m) 45%, transparent); }
   .dhead { touch-action: none; }
 }
@@ -755,16 +756,17 @@ dialog.cmdk { padding-top: 18px; }
 :root[data-mi-motion="off"] .hit { animation: none; }
 
 /* ───────── M4：提修改 / 排顺序 / 参考图 ───────── */
-/* 底部轻提示：在最顶层，弹层开着也看得见 */
+/* 底部轻提示：在最顶层，弹层开着也看得见；几条一起来就往上叠，只有提示本身接手指，旁边照样能点 */
 .toast { position: fixed; inset: auto 0 calc(92px + env(safe-area-inset-bottom)) 0; width: fit-content; max-width: min(88vw, 460px); height: auto; margin: 0 auto; padding: 0; border: 0; background: none; overflow: visible; pointer-events: none; z-index: 90; }
-.toast:not(.ok, .bad, .info) { display: none; }
-.toast-in { display: flex; align-items: center; gap: 9px; padding: 11px 16px 11px 12px; border-radius: 18px; background: var(--t); color: var(--bg); font-size: 13.5px; line-height: 1.5; box-shadow: var(--strong-shadow); animation: mi-toast-in .34s cubic-bezier(.2, 1.3, .4, 1); }
+.toast.up { inset: calc(12px + env(safe-area-inset-top)) 0 auto 0; }
+.toast:popover-open { display: grid; justify-items: center; gap: 7px; }
+.toast-in { display: flex; align-items: center; gap: 9px; padding: 11px 16px 11px 12px; border-radius: 18px; background: var(--t); color: var(--bg); font-size: 13.5px; line-height: 1.5; box-shadow: var(--strong-shadow); pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.toast-in:not(:last-child) { opacity: .86; }
 .toast-in svg { flex: none; }
 .toast-in svg path { stroke-dasharray: 30; animation: mi-draw .5s .12s ease-out backwards; }
-.toast.leaving .toast-in { opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .18s; }
-@keyframes mi-toast-in { from { opacity: 0; transform: translateY(18px) scale(.94); } }
+.toast-in.bad svg { color: #ffb3a8; }
+:root[data-mi-theme="night"] .toast-in.bad svg { color: #a8324a; }
 @keyframes mi-draw { from { stroke-dashoffset: 30; } }
-:root[data-mi-motion="off"] .toast-in, :root[data-mi-motion="off"] .toast-in svg path { animation: none; }
 
 /* 栏目旁边的小铅笔、卡片上的修改按钮、等核对提示 */
 .pencil { display: inline-grid; place-items: center; width: 34px; height: 30px; margin: -9px 0 -9px 1px; padding: 0; border: 0; background: transparent; color: var(--m); opacity: .75; vertical-align: middle; }

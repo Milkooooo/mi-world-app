@@ -12,12 +12,15 @@ const LOOK: Record<string, { skin: Skin; ring?: boolean; glow?: boolean; dash?: 
 };
 export const moonsOf = (events: number) => (events > 30 ? 3 : events > 8 ? 2 : events > 0 ? 1 : 0);
 
+/** 这颗星球是什么颜色（和星图、纵览里那颗一致） */
+export function planetHue(w: World): [number, number] { const [hue, sat] = WORLD_HUE[worldGroupKey(w)] || [230, 20]; return [hue + (hueOf(String(w.id)) % 25) - 12, sat]; }
+
 export function Planet({ w, moons = 0, className = '' }: { w: World; moons?: number; className?: string }) {
-  const g = worldGroupKey(w), look = LOOK[g] || LOOK.待考古与未归类, [hue, sat] = WORLD_HUE[g] || [230, 20], n = hueOf(String(w.id));
+  const g = worldGroupKey(w), look = LOOK[g] || LOOK.待考古与未归类, [hue, sat] = planetHue(w), n = hueOf(String(w.id));
   useSkin(look.skin);
   return (
     <span className={`planet ${look.skin}${look.glow ? ' glow' : ''}${look.dash ? ' dash' : ''} ${className}`} aria-hidden="true"
-      style={{ ['--h' as string]: hue + (n % 25) - 12, ['--s' as string]: sat + '%', ['--at' as string]: -(n % 100) + '%', ['--tip' as string]: ((n % 40) - 26) + 'deg' }}>
+      style={{ ['--h' as string]: hue, ['--s' as string]: sat + '%', ['--at' as string]: -(n % 100) + '%', ['--tip' as string]: ((n % 40) - 26) + 'deg' }}>
       {look.ring && <i className="pl-ring" />}
       <i className="pl-ball"><i className="pl-strip" /></i>
       {look.ring && <i className="pl-ring near" />}

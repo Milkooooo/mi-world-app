@@ -3,6 +3,7 @@
 // · 浮起来的是卡片的替身（放在最顶层，只动 transform），原位留一个虚线框，其余卡片滑开让位。
 // · 换位按卡片“排好后的位置”算，不看动画途中的样子，所以不会来回抖。
 // · 拖到上下边缘自动滚动；来电、切后台、手势被系统抢走就放回原样。
+import { buzz } from '../motion/haptic';
 import { flushSync } from 'react-dom';
 import { markBusy } from '../motion/busy';
 import { letGo } from '../motion/feel';
@@ -116,7 +117,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     p.el.classList.add('sort-hole');
     box.classList.add('sorting');
     try { box.setPointerCapture(p.id); } catch { /* 抓不住也能用，手指别出容器就行 */ }
-    try { navigator.vibrate?.(14); } catch { /* 没有震动也没关系 */ }
+    buzz('thud');
     hooks.start(id);
     place();
     live.raf = requestAnimationFrame(edge);
@@ -138,6 +139,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     const next = ids.slice();
     next.splice(to, 0, next.splice(from, 1)[0]);
     const seen = new Map(ids.map((id, i) => [id, kids()[i].getBoundingClientRect()]));
+    buzz('tick');
     held().classList.remove('sort-hole');
     flushSync(() => hooks.move(next));
     held().classList.add('sort-hole');
@@ -186,6 +188,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     cancelAnimationFrame(g.raf);
     try { if (p) box.releasePointerCapture(p.id); } catch { /* 已经放开了 */ }
     quietUntil = performance.now() + 160;
+    buzz('tap');
     box.classList.remove('sorting');
     const done = () => { el?.classList.remove('sort-hole'); g.ghost.remove(); };
     const r = el?.getBoundingClientRect();

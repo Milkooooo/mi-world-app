@@ -1,6 +1,7 @@
 // 可复用的列表：人物墙、世界线分组、CP 墙（时间线在 views/timeline）。全局页和项目页共用。
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { Rice, type RiceKind } from '../components/Rice';
 import type { Archive, Character, Relationship, Row, World } from '../data/types';
 import { projectLabel, projectRank, projectsInOrder, withUserOrder } from '../lib/derive';
 import { findFactions } from '../lib/factions';
@@ -27,7 +28,8 @@ export function ProjectSelect({ value, onChange, label = '世界项目' }: { val
   );
 }
 
-export const Empty = ({ children }: { children: React.ReactNode }) => <div className="empty">{children}</div>;
+/** 空页面：小饭团在忙 + 一句话（kind 不写就只有一句话） */
+export const Empty = ({ children, kind }: { children: React.ReactNode; kind?: RiceKind }) => <div className={'empty' + (kind ? ' with-rice' : '')}>{kind && <Rice kind={kind} />}<span>{children}</span></div>;
 
 const match = (q: string, ...xs: unknown[]) => !q || xs.some((x) => (Array.isArray(x) ? x.join(' ') : String(x ?? '')).toLocaleLowerCase().includes(q));
 
@@ -114,7 +116,7 @@ export function PeopleGrid({ projectId, q }: { projectId: string; q: string }) {
             </section>
           );
         })}
-        {!total && <Empty>{q ? '没有找到这个人物' : '这里还没有人物'}</Empty>}
+        {!total && <Empty kind={q ? 'search' : 'people'}>{q ? '没有找到这个人物' : '这里还没有人物'}</Empty>}
       </div>
     </>
   );
@@ -134,7 +136,7 @@ export function WorldGroups({ projectId }: { projectId: string }) {
   const worlds = rowsOf<World>(a, 'worlds').filter((w) => all || w.project_id === projectId);
   const groups = WORLD_GROUPS.map((g) => [g, withUserOrder(worlds.filter((w) => worldGroupKey(w) === g), a?.sortPrefs, 'worlds', projectId + ':' + g, (w) => (all ? rank(w.project_id) : '') + w.name)] as const).filter(([, xs]) => xs.length);
   const shown = useProgressive(groups.length, 1, 1);
-  if (!groups.length) return <Empty>这里还没有世界线</Empty>;
+  if (!groups.length) return <Empty kind="worlds">这里还没有世界线</Empty>;
   return (
     <>
       {worlds.length > 1 && <p className="muted small count-line">长按在同一组里拖动，横着划一下翻面</p>}
@@ -167,7 +169,7 @@ export function CPGrid({ projectId, q }: { projectId: string; q: string }) {
         {scope && rels.length > 1 && <SortButton scope={scope} title="CP 与关系" items={() => rels.map((r) => ({ id: r.id, name: r.name, sub: String(r.current_stage || '') }))} />}
       </SortBar>
       <SortGrid scope={scope} rows={rels} shown={shown} className="cp-grid" render={(r) => <RelationshipCard key={r.id} r={r} />}>
-        {!rels.length && <Empty>{q ? '没有找到这段关系' : '这里还没有记录 CP 与关系'}</Empty>}
+        {!rels.length && <Empty kind={q ? 'search' : 'ties'}>{q ? '没有找到这段关系' : '这里还没有记录 CP 与关系'}</Empty>}
       </SortGrid>
     </>
   );

@@ -1,7 +1,7 @@
 // 卡片列表要用的“汇总数”：每份档案快照只算一次（WeakMap 缓存），列表里每张卡直接查表，
 // 不用每张卡都把整张关系表、状态表从头翻一遍。
 import type { Archive, Character, Relationship } from '../data/types';
-import { loadCoverPicks, pickCovers } from './covers';
+import { frameOf, loadCoverPicks, pickCovers, type Frame } from './covers';
 import { rowsOf } from './lookup';
 
 export type CardIndex = {
@@ -11,6 +11,8 @@ export type CardIndex = {
   photos: Map<string, number>;
   /** 人物 → 拿哪张参考图当头像 */
   cover: Map<string, string>;
+  /** 人物 → 自己调过的取景（没调过就没有） */
+  frame: Map<string, Frame>;
   /** 世界线 → 剧情节点数 */
   eventsPerWorld: Map<string, number>;
 };
@@ -22,7 +24,10 @@ function countPhotos(a: Archive, idx: CardIndex) {
   const images = rowsOf(a, 'character_reference_images');
   idx.photos = new Map();
   for (const img of images) bump(idx.photos, img.character_id);
-  idx.cover = pickCovers(images, loadCoverPicks(a.ownerId));
+  const picks = loadCoverPicks(a.ownerId);
+  idx.cover = pickCovers(images, picks);
+  idx.frame = new Map();
+  for (const [who, p] of Object.entries(picks)) { const f = frameOf(p); if (f && idx.cover.get(who) === p.id) idx.frame.set(who, f); }
 }
 /** 参考图增减了、或者换了卡面：只重算图片这一块 */
 export function recountPhotos(a: Archive) {
@@ -31,7 +36,7 @@ export function recountPhotos(a: Archive) {
 }
 
 export function cardIndex(a: Archive | null): CardIndex {
-  const empty: CardIndex = { relCount: new Map(), photos: new Map(), cover: new Map(), eventsPerWorld: new Map() };
+  const empty: CardIndex = { relCount: new Map(), photos: new Map(), cover: new Map(), frame: new Map(), eventsPerWorld: new Map() };
   if (!a) return empty;
   const hit = cache.get(a);
   if (hit) return hit;

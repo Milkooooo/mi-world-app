@@ -7,13 +7,13 @@
  *     界面分两个渠道：正式版（默认）和测试版（自己选了“试试看”才用，随时能切回来）。
  *     安装包本身（原生那层）有新版时，查 mi-world-apk，App 里一键下载并调起系统安装。
  *  3. 兜底：云端界面启动失败时，自动退回安装包自带版本，并暂时屏蔽那个坏版本。
- *  4. 原生手感：启动图、系统栏不压住界面且颜色跟随星夜/云笺主题、安卓返回键。
+ *  4. 原生手感：启动图、系统栏不压住界面且颜色跟随星夜/云笺主题、安卓返回键、震动反馈（界面说一声“哪种手感”，手机来震）。
  *
  * 界面本身（登录、同步、离线快照、编辑）全部由云端界面包负责，外壳不碰任何资料。
  */
 'use strict';
 (function () {
-  const SHELL_VERSION = '0.14.1';
+  const SHELL_VERSION = '0.15.0';
   const RELEASE_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-release';
   const APK_URL = 'https://wkcdgzdqidzsnudvqcdu.supabase.co/functions/v1/mi-world-apk';
   const BUILTIN_URL = 'builtin/bundle.json';
@@ -460,6 +460,9 @@
     }
     if (Plugins.App) Plugins.App.minimizeApp().catch(() => {});
   }
+
+  // 震动反馈：界面调 __MI_SHELL__.haptic('tick' | 'tap' | 'thud' | 'done' | 'nope')。没有这个函数 = 这个外壳不会震，界面就不显示开关
+  if (isNative && Plugins.MiShell) window.__MI_SHELL__.haptic = kind => { Promise.resolve(Plugins.MiShell.haptic({ kind })).catch(() => {}); };
 
   if (isNative && Plugins.App) {
     Plugins.App.addListener('backButton', handleBack);

@@ -8,6 +8,7 @@ import { tieColor } from '../components/Knot';
 import { byStoryOrder, relationshipMembers, rowBy, rowsOf } from '../lib/lookup';
 import { presentAt, talesOf, tiesOf } from '../lib/people';
 import { burstAt } from '../motion/burst';
+import { buzz } from '../motion/haptic';
 import { useBack } from '../motion/feel';
 import { useMi } from '../store';
 
@@ -26,7 +27,7 @@ function Back({ table, id }: { table: string; id: string }) {
     <div className="card-back" data-back={table}>
       <span className="cb-weave" aria-hidden="true" />
       {table === 'characters' ? <PersonBack a={a} c={row as Character} /> : table === 'worlds' ? <WorldBack a={a} w={row as World} /> : table === 'timeline_events' ? <EventBack a={a} e={row as TimelineEvent} /> : <TieBack a={a} r={row as Relationship} />}
-      <button className={'cb-fav' + (fav ? ' on' : '')} aria-pressed={fav} aria-label={fav ? '取消收藏' : '收藏'} onClick={(e) => { e.stopPropagation(); if (toggle(table, id)) burstAt(e.currentTarget, { bits: ['star', 'spark'], hue: 44, n: 14 }); }}><Icon name="star" size={16} /></button>
+      <button className={'cb-fav' + (fav ? ' on' : '')} aria-pressed={fav} aria-label={fav ? '取消收藏' : '收藏'} onClick={(e) => { e.stopPropagation(); buzz('tap'); if (toggle(table, id)) burstAt(e.currentTarget, { bits: ['star', 'spark'], hue: 44, n: 14 }); }}><Icon name="star" size={16} /></button>
     </div>
   );
 }

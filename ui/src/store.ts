@@ -6,12 +6,14 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
 import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
-import { saveCoverPick } from './lib/covers';
+import { saveCoverPick, type CoverPick } from './lib/covers';
 import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
 import { recountPhotos } from './lib/indexes';
 import { forgetIndex, rowBy } from './lib/lookup';
+import { buzz } from './motion/haptic';
 import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
+import { reveal } from './motion/reveal';
 import { warmIndex } from './lib/search';
 
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
@@ -37,6 +39,8 @@ type State = {
   archive: Archive | null;
   syncText: string;
   syncing: boolean;
+  /** 上一次同步成没成（顶栏的小勾、下拉同步要看） */
+  syncEnd: { ok: boolean; n: number } | null;
   stack: Route[];
   theme: Theme;
   readingSize: number;
@@ -61,7 +65,9 @@ type State = {
   deck: { ids: string[]; at: string } | null;
   /** 纵览模式：null 就是平时的档案模式 */
   overview: View | null;
-  toast: Toast | null;
+  /** 底部的轻提示，最多叠三条，新的在最下面 */
+  toasts: Toast[];
+  dropToast: (id: number) => void;
   setSettingsOpen: (v: boolean) => void;
   setSearchOpen: (v: boolean) => void;
   boot: () => Promise<void>;
@@ -74,12 +80,16 @@ type State = {
   openRecord: (table: string, id: string) => void;
   closeRecord: (all?: boolean) => void;
   toggleFavorite: (table: string, id: string) => boolean;
-  setTheme: (t: Theme) => void;
+  /** at：从屏幕上哪一点荡开 */
+  setTheme: (t: Theme, at?: { x: number; y: number }) => void;
   setReadingSize: (n: number) => void;
   setMotion: (m: MotionLevel) => void;
   setPeopleView: (v: PeopleView) => void;
-  /** 拿这张参考图当人物卡的头像（只存在这台手机上） */
-  setCover: (characterId: string, imageId: string) => void;
+  /** 正在给谁换封面；image：先摆上哪张来看 */
+  covering: { id: string; image?: string } | null;
+  openCover: (c: { id: string; image?: string } | null) => void;
+  /** 封面用哪张图、怎么取景（只存在这台手机上）；传 null = 交还给自动挑 */
+  setCover: (characterId: string, pick: CoverPick | null) => boolean;
   setDisplayName: (name: string) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   /** 换掉档案里的某几类，并在空闲时存进本机 */
@@ -99,6 +109,7 @@ type State = {
 
 let syncRun: Promise<void> | null = null;
 let toastSeq = 0;
+let syncSeq = 0;
 let photoRun: Promise<void> = Promise.resolve();
 /** 同一个列表连着拖几次：排着队存，只有最后一次算数 */
 const orderRuns = new Map<string, { n: number; busy: number; tail: Promise<unknown>; saved: SortPref[] }>();
@@ -136,6 +147,7 @@ export const useMi = create<State>((set, get) => {
     archive: null,
     syncText: '正在打开你的书房…',
     syncing: false,
+    syncEnd: null,
     stack: [HOME],
     theme: loadTheme(),
     readingSize: loadReadingSize(),
@@ -151,8 +163,9 @@ export const useMi = create<State>((set, get) => {
     photoRev: 0,
     editing: null,
     deck: null,
+    covering: null,
     overview: null,
-    toast: null,
+    toasts: [],
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     setSearchOpen: (searchOpen) => set({ searchOpen }),
 
@@ -185,7 +198,7 @@ export const useMi = create<State>((set, get) => {
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, overview: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, covering: null, overview: null, toasts: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -196,9 +209,11 @@ export const useMi = create<State>((set, get) => {
       syncRun = (async () => {
         set({ syncing: true });
         const a = get().archive;
+        let ok = false;
         try {
           if (!force && a?.complete && a.ownerId === owner) {
             if (await isUpToDate(a)) {
+              ok = true;
               set({ syncText: `档案已是最新 · 数据 ${revisionOf(a)}` });
               // 待核对修改和排序不动版本号，顺手看一眼有没有变
               const light = await pullLight().catch(() => null);
@@ -216,6 +231,7 @@ export const useMi = create<State>((set, get) => {
           dirty = null; // 整份新的马上就存，旧的那份不用再存了
           set({ archive: next });
           warmIndex(next);
+          ok = true;
           const saved = await writeArchive(next);
           set({ syncText: saved ? `已完整同步 · 数据 ${revisionOf(next)}` : `已完整同步 · 手机空间不足，没存进离线档案` });
         } catch (e) {
@@ -223,7 +239,7 @@ export const useMi = create<State>((set, get) => {
           const msg = (e as Error).message || String(e);
           set({ syncText: a?.complete ? `同步未完成，先用本机档案 · ${msg}` : `同步没成功 · ${msg}` });
         } finally {
-          set({ syncing: false });
+          set({ syncing: false, syncEnd: { ok, n: ++syncSeq } });
           syncRun = null;
         }
       })();
@@ -288,9 +304,9 @@ export const useMi = create<State>((set, get) => {
       return !has;
     },
 
-    setTheme(theme) {
-      set({ theme });
-      applyTheme(theme, get().readingSize);
+    setTheme(theme, at) {
+      if (theme === get().theme) return;
+      reveal(() => { set({ theme }); applyTheme(theme, get().readingSize); }, get().overview ? undefined : at);
     },
     setReadingSize(readingSize) {
       set({ readingSize });
@@ -301,19 +317,26 @@ export const useMi = create<State>((set, get) => {
       applyMotion(motion);
     },
     setPeopleView(peopleView) { set({ peopleView }); savePeopleView(peopleView); },
-    setCover(characterId, imageId) {
+    openCover(covering) { set({ covering }); },
+    setCover(characterId, pick) {
       const a = get().archive;
-      if (!a) return;
-      saveCoverPick(a.ownerId, characterId, imageId);
+      if (!a) return false;
+      const ok = saveCoverPick(a.ownerId, characterId, pick);
       recountPhotos(a);
       set((s) => ({ photoRev: s.photoRev + 1 }));
+      return ok;
     },
     async setDisplayName(name) {
       await updateUserMeta({ display_name: name.trim() });
       lastName.set(name.trim());
     },
 
-    notify(text, tone = 'ok') { set({ toast: { id: ++toastSeq, text, tone } }); },
+    notify(text, tone = 'ok') {
+      buzz(tone === 'bad' ? 'nope' : 'tap');
+      // 一模一样的话不叠第二条，换成新的重新计时
+      set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text), { id: ++toastSeq, text, tone }].slice(-3) }));
+    },
+    dropToast(id) { set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })); },
 
     patchArchive(part) {
       const a = get().archive;

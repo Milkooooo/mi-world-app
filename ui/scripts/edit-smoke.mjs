@@ -1,6 +1,6 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|big|shelf|space]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|big|shelf|space]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -11,6 +11,7 @@ import { bundleText } from './textzoom.mjs';
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
 const HEAVY = ['big', 'space'];
+const NEWER = PART === 'touch' || PART === 'cover'; // 这两段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -21,7 +22,7 @@ if (!PART) {
     c.on('close', (code) => ok({ code, out }));
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
-  await all(['shelf', 'cards', 'things', 'edit', 'photo', 'sort', 'group'], 4);
+  await all(['shelf', 'cards', 'things', 'cover', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
   await all([...HEAVY], 1);
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
@@ -59,7 +60,7 @@ if (PART === 'big') { // 字大、话又长：最容易撑破卡片
   DB.plot_threads = [{ id: 't1', project_id: 'p1', title: '对岸回应的人是谁', detail: '第一章结尾闪了三下的灯，还没有交代。', status: '前面已经铺好了，等着往下推进；这里的状态也可能写得很长很长', thread_type: '伏笔' }];
   DB.chapters = Array.from({ length: 24 }, (_, i) => ({ id: 'ch' + i, project_id: 'p1', world_id: 'w1', title: `第${i + 1}章 标题也很长很长，书脊上写不下就省掉`, chapter_type: '番外短篇', story_order: i, summary: '灯塔的灯闪了三下，有人在对岸回应。' }));
 }
-if (PART === 'cards' || PART === 'things') {
+if (PART === 'cards' || PART === 'things' || NEWER) {
   const ties = [['c01', 'c02', 'cp'], ['c01', 'c03', '宿敌'], ['c04', 'c01', '搭档']];
   DB.relationships.forEach((x, i) => { x.relation_kind = ties[i][2]; });
   DB.relationship_members = ties.flatMap(([a, b], i) => [a, b].map((character_id, k) => ({ id: 'm' + i + k, relationship_id: 'r' + (i + 1), character_id })));
@@ -135,7 +136,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, de
 await ctx.route('**/*', async (r) => {
   const req = r.request(), u = new URL(req.url()), method = req.method();
   if (u.hostname === 'app.local') {
-    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ body: bundleText(bundlePath, PART === 'big' ? 1.4 : undefined), contentType: 'application/json' });
+    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ body: bundleText(bundlePath, PART === 'big' || process.env.BIG_TEXT ? 1.4 : undefined), contentType: 'application/json' });
     const f = path.join(www, decodeURIComponent(u.pathname.slice(1)) || 'index.html');
     return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
   }
@@ -180,7 +181,12 @@ await ctx.route('**/*', async (r) => {
   }
   return json(r, 404, {});
 });
-await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () => false, Plugins: {} }; });
+if (NEWER) await ctx.addInitScript(() => { // 当成装在手机里：外壳要会震，才有震动开关
+  window.__buzz = [];
+  const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 2800 && window.__slow ? 30000 : ms, ...a); // 慢机器上点完第二下，第一条提示还得在
+  window.Capacitor = { isNativePlatform: () => true, Plugins: { MiShell: { setBarsColor: async () => {}, getAppInfo: async () => ({ versionCode: 1e9, versionName: '9.9.9', canInstall: true }), haptic: async ({ kind }) => { window.__buzz.push(kind); } } } };
+});
+else await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () => false, Plugins: {} }; });
 
 const page = await ctx.newPage();
 page.setDefaultTimeout(6000 * PATIENCE);
@@ -192,7 +198,7 @@ const settle = (ms) => page.waitForTimeout(ms);
 const shot = (name) => (SHOT ? page.screenshot({ path: path.join(SHOT, name + '.png') }) : null);
 const until = (f, arg, ms = 5000) => page.waitForFunction(f, arg, { timeout: ms * PATIENCE }).then(() => true, () => false);
 const texts = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent.trim()), sel);
-const toast = (re) => until((s) => new RegExp(s).test(document.querySelector('.toast .toast-in')?.textContent || ''), re.source);
+const toast = (re) => until((s) => [...document.querySelectorAll('.toast .toast-in')].some((e) => new RegExp(s).test(e.textContent)), re.source);
 const back = () => page.evaluate(() => window.__MI_SHELL__.back());
 const dialogs = () => page.evaluate(() => document.querySelectorAll('dialog[open]').length);
 
@@ -236,6 +242,24 @@ const has = (sel, cls) => page.evaluate(([s, c]) => !!document.querySelector(s)?
 const calm = () => until(() => !document.querySelector('.feeling, .flight, .burst, .landing, .ink, .tossed'), null, 6000);
 const order = (sel, key) => page.evaluate(([s, k]) => [...document.querySelectorAll(s)].map((e) => e.dataset[k]), [sel, key]);
 
+if (NEWER) { // 换封面要有图可换：画几张假的人像，脸都在上面三分之一的地方
+  const art = await page.evaluate(() => [[262, 1, 900, 1200], [205, -1, 900, 1200], [330, 1, 1200, 800], [35, -1, 800, 1200], [160, 1, 900, 1200]].map(([h, side, W, H]) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), u = H / 1200, x = W * (0.5 + side * 0.06);
+    const sky = g.createLinearGradient(0, 0, W * 0.3, H); sky.addColorStop(0, `hsl(${h} 46% 30%)`); sky.addColorStop(0.55, `hsl(${h + 24} 48% 56%)`); sky.addColorStop(1, `hsl(${h + 60} 60% 82%)`); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'hsl(45 90% 92% / .9)'; g.beginPath(); g.arc(W * (0.5 - side * 0.3), H * 0.16, 70 * u, 0, 7); g.fill();
+    for (let i = 0; i < 60; i++) { g.globalAlpha = 0.3 + ((i * 37) % 60) / 100; g.fillRect((i * 211) % W, (i * 137) % (H * 0.6), 4 * u, 4 * u); } g.globalAlpha = 1;
+    const e = (cx, cy, rx, ry, f, r = 0) => { g.fillStyle = f; g.beginPath(); g.ellipse(x + cx * u, cy * u, rx * u, ry * u, r, 0, 7); g.fill(); };
+    e(0, 520, 215, 330, `hsl(${h} 38% 22%)`); e(0, 1180, 330, 420, `hsl(${h} 34% 34%)`); e(0, 720, 62, 120, '#f0d3c4'); e(0, 470, 150, 185, '#f7e0d3'); e(0, 345, 172, 120, `hsl(${h} 40% 26%)`); e(-120 * side, 430, 46, 190, `hsl(${h} 40% 26%)`, 0.16 * side);
+    e(-58, 490, 21, 27, `hsl(${h} 60% 34%)`); e(58, 490, 21, 27, `hsl(${h} 60% 34%)`); e(-52, 482, 7, 8, '#fff'); e(64, 482, 7, 8, '#fff'); e(0, 580, 24, 7, '#c9837d'); e(0, 860, 90, 26, 'hsl(45 70% 70%)');
+    return { full: c.toDataURL('image/jpeg', 0.8), w: W, h: H };
+  }));
+  art.forEach((x, i) => {
+    const who = i < 4 ? 'c01' : 'c02', id = 'im' + (i + 1), storage_path = `${USER.id}/${who}/${id}.jpg`;
+    objects.set('character-references/' + storage_path, { type: 'image/jpeg', body: Buffer.from(x.full.split(',')[1], 'base64') });
+    DB.character_reference_images.push({ id, character_id: who, owner_id: USER.id, storage_path, angle: ['正脸', '侧脸', '服装', '全身', '正脸'][i], title: ['初登场', '回头', '夜航礼服', '甲板上', '合照'][i], is_primary: i === 0, archived: false, world_id: null, created_at: `2026-01-0${i + 1}T00:00:00Z` });
+    DB.character_reference_previews.push({ image_id: id, preview_data_uri: x.full });
+  });
+}
 await page.goto('http://app.local/index.html');
 await page.waitForSelector('#authPage input[type=email]');
 await page.fill('#authPage input[type=email]', USER.email);
@@ -600,10 +624,13 @@ await page.click('.undo-bar .textbtn');
 check('放回来', (await until(() => document.querySelectorAll('.photo-tile').length === 2)) && !(await page.$('.undo-bar')) && objects.size === 3);
 await page.click('.photo-tile:nth-child(2) .photo-frame');
 await page.waitForSelector('.lightbox-tools');
-const pick = page.locator('.lightbox-tools button', { hasText: /当卡面|卡面是它/ });
-if (await pick.isDisabled()) await page.click('.lightbox-nav button:last-child');
+const pick = page.locator('.lightbox-tools button', { hasText: /当封面|调封面/ });
+if (/调封面/.test(await pick.textContent())) await page.click('.lightbox-nav button:last-child');
+await until(() => [...document.querySelectorAll('.lightbox-tools button')].some((b) => /当封面/.test(b.textContent)));
 await pick.click();
-check('挑一张当卡面，人物卡头像马上换', (await toast(/人物卡上就用这张/)) && (await pick.isDisabled()) && (await page.evaluate(() => !!document.querySelector('[data-char="c01"] .face img'))));
+await page.waitForSelector('dialog.cover-pick[open] .cv-stage img');
+await page.click('.cv-foot .primary');
+check('挑一张当封面，人物卡头像马上换', (await toast(/封面换好了/)) && (await until(() => !document.querySelector('dialog.cover-pick[open]') && [...document.querySelectorAll('.lightbox-tools button')].some((b) => /调封面/.test(b.textContent)))) && (await page.evaluate(() => !!document.querySelector('[data-char="c01"] .face img'))));
 
 },
 
@@ -978,10 +1005,163 @@ check('手机画不了就留在档案模式，说一声', (await toast(/档案�
 },
 };
 
+/* ---------- 10 换封面，和散在各处的小反馈 ---------- */
+PARTS.touch = async () => {
+const A = '.page.active [data-char="c01"]';
+const buzzed = () => page.evaluate(() => window.__buzz.splice(0));
+await page.evaluate(() => localStorage.setItem('mi_flip_hint', '1'));
+
+/* 下拉同步 */
+check('同步好了，按钮打个勾再变回去', (await until(() => !document.querySelector('.icon.mark-ok'))) && (await page.isEnabled('[aria-label="同步档案"]')));
+const pull = async (from, far, steps = 12) => { await touch('touchStart', 200, from); for (let i = 1; i <= steps; i++) { await touch('touchMove', 200, from + (far * i) / steps); await settle(16); } };
+await buzzed();
+await pull(300, 50); await touch('touchEnd'); await settle(700);
+check('拉得不够就弹回去，不同步', (await page.getAttribute('.pull', 'data-step')) === 'pull' && !(await page.evaluate(() => document.querySelector('.page.active').style.transform)) && !(await has('.pull', 'show')));
+await pull(300, 180);
+check('拉够了会提示松手', (await page.getAttribute('.pull', 'data-step')) === 'ready' && /松手/.test((await texts('.pull small'))[0]) && (await page.evaluate(() => document.querySelector('.page.active').scrollTop)) === 0);
+await shot('m10-1-pull');
+calls = [];
+await touch('touchEnd');
+check('松手就去云端看一眼', (await until(() => document.querySelector('.pull').dataset.step === 'done')) && /最新/.test((await texts('.pull small'))[0]) && calls.includes('GET app_meta'), calls.join());
+await shot('m10-2-pulled');
+check('看完页面自己回去', await until(() => !document.querySelector('.pull.show') && !document.querySelector('.page.active').style.transform));
+check('拉到位、办成了，手上都有反应', ((b) => b.includes('tick') && b.includes('done'))(await buzzed()));
+await touch('touchStart', 200, 640); for (let i = 1; i <= 10; i++) { await touch('touchMove', 200, 640 - i * 30); await settle(16); } await touch('touchEnd');
+check('往上翻还是照常翻页', await until(() => document.querySelector('.page.active').scrollTop > 120));
+await settle(700);
+const was = await page.evaluate(() => document.querySelector('.page.active').scrollTop);
+await pull(300, 60);
+check('不在最顶上时往下划，是翻页不是同步', await until((y) => document.querySelector('.page.active').scrollTop < y - 20, was) && !(await has('.pull', 'show')));
+await touch('touchEnd'); await settle(500);
+await page.click('.bottom .nav[data-go="homePage"]');
+check('在这一页再点一下底栏，回到最顶上', await until(() => document.querySelector('.page.active').scrollTop === 0));
+await settle(300);
+network = 'offline';
+await pull(300, 180); await touch('touchEnd');
+check('没网就老实说没连上', await until(() => document.querySelector('.pull').dataset.step === 'bad' && document.querySelector('.icon.mark-bad')));
+network = 'online';
+await until(() => !document.querySelector('.pull.show'));
+
+/* 小饭团 */
+await page.evaluate(() => document.querySelector('.rice').scrollIntoView({ block: 'center' })); await settle(300);
+await page.click('.page.active .rice[data-rice="clear"]');
+check('空的地方有小饭团，戳一下会搭话', !!(await texts('.rice-say'))[0]);
+await shot('m10-3-rice');
+
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await page.selectOption('.page.active select', 'p1');
+await until((s) => document.querySelector(s), A);
+
+/* 提示叠放、划走 */
+await until(() => !document.querySelector('.toast-in'));
+await page.evaluate(() => { window.__slow = true; });
+await page.click(A); await page.waitForSelector('dialog.record[open] .album .photo-tile'); await settle(500);
+for (const n of [1, 2]) { await page.click(`.photo-tile:nth-child(${n}) .photo-frame`); await page.waitForSelector('.lightbox-tools'); await page.click('.lightbox-tools .toggle'); await toast(n === 1 ? /不再是重点/ : /设成重点/); await back(); await until(() => document.querySelectorAll('dialog[open]').length === 1); }
+const stack = await page.$$('.toast-in');
+check('几条提示会叠起来', stack.length === 2, stack.length);
+await shot('m10-8-toasts');
+check('弹层开着时提示在顶上，不压住按钮', await page.evaluate(() => { const b = document.querySelector('.toast').getBoundingClientRect(), d = document.querySelector('dialog.record').getBoundingClientRect(); return b.top >= 0 && b.top < d.top; }));
+check('弹层开着，提示也摸得到', await until(() => { const b = document.querySelector('.toast-in:last-child').getBoundingClientRect(); return !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('.toast-in'); }));
+const last = await center('.toast-in:last-child');
+await touch('touchStart', last.x, last.y); for (let i = 1; i <= 8; i++) { await touch('touchMove', last.x + i * 16, last.y); await settle(16); } await touch('touchEnd');
+check('划一下就走，另一条还在', await until(() => { const l = document.querySelectorAll('.toast-in'); return l.length === 1 && /不再是重点/.test(l[0].textContent); }));
+await page.click('.toast-in');
+check('点一下也走', await until(() => !document.querySelector('.toast-in')));
+await page.click('.photo-tile:nth-child(1) .photo-frame'); await page.waitForSelector('.lightbox-tools'); await page.click('.lightbox-tools .toggle'); await toast(/设成重点/);
+await back(); await until(() => document.querySelectorAll('dialog[open]').length === 1); await back(); await until(() => !document.querySelector('dialog[open]'));
+check('弹层收了，提示不会跟着一起没', await page.evaluate(() => { const b = document.querySelector('.toast-in')?.getBoundingClientRect(); return !!b && b.width > 60 && document.querySelector('.toast').parentNode === document.body; }));
+await page.click('.toast-in'); await page.evaluate(() => { window.__slow = false; });
+
+/* 日夜切换、震动开关 */
+await page.click('#miThemeBtn');
+check('切到星夜，颜色从按钮那里漫开', (await until(() => document.documentElement.dataset.miTheme === 'night')) && (await until(() => !document.documentElement.classList.contains('theming'))));
+await page.click('#miSettingsBtn'); await page.waitForSelector('#miHaptic'); await settle(400);
+await page.click('#miHaptic button:last-child'); await settle(80); await buzzed();
+await page.click('#miMotion button:nth-child(2)'); await settle(120);
+check('设置里关掉震动就不震了', (await buzzed()).length === 0);
+await page.click('#miHaptic button:first-child');
+check('打开时当场震一下', (await until(() => window.__buzz.includes('tap'))));
+await page.click('#miMotion button:nth-child(3)');
+await page.click('[role=radio]:has-text("云笺")');
+check('动效关掉时，颜色直接换', await page.evaluate(() => document.documentElement.dataset.miTheme === 'paper' && !document.documentElement.classList.contains('theming')));
+await back(); await until(() => !document.querySelector('dialog[open]'));
+await page.click('.bottom .nav[data-go="homePage"]'); await page.evaluate(() => document.querySelector('.page.active').scrollTo(0, 0)); await settle(150);
+await pull(300, 180); await touch('touchEnd');
+check('动效关掉也能下拉同步', (await until(() => document.querySelector('.pull').dataset.step === 'done')) && (await until(() => !document.querySelector('.pull.show'))));
+};
+
+PARTS.cover = async () => {
+const A = '.page.active [data-char="c01"]';
+const buzzed = () => page.evaluate(() => window.__buzz.splice(0));
+const pick = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}').c01, 'mi12_' + USER.id + '_covers');
+/** 图在框里露出来的那一块（按图上的比例）：眼睛那一点（0.5, 0.41 上下）还在不在里面 */
+const eyes = (sel) => page.evaluate((s) => { const im = document.querySelector(s), b = im.parentElement.getBoundingClientRect(), r = im.getBoundingClientRect(), a = im.naturalWidth / im.naturalHeight, w = Math.max(r.width, r.height * a), h = w / a, [px, py] = getComputedStyle(im).objectPosition.split(' ').map((v) => parseFloat(v) / 100), x = r.left + (r.width - w) * px + w * 0.5, y = r.top + (r.height - h) * py + h * 0.41; return x > b.left && x < b.right && y > b.top && y < b.bottom; }, sel);
+await page.evaluate(() => localStorage.setItem('mi_flip_hint', '1'));
+
+/* 档案海报、换封面 */
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await page.selectOption('.page.active select', 'p1');
+await until((s) => document.querySelector(s + ' .face img'), A);
+await page.click(A);
+await page.waitForSelector('dialog.record[open] .poster img');
+await calm(); await settle(500);
+check('档案顶上是他的封面海报', await page.evaluate(() => { const p = document.querySelector('.poster').getBoundingClientRect(), d = document.querySelector('dialog.record').getBoundingClientRect(); return p.height > 200 && Math.abs(p.top - d.top) < 3 && Math.abs(p.width - d.width) < 4; }));
+check('相册里标出哪张是封面', (await page.$$('.photo-cover')).length === 1);
+await shot('m10-4-poster');
+await page.click('.poster-swap');
+await page.waitForSelector('dialog.cover-pick[open] .cv-stage img');
+check('没指定过时，先是“自动挑”', (await has('.cv-thumb.auto', 'on')) && (await page.$$('.cv-thumb[data-image]')).length === 4 && (await pick()) === undefined);
+await page.click('.cv-thumb[data-image="im3"]');
+await until(() => document.querySelector('.cv-stage img')?.naturalWidth === 1200);
+await settle(400);
+const st = await center('.cv-stage'), look = () => page.evaluate(() => document.querySelector('.cv-stage img').style.objectPosition);
+await touch('touchStart', st.x, st.y); for (let i = 1; i <= 8; i++) { await touch('touchMove', st.x + i * 5, st.y); await settle(16); }
+check('按着拖能挪图，出来三等分的线', !!(await look()) && (await has('.cv-stage', 'held')), await look());
+await touch('touchEnd');
+const at0 = await look();
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: st.x - 30, y: st.y - 40, id: 0 }, { x: st.x + 30, y: st.y - 40, id: 1 }] });
+for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: st.x - 30 - i * 3, y: st.y - 40, id: 0 }, { x: st.x + 30 + i * 3, y: st.y - 40, id: 1 }] }); await settle(16); }
+await touch('touchEnd');
+const zoom = await page.evaluate(() => Number(document.querySelector('.cv-zoom input').value));
+check('双指放大，滑杆跟着走', zoom > 1.4 && zoom < 2.2, zoom);
+await page.click('.cv-zoom .textbtn');
+check('“摆回去”恢复原样', !(await look()) && (await page.isDisabled('.cv-zoom .textbtn')) && !!at0);
+await page.click('.cv-thumb[data-image="im4"]'); await until(() => document.querySelector('.cv-stage img')?.naturalWidth === 800); await settle(300);
+await page.fill('.cv-zoom input', '1.9'); await settle(100);
+check('放大以后，大卡、人物卡、小头像里都看得到脸', (await eyes('.cv-stage img')) && (await eyes('.cv-side .face-l img')) && (await eyes('.cv-round img')));
+await settle(500); await shot('m10-5-cover');
+await buzzed();
+await page.click('.cv-foot .primary');
+check('就用这张：海报、头像、相册的标记一起换', (await toast(/封面换好了/)) && (await until(() => !document.querySelector('dialog.cover-pick[open]') && document.querySelector('.photo-tile:nth-child(2) .photo-cover, .photo-tile:nth-child(3) .photo-cover, .photo-tile:nth-child(4) .photo-cover'))) && (await pick()).id === 'im4' && (await pick()).z === 1.9 && (await eyes('.poster img')) && (await eyes('.rhead-face .face img')), JSON.stringify(await pick()));
+check('换好了手上有反应', (await buzzed()).includes('done'));
+await calm(); await settle(500); await shot('m10-6-changed');
+await page.evaluate(() => { document.querySelector('dialog.record').scrollTop = 160; }); await settle(200);
+check('往下翻，海报走得慢一点还会淡出', await page.evaluate(() => { const e = getComputedStyle(document.querySelector('.poster-in')); return Number(e.opacity) < 0.8 && e.transform !== 'none'; }));
+check('顶上的细线告诉你读到哪了', await page.evaluate(() => { const g = document.querySelector('dialog.record .grab'), c = getComputedStyle(g, '::after'), k = Number(/matrix\(([\d.]+)/.exec(c.transform)?.[1]); return k > 0.02 && k < 1 && g.getBoundingClientRect().top + parseFloat(c.top) >= document.querySelector('dialog.record').getBoundingClientRect().top - 0.5; }));
+await page.evaluate(() => { document.querySelector('dialog.record').scrollTop = 0; });
+await page.click('.rhead-face'); await page.waitForSelector('dialog.cardstage[open] .cs-cover'); await settle(400);
+check('拿起来看的那张卡，取景也一样', await eyes('.cs-art img'));
+await page.click('.cs-cover'); await page.waitForSelector('dialog.cover-pick[open]'); await settle(400);
+check('从卡牌里也能换，打开就是现在这张', await has('.cv-thumb[data-image="im4"]', 'on') && (await page.inputValue('.cv-zoom input')) === '1.9');
+await page.click('.cv-thumb.auto'); await page.click('.cv-foot .primary');
+check('交还给自动挑', (await toast(/自动挑/)) && (await until(() => !document.querySelector('dialog.cover-pick[open]'))) && (await pick()) === undefined);
+await back(); await until(() => !document.querySelector('dialog.cardstage[open]'));
+await back(); await until(() => !document.querySelector('dialog[open]'));
+
+/* 没有参考图的人：没有海报，但入口还在 */
+await page.click('.page.active [data-char="c03"]'); await page.waitForSelector('dialog.record[open] .poster-swap'); await calm(); await settle(500);
+check('没有图的人，顶上是他自己的颜色', !!(await page.$('.poster .poster-glow')) && !(await page.$('.poster img')));
+await shot('m10-7-noimage');
+await page.click('.poster-swap'); await page.waitForSelector('dialog.cover-pick[open]'); await settle(300);
+check('没有图时提醒先加一张', /先加一张/.test((await texts('.cv-tip'))[0]) && (await page.isDisabled('.cv-foot .primary')) && !!(await page.$('.cv-thumb.add')));
+await back(); await until(() => !document.querySelector('dialog.cover-pick[open]')); await back(); await until(() => !document.querySelector('dialog[open]'));
+
+};
+
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 4).join(' ')); await shot('m4-crash-' + PART); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

@@ -30,7 +30,7 @@ export function ChangeList() {
   const a = useMi((s) => s.archive);
   useMi((s) => s.pendingRev);
   const edits = (a?.pendingEdits || []) as PendingEdit[];
-  if (!edits.length) return <Empty>{a?.complete ? '没有待核对的修改，一切都对得上 ✓' : '…'}</Empty>;
+  if (!edits.length) return <Empty kind={a?.complete ? 'clear' : undefined}>{a?.complete ? '没有待核对的修改，一切都对得上 ✓' : '…'}</Empty>;
   return (
     <>
       <p className="notice small">这些是提议的改动，还没有覆盖总库。改前、改后、备注和需要联动核对的范围都在一起。</p>
@@ -140,7 +140,7 @@ export function HistoryList() {
         </select>
       </div>
       <p className="muted small count-line">{list.length} 次更新{dq || table !== 'all' ? '（已筛选）' : ''} · 点开看这一次改了什么</p>
-      {!list.length && <Empty>{rows.length ? '没有符合条件的记录' : '还没有修改记录'}</Empty>}
+      {!list.length && <Empty kind={rows.length ? 'search' : 'book'}>{rows.length ? '没有符合条件的记录' : '还没有修改记录'}</Empty>}
       <ol className="history">
         {groups.map(([d, xs]) => (
           <li key={d} className="history-day">

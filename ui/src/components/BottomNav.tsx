@@ -1,4 +1,5 @@
 import { currentRoute, PAGE_ID, useMi, type PageName } from '../store';
+import { motionLevel } from '../motion/level';
 import { Icon } from './Icon';
 
 const TABS: { page: PageName; icon: string; label: string }[] = [
@@ -8,6 +9,9 @@ const TABS: { page: PageName; icon: string; label: string }[] = [
   { page: 'people', icon: 'people', label: '人物' },
   { page: 'archive', icon: 'archive', label: '档案馆' },
 ];
+
+/** 已经在这一页了再点一下：滑回最顶上 */
+const backToTop = () => document.querySelector('.page.active')?.scrollTo({ top: 0, behavior: motionLevel() === 'off' ? 'auto' : 'smooth' });
 
 /** 底部导航。高亮的小胶囊用 CSS 位移滑过去（显卡合成，页面再忙也跟手）。 */
 export function BottomNav() {
@@ -30,7 +34,7 @@ export function BottomNav() {
           className={'nav' + (now === t.page ? ' active' : '')}
           data-go={PAGE_ID[t.page]}
           aria-current={now === t.page ? 'page' : undefined}
-          onClick={() => { if (!view) go(t.page, undefined, { root: true }); else if (view.kind !== t.page) openOverview({ kind: t.page as NonNullable<typeof view>['kind'], pid: view.pid }); }}
+          onClick={() => { if (!view && page === t.page) backToTop(); else if (!view) go(t.page, undefined, { root: true }); else if (view.kind !== t.page) openOverview({ kind: t.page as NonNullable<typeof view>['kind'], pid: view.pid }); }}
         >
           <span className="nav-icon"><Icon name={t.icon} size={22} /></span>
           <b>{t.label}</b>

@@ -68,12 +68,12 @@ export function SearchPage() {
           </p>
           <div className="stack results">
             {list.slice(0, shown).map((h) => <ResultCard key={h.table + h.id} h={h} terms={terms} />)}
-            {docs && !list.length && raw.state !== 'loading' && <Empty>没找到“{q}”。换个说法，或者用别名试试。</Empty>}
+            {docs && !list.length && raw.state !== 'loading' && <Empty kind="search">没找到“{q}”。换个说法，或者用别名试试。</Empty>}
           </div>
           {list.length > limit && <button className="wide more" onClick={() => setLimit(limit + PAGE)}>再看 {Math.min(PAGE, list.length - limit)} 条（还剩 {list.length - limit}）</button>}
         </>
       )}
-      {!q && <Empty>输入一个名字、一段剧情或一句台词，16 类本机资料和云端原文一起找。</Empty>}
+      {!q && <Empty kind="search">输入一个名字、一段剧情或一句台词，16 类本机资料和云端原文一起找。</Empty>}
     </>
   );
 }

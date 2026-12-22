@@ -2,6 +2,7 @@ import { memo, useEffect } from 'react';
 import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 import { BottomNav } from './components/BottomNav';
 import { PageStack } from './components/PageStack';
+import { PullSync } from './components/PullSync';
 import { Settings } from './components/Settings';
 import { ToastHost } from './components/Toast';
 import { TopBar } from './components/TopBar';
@@ -11,6 +12,7 @@ import { watchText } from './lib/textzoom';
 import { applyTheme } from './lib/theme';
 import { Ambient } from './motion/Ambient';
 import { startFeel } from './motion/feel';
+import { startBuzz } from './motion/haptic';
 import { applyMotion } from './motion/level';
 import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
@@ -23,6 +25,7 @@ import { TimelinePage } from './pages/TimelinePage';
 import { WorldsPage } from './pages/WorldsPage';
 import { Overview } from './scene/Overview';
 import { CardStage } from './views/CardStage';
+import { CoverHost } from './views/CoverPicker';
 import { EditorHost } from './views/Editor';
 import { RecordHost } from './views/RecordHost';
 import { useMi, type Route } from './store';
@@ -54,6 +57,7 @@ export function App() {
     applyMotion(motion, false);
     watchText();
     startFeel();
+    startBuzz();
     (window as unknown as { __MI_UI__: unknown }).__MI_UI__ = {
       version: APP_VERSION,
       /** 外壳的返回键先问界面：界面自己能退一步就返回 true */
@@ -77,11 +81,13 @@ export function App() {
           {authed ? <PageStack render={(r) => <Page route={r} />} /> : <section id="authPage" className="page active"><AuthPage /></section>}
         </main>
         {authed && <Overview />}
+        {authed && <PullSync />}
         {authed && <BottomNav />}
         {authed && <Settings open={settings} onClose={() => setSettings(false)} />}
         {authed && <SearchPalette />}
         {authed && <RecordHost />}
         {authed && <CardStage />}
+        {authed && <CoverHost />}
         {authed && <EditorHost />}
         <ToastHost />
       </MotionConfig>

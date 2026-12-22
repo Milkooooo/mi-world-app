@@ -14,12 +14,12 @@ const lib = (f) => JSON.stringify(path.join(root, 'src/lib', f));
 const bundle = await rolldown({
   input: entry,
   platform: 'node',
-  plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${lib('editing.ts')}; export { slotAt, nextSlot, gather, moveAll } from ${lib('sortable.ts')}; export { sniff } from ${lib('photos.ts')}; export { leafChanges } from ${lib('diff.ts')}; export { pickCovers } from ${lib('covers.ts')}; export { splitName, cardText } from ${lib('format.ts')}; export { projectsInOrder } from ${lib('derive.ts')};` : null) }],
+  plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${lib('editing.ts')}; export { slotAt, nextSlot, gather, moveAll } from ${lib('sortable.ts')}; export { sniff } from ${lib('photos.ts')}; export { leafChanges } from ${lib('diff.ts')}; export { pickCovers, loadCoverPicks, saveCoverPick, frameOf, fit, ZOOM_MAX, CARD } from ${lib('covers.ts')}; export { splitName, cardText } from ${lib('format.ts')}; export { projectsInOrder } from ${lib('derive.ts')};` : null) }],
   transform: { define: { __MI_UI_VERSION__: '"test"' } },
 });
 const file = path.join(tmp, 'edit.mjs');
 await bundle.write({ file, format: 'esm' });
-const { fieldsOf, proposalOf, changedFields, pendingValue, impactOf, EDITABLE, slotAt, nextSlot, sniff, leafChanges, gather, moveAll, pickCovers, splitName, cardText, projectsInOrder } = await import(pathToFileURL(file).href);
+const { fieldsOf, proposalOf, changedFields, pendingValue, impactOf, EDITABLE, slotAt, nextSlot, sniff, leafChanges, gather, moveAll, pickCovers, loadCoverPicks, saveCoverPick, frameOf, fit, ZOOM_MAX, CARD, splitName, cardText, projectsInOrder } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -89,12 +89,31 @@ await test('一次挪好几个：跟着手里那个落位，各自先后不变',
   assert.deepEqual(moveAll(base, picked, 'top'), ['a', 'c', 'f', 'b', 'd', 'e']);
   assert.deepEqual(moveAll(base, picked, 'end'), ['b', 'd', 'e', 'a', 'c', 'f']);
 });
-await test('卡面：指定的优先，不然挑正脸；武器图、细节图轮不到', () => {
+await test('封面：指定的优先，不然挑正脸；武器图、细节图轮不到', () => {
   const img = (id, angle, extra = {}) => ({ id, character_id: 'c1', angle, is_primary: true, world_id: null, created_at: '2026-01-0' + id.slice(1), ...extra });
   const rows = [img('i1', '全身'), img('i2', '正脸'), img('i3', '正脸'), img('i4', '其他'), img('i5', '细节'), img('i6', '正脸', { world_id: 'w1' }), img('i7', '正脸', { archived: true })];
   assert.equal(pickCovers(rows, {}).get('c1'), 'i3');
-  assert.equal(pickCovers(rows, { c1: 'i1' }).get('c1'), 'i1');
-  assert.equal(pickCovers(rows, { c1: '早就没有的' }).get('c1'), 'i3');
+  assert.equal(pickCovers(rows, { c1: { id: 'i1' } }).get('c1'), 'i1');
+  assert.equal(pickCovers(rows, { c1: { id: '早就没有的' } }).get('c1'), 'i3');
+});
+await test('封面：老版本只记了哪张图的，照样认；坏掉的当没有；能交还给自动挑', () => {
+  const box = new Map(); globalThis.localStorage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  box.set('mi12_u_covers', JSON.stringify({ a: 'i1', b: { id: 'i2', x: 0.4, y: 0.3, z: 2, a: 0.7 }, c: 5, d: { x: 1 } }));
+  assert.deepEqual(loadCoverPicks('u'), { a: { id: 'i1' }, b: { id: 'i2', x: 0.4, y: 0.3, z: 2, a: 0.7 } });
+  assert.equal(saveCoverPick('u', 'a', null), true);
+  assert.deepEqual(Object.keys(loadCoverPicks('u')), ['b']);
+  assert.equal(frameOf({ id: 'i1' }), null);
+  assert.equal(frameOf({ x: 9, y: -1, z: 99, a: 1 }).z, ZOOM_MAX);
+  box.set('mi12_u_covers', '{坏的'); assert.deepEqual(loadCoverPicks('u'), {});
+  delete globalThis.localStorage;
+});
+await test('封面取景：横图竖图、放大多少，每种框里都看得到要紧的那一点，也不会露白边', () => {
+  for (const a of [0.45, 0.68, 1, 1.78]) for (const z of [1, 1.6, 4]) for (const x of [0.1, 0.5, 0.92]) for (const y of [0.08, 0.35, 0.9]) for (const b of [CARD, 0.75, 1, 1.42]) {
+    const p = fit({ x, y, z, a }, b), k = Math.max(b / a, 1) * p.z, left = (b - a * k) * p.x, top = (1 - k) * p.y, fx = left + x * a * k, fy = top + y * k;
+    const tag = JSON.stringify({ a, z, x, y, b });
+    assert.ok(p.z >= 1 - 1e-9 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1, '露白边 ' + tag);
+    assert.ok(fx > -1e-9 && fx < b + 1e-9 && fy > -1e-9 && fy < 1 + 1e-9, '看不到了 ' + tag);
+  }
 });
 await test('卡片上的名字和摘要', () => {
   assert.deepEqual(splitName('艾伦·阮 / Alan Nguyen'), ['艾伦·阮', 'Alan Nguyen']);

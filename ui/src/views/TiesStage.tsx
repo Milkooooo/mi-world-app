@@ -5,6 +5,7 @@ import { Knot, tieBurst, tieColor } from '../components/Knot';
 import { Portrait } from '../components/Portrait';
 import type { Cat } from '../lib/graph';
 import { burst } from '../motion/burst';
+import { buzz } from '../motion/haptic';
 import { markBusy } from '../motion/busy';
 import { moving } from '../motion/level';
 import { clamp, Spring } from '../motion/spring';
@@ -33,7 +34,7 @@ export function TiesStage({ people, cat }: { people: Character[]; cat: Cat }) {
       line.setAttribute('d', d);
       // 碰到一起了
       let hit = false;
-      for (let i = 0; i + 1 < at.length; i++) if (Math.hypot(at[i + 1].x - at[i].x, at[i + 1].y - at[i].y) < home[i].w * 0.92) { hit = true; if (!near) { const r = el.getBoundingClientRect(); burst(r.left + (at[i].x + at[i + 1].x) / 2, r.top + (at[i].y + at[i + 1].y) / 2, { ...tieBurst(cat), n: 22, power: 280, size: 8 }); el.dataset.met = String(Number(el.dataset.met || 0) + 1); knot?.firstElementChild?.animate([{ transform: 'none' }, { transform: 'scale(1.9)' }, { transform: 'none' }], { duration: 380 }); } }
+      for (let i = 0; i + 1 < at.length; i++) if (Math.hypot(at[i + 1].x - at[i].x, at[i + 1].y - at[i].y) < home[i].w * 0.92) { hit = true; if (!near) { buzz('thud'); const r = el.getBoundingClientRect(); burst(r.left + (at[i].x + at[i + 1].x) / 2, r.top + (at[i].y + at[i + 1].y) / 2, { ...tieBurst(cat), n: 22, power: 280, size: 8 }); el.dataset.met = String(Number(el.dataset.met || 0) + 1); knot?.firstElementChild?.animate([{ transform: 'none' }, { transform: 'scale(1.9)' }, { transform: 'none' }], { duration: 380 }); } }
       near = hit;
     };
     const tick = (now: number) => {

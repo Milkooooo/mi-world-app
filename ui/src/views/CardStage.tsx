@@ -2,7 +2,7 @@
 // · 拖着它歪一歪，镭射面跟着变色；手机本身倾斜也算（有陀螺仪的话）。
 // · 点一下翻到背面：身边的人、经历过多少、说过的一句话。
 // · 往左右甩出去就换下一位；「随机抽一张」会先洗牌再翻开。
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { hueOf } from '../components/Monogram';
 import { Portrait } from '../components/Portrait';
@@ -14,10 +14,12 @@ import { CATS, graphOf } from '../lib/graph';
 import { cardIndex } from '../lib/indexes';
 import { rowBy } from '../lib/lookup';
 import { quotesOf, talesOf, tiesOf } from '../lib/people';
-import { useCover } from '../lib/covers';
+import { CARD, frameStyle, useCover } from '../lib/covers';
 import { BUCKET } from '../lib/photos';
 import { burstAt } from '../motion/burst';
+import { buzz } from '../motion/haptic';
 import { markBusy } from '../motion/busy';
+import { closeModal, openModal } from '../motion/modals';
 import { moving } from '../motion/level';
 import { clamp, rubber, Spring } from '../motion/spring';
 import { useMi } from '../store';
@@ -26,7 +28,8 @@ export function CardStage() {
   const deck = useMi((s) => s.deck);
   const openDeck = useMi((s) => s.openDeck);
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; if (!d) return; if (deck && !d.open) { markBusy(400); d.showModal(); } if (!deck && d.open) d.close(); }, [deck]);
+  useEffect(() => { const d = ref.current; if (!d) return; if (deck && !d.open) { markBusy(400); openModal(d); } if (!deck && d.open) closeModal(d); }, [deck]);
+  useLayoutEffect(() => { const d = ref.current; return () => { if (d) closeModal(d); }; }, []);
   return (
     <dialog ref={ref} className="cardstage" aria-label="卡牌鉴赏" onCancel={(e) => { e.preventDefault(); openDeck(null); }}>
       <button type="button" className="close" aria-label="收起卡牌" onClick={() => openDeck(null)}>×</button>
@@ -37,7 +40,7 @@ export function CardStage() {
 
 function Deck({ ids, at }: { ids: string[]; at: string }) {
   const a = useMi((s) => s.archive);
-  const openDeck = useMi((s) => s.openDeck), openRecord = useMi((s) => s.openRecord);
+  const openDeck = useMi((s) => s.openDeck), openRecord = useMi((s) => s.openRecord), openCover = useMi((s) => s.openCover);
   const [i, setI] = useState(() => Math.max(0, ids.indexOf(at)));
   const [dealing, setDealing] = useState(false);
   const table = useRef<HTMLDivElement>(null);
@@ -82,6 +85,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     kick();
   }, [ids.length, s, kick]);
   const flip = useCallback(() => {
+    buzz('tap');
     const now = Math.round(s.turn.to / 180) * 180;
     s.turn.to = now + 180;
     if (!moving()) s.turn.set(s.turn.to);
@@ -131,6 +135,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   };
   /** 甩出去：这张顺着手的方向飞走，下一张顶上来 */
   const toss = useCallback((go: number) => {
+    buzz('tick');
     const el = hand.current;
     if (el && moving()) {
       const ghost = el.cloneNode(true) as HTMLElement;
@@ -168,6 +173,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     setTimeout(() => {
       if (!hand.current) return;
       hand.current.classList.remove('blind');
+      buzz('done');
       s.turn.set(0);
       burstAt(hand.current, { bits: ['spark', 'star', 'dot'], hue: 46, n: 30, power: 420, size: 9, spread: 140 });
       setDealing(false);
@@ -192,7 +198,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   // 刚拿起来：自己晃一下，光从卡面上扫过去
   useEffect(() => { if (!moving()) return; s.ry.v = 190; s.on.x = 1; kick(); }, [s, kick]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'ArrowRight' && ids[i + 1]) toss(1); if (e.key === 'ArrowLeft' && ids[i - 1]) toss(-1); if (e.key === ' ') { e.preventDefault(); flip(); } };
+    const key = (e: KeyboardEvent) => { if (useMi.getState().covering) return; if (e.key === 'ArrowRight' && ids[i + 1]) toss(1); if (e.key === 'ArrowLeft' && ids[i - 1]) toss(-1); if (e.key === ' ') { e.preventDefault(); flip(); } };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [i, ids, toss, flip]);
@@ -211,6 +217,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
         <button className="cs-draw" disabled={dealing || ids.length < 2} onClick={() => void draw1()}><Icon name="spark" size={16} />随机抽一张</button>
         <button className="icon" aria-label="下一位" disabled={i >= ids.length - 1 || dealing} onClick={() => toss(1)}>›</button>
       </div>
+      <button className="cs-cover" disabled={dealing} onClick={() => openCover({ id: ids[i] })}><Icon name="photo" size={15} />换封面</button>
       <p className="cs-tip">{i + 1} / {ids.length} · 点一下翻面，左右甩换人</p>
     </>
   );
@@ -218,12 +225,13 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
 
 const Face = memo(function Face({ a, c, no, onOpen, onWho }: { a: Archive; c: Character; no: number; onOpen: () => void; onWho: (id: string) => void }) {
   useMi((s) => s.photoRev);
-  const cover = cardIndex(a).cover.get(c.id), small = useCover(a.ownerId, cover);
+  const cover = cardIndex(a).cover.get(c.id), small = useCover(a.ownerId, cover), look = frameStyle(cardIndex(a).frame.get(c.id), CARD);
   const [big, setBig] = useState('');
   const [camp, setCamp] = useState<{ label: string; hue: number } | null>(null);
   const [name, also] = splitName(titleOf(c));
   // 停在这张上看一会儿，才去拿清楚的原图；一路甩过去的不拿
   useEffect(() => {
+    setBig('');
     if (!cover) return;
     let alive = true;
     const path = rowBy(a, 'character_reference_images', cover)?.storage_path;
@@ -242,7 +250,7 @@ const Face = memo(function Face({ a, c, no, onOpen, onWho }: { a: Archive; c: Ch
   return (
     <div className={'cs-card' + (small ? ' pic' : '')} data-who={c.id} style={{ ['--hue' as string]: hue, ['--foil' as string]: camp?.hue ?? 205 + hue * 0.42 }}>
       <div className="cs-front">
-        <span className="cs-art"><b>{monogram(name)}</b>{small && <img src={small} alt="" draggable={false} />}{big && <img src={big} alt="" draggable={false} />}</span>
+        <span className="cs-art"><b>{monogram(name)}</b>{small && <img key={cover} src={small} alt="" draggable={false} style={look} />}{big && <img src={big} alt="" draggable={false} style={look} />}</span>
         <i className={'cs-foil f' + (hue % 4)} data-pic={small ? 1 : 0}><i /></i><i className="cs-glare"><i /></i>
         <span className="cs-frame" aria-hidden="true"><i /><i /><i /><i /></span>
         <span className="cs-no">No.{String(no).padStart(3, '0')}</span>

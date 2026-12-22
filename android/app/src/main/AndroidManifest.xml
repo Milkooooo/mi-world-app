@@ -33,6 +33,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 震动反馈：翻卡、拖动、办成了的时候手上轻轻一下（装上就有，不用另外允许；界面设置里能关） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- App 内一键更新安装包：下载好后调起系统安装界面（第一次会让你在系统设置里允许一次） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

@@ -1,6 +1,7 @@
 // 纵览模式：和平时的“档案模式”并排的另一种看法。底部五个栏目各有一个三维场景：
 // 书房 = 宇宙，世界 = 星系，时间线 = 时光隧道，人物 = 卡牌塔，档案馆 = 图书馆。
 // 这里只管外面这一圈：标题、切换、信息卡、返回；画面都在各自的场景文件里。
+import { buzz } from '../motion/haptic';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../components/Icon';
@@ -94,7 +95,7 @@ function Space({ view }: { view: View }) {
     last.current = view;
     setPick(null); setAt({ at: 0, total: 0 });
     const host: Host = {
-      pick: (x) => { setTouched(true); setPick(x); st.scene?.focus(x?.id || null); },
+      pick: (x) => { buzz('tap'); setTouched(true); setPick(x); st.scene?.focus(x?.id || null); },
       open: (x) => openRecord(x.table, x.id),
       tell: (x) => setAt((o) => (o.at === x.at && o.total === (x.total || 0) ? o : { at: x.at, total: x.total || 0 })),
       enter: go as Host['enter'],

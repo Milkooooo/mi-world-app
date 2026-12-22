@@ -1,4 +1,5 @@
 // 往画布上画字和卡面，再贴到三维里：时间线的票根、人物卡、书脊、翻开的书页。
+import { fit as place, type Frame } from '../lib/covers';
 import { monogram } from '../lib/derive';
 
 export type C2 = CanvasRenderingContext2D;
@@ -43,14 +44,14 @@ export function ticket(c: C2, o: { no: string; title: string; tag: string; text:
 }
 
 /** 人物卡面。big：飞到面前看的那张 */
-export function face(c: C2, W: number, H: number, o: { name: string; role: string; hue: number; img?: CanvasImageSource & { width: number; height: number } | null }) {
+export function face(c: C2, W: number, H: number, o: { name: string; role: string; hue: number; img?: CanvasImageSource & { width: number; height: number } | null; frame?: Frame }) {
   const g = c.createLinearGradient(0, 0, W * 0.5, H), u = W / 144;
   c.clearRect(0, 0, W, H);
   g.addColorStop(0, `hsl(${o.hue} 40% 46%)`); g.addColorStop(0.5, `hsl(${o.hue} 38% 28%)`); g.addColorStop(1, `hsl(${(o.hue + 34) % 360} 42% 15%)`);
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   if (o.img) {
-    const k = Math.max(W / o.img.width, H / o.img.height), w = o.img.width * k, h = o.img.height * k;
-    c.drawImage(o.img, (W - w) / 2, Math.min(0, (H - h) * 0.22), w, h);
+    const f = place(o.frame, W / H), k = Math.max(W / o.img.width, H / o.img.height) * f.z, w = o.img.width * k, h = o.img.height * k;
+    c.drawImage(o.img, (W - w) * f.x, (H - h) * f.y, w, h);
   } else {
     const r = c.createRadialGradient(W * 0.5, H * 0.38, 0, W * 0.5, H * 0.38, W * 0.62);
     r.addColorStop(0, `hsl(${o.hue} 70% 80% / .5)`); r.addColorStop(1, 'transparent');

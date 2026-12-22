@@ -5,6 +5,7 @@ import { APP_VERSION } from '../data/config';
 import { displayNameOf } from '../data/session';
 import { revisionOf } from '../data/sync';
 import { READING_SIZES } from '../lib/theme';
+import { canBuzz, loadBuzz, setBuzz } from '../motion/haptic';
 import { MOTION_LEVELS } from '../motion/level';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
@@ -17,6 +18,7 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [shake, setShake] = useState(loadBuzz);
   const current = displayNameOf(session?.user);
 
   useEffect(() => { if (open) { setName(current); setNote(''); } }, [open, current]);
@@ -48,8 +50,8 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
       <div className="dsec">
         <h4>阅读主题</h4>
         <div className="seg" role="radiogroup" aria-label="阅读主题">
-          <button role="radio" aria-checked={theme === 'paper'} className={theme === 'paper' ? 'on' : ''} onClick={() => setTheme('paper')}>云笺 · 浅色</button>
-          <button role="radio" aria-checked={theme === 'night'} className={theme === 'night' ? 'on' : ''} onClick={() => setTheme('night')}>星夜 · 深色</button>
+          <button role="radio" aria-checked={theme === 'paper'} className={theme === 'paper' ? 'on' : ''} onClick={(e) => setTheme('paper', { x: e.clientX, y: e.clientY })}>云笺 · 浅色</button>
+          <button role="radio" aria-checked={theme === 'night'} className={theme === 'night' ? 'on' : ''} onClick={(e) => setTheme('night', { x: e.clientX, y: e.clientY })}>星夜 · 深色</button>
         </div>
       </div>
       <div className="dsec">
@@ -69,6 +71,16 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
         </div>
         <p className="muted small">{MOTION_LEVELS.find((x) => x.id === motion)?.note}</p>
       </div>
+      {canBuzz() && (
+        <div className="dsec" id="miHaptic">
+          <h4>震动</h4>
+          <div className="seg" role="radiogroup" aria-label="震动反馈">
+            <button role="radio" aria-checked={shake} className={shake ? 'on' : ''} onClick={() => { setShake(true); setBuzz(true); }}>开</button>
+            <button role="radio" aria-checked={!shake} className={shake ? '' : 'on'} onClick={() => { setShake(false); setBuzz(false); }}>关</button>
+          </div>
+          <p className="muted small">翻卡、拖动、换封面、同步完成时，手上轻轻一下。</p>
+        </div>
+      )}
       <div className="dsec">
         <h4>版本</h4>
         <div className="facetgrid">

@@ -12,6 +12,7 @@ import { moving } from '../motion/level';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
+import { Rice } from './Rice';
 import { ACCEPT, PhotoEdit, PhotoUpload } from './PhotoForm';
 
 const PAGE = 6;
@@ -48,6 +49,7 @@ export function Album({ c }: { c: Character }) {
   /** 从哪张小图点开的：大图从那里放大飞出来 */
   const from = useRef<PhotoFrom | null>(null);
   const req = useRef(0);
+  const cover = cardIndex(archive).cover.get(c.id);
   const filtered = angle !== 'all' || world !== 'all' || primary;
 
   const load = useCallback(async (offset: number) => {
@@ -107,8 +109,7 @@ export function Album({ c }: { c: Character }) {
     <section className="dsec album" aria-label={`${c.display_name || c.canonical_name}的图片参考`}>
       <div className="album-head">
         <div>
-          <div className="eyebrow"><Icon name="photo" size={14} /> CHARACTER REFERENCES</div>
-          <h4>图片参考</h4>
+          <h4><Icon name="photo" size={15} />图片参考</h4>
         </div>
         <span className="muted small">{cached.length ? `已存 ${cached.length} 张` : '角色专属相册'}</span>
         <button className="album-add" onClick={() => picker.current?.click()}><Icon name="plus" size={15} />加图</button>
@@ -129,6 +130,7 @@ export function Album({ c }: { c: Character }) {
       </div>
       <p className="muted small album-status" role="status">{status}</p>
       {gone && <p className="notice small undo-bar"><span>「{photoTitle(gone)}」移出相册了，原图还在云端。</span><button className="textbtn" onClick={() => putBack(gone)}><Icon name="undo" size={14} />放回来</button></p>}
+      {state === 'ready' && !rows.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
       <div className="photo-grid" role="list" aria-busy={state === 'loading'}>
         {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-skeleton" aria-hidden="true" />)}
         {rows.map((r, i) => (
@@ -136,6 +138,7 @@ export function Album({ c }: { c: Character }) {
             <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; setViewer(i); }}>
               <Thumb r={r} owner={owner} offline={state === 'offline'} />
               {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}
+              {cover === r.id && <span className="photo-cover"><Icon name="cards" size={12} />封面</span>}
             </button>
             <div className="photo-caption">
               <b>{photoTitle(r)}</b>
@@ -173,7 +176,7 @@ function Thumb({ r, owner, offline }: { r: Img; owner: string; offline: boolean 
 type ViewProps = { from: React.RefObject<PhotoFrom | null>; rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
 function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
   const archive = useMi((s) => s.archive);
-  const setCover = useMi((s) => s.setCover), notify = useMi((s) => s.notify);
+  const openCover = useMi((s) => s.openCover);
   useMi((s) => s.photoRev);
   const r = index === null ? null : rows[index];
   const isCover = !!r && cardIndex(archive).cover.get(r.character_id) === r.id;
@@ -221,7 +224,7 @@ function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemo
           <div className="row lightbox-tools">
             <button onClick={() => onEdit(r)}><Icon name="edit" size={15} />改说明</button>
             <button className={'toggle' + (r.is_primary ? ' on' : '')} aria-pressed={!!r.is_primary} disabled={busy} onClick={act(onPrimary)}><Icon name="star" size={15} />{r.is_primary ? '取消重点' : '设为重点'}</button>
-            <button className={'toggle' + (isCover ? ' on' : '')} aria-pressed={isCover} disabled={isCover} onClick={() => { setCover(r.character_id, r.id); notify('以后人物卡上就用这张'); }}><Icon name="people" size={15} />{isCover ? '卡面是它' : '当卡面'}</button>
+            <button className={'toggle' + (isCover ? ' on' : '')} onClick={() => openCover({ id: r.character_id, image: r.id })}><Icon name="cards" size={15} />{isCover ? '调封面' : '当封面'}</button>
             <button className="danger" disabled={busy} onClick={act(onRemove)}><Icon name="trash" size={15} />移出相册</button>
           </div>
           {rows.length > 1 && (

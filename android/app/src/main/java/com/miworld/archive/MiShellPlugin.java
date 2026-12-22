@@ -6,8 +6,13 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
@@ -42,6 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *    Capacitor 的 SystemBars 会把网页让到系统栏之外，让出来的两条显示的是窗口根视图的底色，所以直接给根视图上色。
  * 2. 安装包更新：下载新安装包 → 校验 SHA-256、包名、版本号、签名 → 调起系统安装界面。
  *    签名必须和手机上这个一样，否则直接拦下（系统本身也会拒绝，这里提前拦并给出看得懂的提示）。
+ * 3. 震动反馈：界面说一声要哪种手感，用系统调校好的效果去震。
  */
 @CapacitorPlugin(name = "MiShell")
 public class MiShellPlugin extends Plugin {
@@ -116,6 +122,73 @@ public class MiShellPlugin extends Plugin {
         if (getActivity() == null) return;
         View decor = getActivity().getWindow().getDecorView();
         decor.post(() -> decor.post(this::applyBars));
+    }
+
+    /* ---------------- 震动反馈 ---------------- */
+
+    /**
+     * 五种手感：tick 极轻一格、tap 轻轻一下、thud 沉一点、done 办成了（两下）、nope 没成。
+     * 优先用系统调校好的手感（安卓 10 起），老系统按时长和力度凑。用“触感”这个名义去震，
+     * 所以手机系统里把触感反馈整个关掉的人，这里也不会震。
+     */
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        Vibrator v = vibrator();
+        if (v == null || !v.hasVibrator()) {
+            call.resolve();
+            return;
+        }
+        VibrationEffect effect = effectOf(v, call.getString("kind", "tap"));
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
+            } else {
+                v.vibrate(effect, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build());
+            }
+        } catch (RuntimeException ignored) {
+            // 个别手机会拦，震不了就算了
+        }
+        call.resolve();
+    }
+
+    private Vibrator vibrator() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager m = getContext().getSystemService(VibratorManager.class);
+            return m == null ? null : m.getDefaultVibrator();
+        }
+        return getContext().getSystemService(Vibrator.class);
+    }
+
+    private static VibrationEffect effectOf(Vibrator v, String kind) {
+        if ("done".equals(kind)) {
+            // 一轻一重，像“咔哒”合上
+            return v.hasAmplitudeControl()
+                ? VibrationEffect.createWaveform(new long[] { 0, 12, 78, 20 }, new int[] { 0, 90, 0, 190 }, -1)
+                : VibrationEffect.createWaveform(new long[] { 0, 12, 78, 20 }, -1);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            switch (kind) {
+                case "tick":
+                    return VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
+                case "thud":
+                    return VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK);
+                case "nope":
+                    return VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK);
+                default:
+                    return VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
+            }
+        }
+        boolean fine = v.hasAmplitudeControl();
+        switch (kind) {
+            case "tick":
+                return VibrationEffect.createOneShot(8, fine ? 60 : VibrationEffect.DEFAULT_AMPLITUDE);
+            case "thud":
+                return VibrationEffect.createOneShot(26, fine ? 220 : VibrationEffect.DEFAULT_AMPLITUDE);
+            case "nope":
+                return VibrationEffect.createWaveform(new long[] { 0, 22, 60, 22 }, -1);
+            default:
+                return VibrationEffect.createOneShot(14, fine ? 130 : VibrationEffect.DEFAULT_AMPLITUDE);
+        }
     }
 
     /* ---------------- 安装包更新 ---------------- */
