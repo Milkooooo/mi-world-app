@@ -53,6 +53,8 @@ type State = {
   pendingRev: number;
   photoRev: number;
   editing: EditTarget | null;
+  /** 卡牌鉴赏：一副牌（人物编号）和从哪张看起 */
+  deck: { ids: string[]; at: string } | null;
   toast: Toast | null;
   setSettingsOpen: (v: boolean) => void;
   setSearchOpen: (v: boolean) => void;
@@ -77,9 +79,10 @@ type State = {
   /** 换掉档案里的某几类，并在空闲时存进本机 */
   patchArchive: (part: Partial<Archive>) => void;
   openEdit: (t: EditTarget | null) => void;
+  openDeck: (d: { ids: string[]; at: string } | null) => void;
   /** 存成“待核对修改”，不直接改总库。返回编辑期间原卡是不是被别处改过 */
   submitEdit: (e: CardEdit) => Promise<{ stale: boolean }>;
-  withdrawEdit: (e: PendingEdit) => Promise<void>;
+  withdrawEdit: (e: PendingEdit, before?: () => Promise<void>) => Promise<void>;
   /** 保存我排的顺序；ids 传空数组 = 恢复默认顺序 */
   saveOrder: (type: string, key: string, ids: string[]) => Promise<boolean>;
   photosChanged: () => Promise<void>;
@@ -136,6 +139,7 @@ export const useMi = create<State>((set, get) => {
     pendingRev: 0,
     photoRev: 0,
     editing: null,
+    deck: null,
     toast: null,
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     setSearchOpen: (searchOpen) => set({ searchOpen }),
@@ -169,7 +173,7 @@ export const useMi = create<State>((set, get) => {
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -310,6 +314,7 @@ export const useMi = create<State>((set, get) => {
     },
 
     openEdit(editing) { set({ editing }); },
+    openDeck(deck) { set({ deck }); },
 
     async submitEdit(e) {
       const owner = get().session?.user.id;
@@ -324,7 +329,7 @@ export const useMi = create<State>((set, get) => {
       return { stale: !!r.snapshot_stale };
     },
 
-    async withdrawEdit(e) {
+    async withdrawEdit(e, before) {
       // 只撤还在等核对的：万一这会儿正好被核对执行了，就不能再改它的状态
       const waiting = 'status=in.(待核对,待确认)';
       const body = JSON.stringify({ status: '已撤回', decided_at: new Date().toISOString() });
@@ -333,6 +338,7 @@ export const useMi = create<State>((set, get) => {
         if (done?.length) await rest(`change_items?change_set_id=eq.${encodeURIComponent(e.change_set_id)}&${waiting}`, { method: 'PATCH', body: JSON.stringify({ status: '已撤回' }) }).catch(() => null);
         return pullPending().catch(() => (get().archive?.pendingEdits || []).filter((x) => !done?.length || x.change_set_id !== e.change_set_id));
       })();
+      if (done?.length) await before?.(); // 先盖好“已撤回”的章，卡片再从列表里拿走
       get().patchArchive({ pendingEdits });
       if (!done?.length) throw new Error('这条已经被核对处理过了，撤不回来');
     },

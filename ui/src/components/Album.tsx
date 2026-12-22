@@ -6,6 +6,9 @@ import type { Character, World } from '../data/types';
 import { cardIndex } from '../lib/indexes';
 import { rowsOf, wname } from '../lib/lookup';
 import { ANGLES, BUCKET, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
+import { attachPinch } from '../lib/pinch';
+import { zoomPhoto, type PhotoFrom } from '../motion/flight';
+import { moving } from '../motion/level';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
@@ -42,6 +45,8 @@ export function Album({ c }: { c: Character }) {
   /** 刚移出相册的那张：给一次后悔的机会 */
   const [gone, setGone] = useState<Img | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  /** 从哪张小图点开的：大图从那里放大飞出来 */
+  const from = useRef<PhotoFrom | null>(null);
   const req = useRef(0);
   const filtered = angle !== 'all' || world !== 'all' || primary;
 
@@ -128,7 +133,7 @@ export function Album({ c }: { c: Character }) {
         {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-skeleton" aria-hidden="true" />)}
         {rows.map((r, i) => (
           <article key={r.id} className="photo-tile" role="listitem">
-            <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={() => setViewer(i)}>
+            <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; setViewer(i); }}>
               <Thumb r={r} owner={owner} offline={state === 'offline'} />
               {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}
             </button>
@@ -140,7 +145,7 @@ export function Album({ c }: { c: Character }) {
         ))}
       </div>
       {more && <button className="wide more" onClick={() => load(rows.length)}>再展开一些</button>}
-      <Lightbox rows={rows} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
+      <Lightbox from={from} rows={rows} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
       <PhotoEdit c={c} r={editing} onClose={() => setEditing(null)} onSaved={(before, after) => { setRows((xs) => xs.map((x) => (x.id === before.id ? { ...x, ...after } : x))); void photosChanged(); }} />
       <PhotoUpload c={c} files={files} start={{ angle: angle === 'all' ? '其他' : angle, world_id: world === 'all' || world === 'general' ? null : world }} onClose={() => setFiles(null)} onSaved={refresh} />
     </section>
@@ -165,8 +170,8 @@ function Thumb({ r, owner, offline }: { r: Img; owner: string; offline: boolean 
   );
 }
 
-type ViewProps = { rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
-function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
+type ViewProps = { from: React.RefObject<PhotoFrom | null>; rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
+function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
   const archive = useMi((s) => s.archive);
   const setCover = useMi((s) => s.setCover), notify = useMi((s) => s.notify);
   useMi((s) => s.photoRev);
@@ -176,7 +181,8 @@ function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: 
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const act = (f: (r: Img) => Promise<void>) => async () => { if (!r || busy) return; setBusy(true); await f(r); setBusy(false); };
-  const touch = useRef<number | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const slid = useRef(0);
   useEffect(() => {
     if (!r) return;
     let alive = true;
@@ -185,14 +191,30 @@ function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: 
     signedUrl(BUCKET, r.storage_path).then((u) => alive && setSrc(u), (e) => alive && setErr((e as Error).message || '原图暂时打不开'));
     return () => { alive = false; };
   }, [r, owner]);
-  const step = (d: number) => { if (index !== null && rows.length) onIndex((index + d + rows.length) % rows.length); };
+  const step = (d: number) => { if (index !== null && rows.length) { slid.current = d; onIndex((index + d + rows.length) % rows.length); } };
+  const now = useRef(step);
+  now.current = step;
+  const open = !!r;
+  useEffect(() => {
+    if (!open || !stage.current) return;
+    const el = stage.current;
+    zoomPhoto(from.current, el.closest('dialog')!, el);
+    from.current = null;
+    return attachPinch(el, { step: (d) => now.current(d), many: () => rows.length > 1 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, rows.length]);
+  // 换一张：从手划过去的那一边滑进来
+  useEffect(() => {
+    const d = slid.current;
+    slid.current = 0;
+    if (d && moving()) stage.current?.animate([{ transform: `translateX(${d * 46}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }, [index]);
   return (
     <Dialog open={!!r} onClose={() => onIndex(null)} title={r ? photoTitle(r) : ''} wide closeLabel="关闭大图">
       {r && (
-        <div className="lightbox" onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
-          onTouchEnd={(e) => { const x = touch.current; touch.current = null; if (x === null) return; const dx = e.changedTouches[0].clientX - x; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); }}>
-          <div className="lightbox-stage">
-            {src ? <img src={src} alt={photoTitle(r)} /> : <span className="photo-placeholder"><Icon name="photo" size={32} /><small>{err || '正在打开原图…'}</small></span>}
+        <div className="lightbox">
+          <div ref={stage} className="lightbox-stage">
+            {src ? <img key={r.id} src={src} alt={photoTitle(r)} draggable={false} /> : <span className="photo-placeholder"><Icon name="photo" size={32} /><small>{err || '正在打开原图…'}</small></span>}
           </div>
           <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span>{r.is_primary && <span>重点参考</span>}</div>
           {r.note && <p className="small">{r.note}</p>}

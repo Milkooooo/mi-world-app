@@ -82,7 +82,7 @@ const ResultCard = memo(function ResultCard({ h, terms }: { h: Hit; terms: strin
   const a = useMi((s) => s.archive);
   const openRecord = useMi((s) => s.openRecord);
   return (
-    <article className="card result-card click" data-table={h.table} role="button" tabIndex={0} onClick={() => openRecord(h.table, h.id)} onKeyDown={(e) => { if (e.key === 'Enter') openRecord(h.table, h.id); }}>
+    <article className="card result-card click" data-table={h.table} data-id={h.id} data-feel="paper" role="button" tabIndex={0} onClick={() => openRecord(h.table, h.id)} onKeyDown={(e) => { if (e.key === 'Enter') openRecord(h.table, h.id); }}>
       <div className="kind">{h.kind} · {pname(a, h.project)}{h.world ? ' · ' + wname(a, h.world) : ''}</div>
       <h3 className="title"><Highlight text={h.title} terms={terms} /></h3>
       {h.snippet && <p className="desc"><Highlight text={h.snippet} terms={terms} /></p>}

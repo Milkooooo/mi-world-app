@@ -1,7 +1,7 @@
 // 档案馆里两个特别的抽屉：
 // · 待核对修改：每条提议一张审阅卡，逐字标出改前改后，附备注和需要联动核对的范围。
 // · 修改记录：按日期排的时间轴；点开从云端读这一次的完整前后记录，只列出变了的字段。
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
 import { changedKeys, Diff } from '../components/Diff';
 import { FieldList, Value } from '../components/Fields';
@@ -12,6 +12,7 @@ import type { PendingEdit, Row } from '../data/types';
 import { friendly, parseStructured, preview, titleOf } from '../lib/format';
 import { rowBy, rowsOf, TABLE_TITLE } from '../lib/lookup';
 import { useProgressive } from '../lib/progressive';
+import { stamp } from '../motion/flight';
 import { useMi } from '../store';
 import { Empty } from './lists';
 
@@ -55,7 +56,7 @@ function ChangeCard({ e, index, total }: { e: PendingEdit; index: number; total:
   return (
     <article className="card review-card" data-change={e.change_item_id}>
       <div className="review-top">
-        <span className="pill warn">{status}</span>
+        <span className="seal" data-seal={status}>{status}</span>
         <small className="muted">{index} / {total} · {when(e.created_at)}</small>
       </div>
       <div className="kind">{TABLE_TITLE[String(e.target_table)] || e.target_table || '档案'}{target ? ' · ' + titleOf(target) : ''}</div>
@@ -83,17 +84,18 @@ function Withdraw({ e }: { e: PendingEdit }) {
   const withdraw = useMi((s) => s.withdrawEdit);
   const notify = useMi((s) => s.notify);
   const [step, setStep] = useState<'idle' | 'ask' | 'busy'>('idle');
+  const at = useRef<HTMLSpanElement>(null);
   if (step === 'idle') return <button className="textbtn quiet" onClick={() => setStep('ask')}><Icon name="undo" size={14} />撤回</button>;
   const go = async () => {
     setStep('busy');
-    try { await withdraw(e); notify('撤回了，这条不用核对了'); } catch (x) {
+    try { await withdraw(e, () => stamp(at.current?.closest<HTMLElement>('.review-card'), '已撤回')); notify('撤回了，这条不用核对了'); } catch (x) {
       const m = (x as Error).message || '';
       notify(/failed to fetch|network|load failed/i.test(m) ? '网络断了，没撤成，等会儿再试' : m || '没撤成，等会儿再试', 'bad');
       setStep('idle');
     }
   };
   return (
-    <span className="ask" role="group" aria-label="确定撤回吗">
+    <span ref={at} className="ask" role="group" aria-label="确定撤回吗">
       <span className="small">不要这条了？</span>
       <button className="danger" disabled={step === 'busy'} onClick={go}>{step === 'busy' ? '正在撤…' : '撤回'}</button>
       <button disabled={step === 'busy'} onClick={() => setStep('idle')}>留着</button>

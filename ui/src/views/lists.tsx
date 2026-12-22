@@ -6,8 +6,10 @@ import { projectLabel, projectRank, projectsInOrder, withUserOrder } from '../li
 import { findFactions } from '../lib/factions';
 import { titleOf } from '../lib/format';
 import { pname, rowsOf, storyOrder, WORLD_GROUPS, worldGroupKey } from '../lib/lookup';
+import { deckOf } from '../lib/people';
 import { loadFolds, saveFolds } from '../lib/personal';
 import { useProgressive, useWarm } from '../lib/progressive';
+import { hintFlip } from '../motion/feel';
 import { motionLevel } from '../motion/level';
 import { useMi } from '../store';
 import { CharacterCard, EventCard, RelationshipCard, WorldCard } from './cards';
@@ -30,7 +32,7 @@ export const Empty = ({ children }: { children: React.ReactNode }) => <div class
 
 const match = (q: string, ...xs: unknown[]) => !q || xs.some((x) => (Array.isArray(x) ? x.join(' ') : String(x ?? '')).toLocaleLowerCase().includes(q));
 
-const sortTip = (scope: Scope | null) => (!scope ? '' : hasOrder(scope) ? '按我排的顺序' : '长按卡片可以拖动');
+const sortTip = (scope: Scope | null) => (!scope ? '' : hasOrder(scope) ? '按我排的顺序 · 横划翻面' : '长按拖动 · 横划翻面');
 
 /** 人物按项目分成一段一段；看全部时，段的先后默认跟着书房 */
 function usePeople(projectId: string, q: string) {
@@ -68,6 +70,7 @@ function ViewPick() {
 export function PeopleGrid({ projectId, q }: { projectId: string; q: string }) {
   const owner = useMi((s) => s.session?.user.id || '');
   const view = useMi((s) => s.peopleView);
+  const openDeck = useMi((s) => s.openDeck);
   const groups = usePeople(projectId, q);
   const [folds, setFolds] = useState(() => new Set(loadFolds(owner)));
   const all = projectId === 'all', finding = !!q.trim();
@@ -84,11 +87,13 @@ export function PeopleGrid({ projectId, q }: { projectId: string; q: string }) {
     was.current = view;
     if (motionLevel() !== 'off') box.current?.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, [view]);
+  useEffect(() => { if (total) hintFlip(box.current, 'mi_flip_hint'); }, [!!total]);
   const scope: Scope | null = finding ? null : all ? { type: 'projects', key: 'people' } : { type: 'characters', key: projectId };
   return (
     <>
-      <SortBar left={total + ' 位人物'} tip={total < 2 ? '' : all && scope ? '长按卡片可以拖动' : sortTip(scope)}>
+      <SortBar left={total + ' 位人物'} tip={total < 2 ? '' : all && scope ? '长按拖动 · 横划翻面' : sortTip(scope)}>
         {total > 0 && <ViewPick />}
+        {total > 0 && !finding && <button className="icon deck-open" aria-label="拿起卡牌看看" onClick={() => { const ids = deckOf(useMi.getState().archive, projectId); openDeck({ ids, at: ids[0] }); }}><Icon name="cards" size={18} /></button>}
         {scope && all && groups.length > 1 && <SortButton scope={scope} title="项目的先后" label="项目先后" items={() => groups.map((g) => ({ id: g.id, name: g.name, sub: g.rows.length + ' 位人物' })).filter((g) => g.id)} note="整个项目一起挪：点「置顶」，或者按住右边的 ☰ 拖。这里只管人物页，不影响书房。" reset="跟着书房的顺序" />}
         {scope && !all && total > 1 && <PeopleSort scope={scope} rows={groups[0].rows} title="人物" />}
       </SortBar>
@@ -133,7 +138,7 @@ export function WorldGroups({ projectId }: { projectId: string }) {
   if (!groups.length) return <Empty>这里还没有世界线</Empty>;
   return (
     <>
-      {worlds.length > 1 && <p className="muted small count-line">长按卡片可以在同一组里拖动</p>}
+      {worlds.length > 1 && <p className="muted small count-line">长按在同一组里拖动，横着划一下翻面</p>}
       {groups.slice(0, shown).map(([g, xs]) => {
         const scope = { type: 'worlds', key: projectId + ':' + g };
         return (

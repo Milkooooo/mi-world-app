@@ -33,6 +33,7 @@ const PATHS: Record<string, React.ReactNode> = {
   grip: <path d="M5 8h14M5 12h14M5 16h14" />,
   rows: (<><rect x="3.5" y="4.5" width="17" height="6" rx="2" /><rect x="3.5" y="13.5" width="17" height="6" rx="2" /></>),
   tiles: (<><rect x="4" y="4" width="6.5" height="7" rx="1.6" /><rect x="13.5" y="4" width="6.5" height="7" rx="1.6" /><rect x="4" y="13" width="6.5" height="7" rx="1.6" /><rect x="13.5" y="13" width="6.5" height="7" rx="1.6" /></>),
+  cards: (<><rect x="8.5" y="4" width="11" height="15.5" rx="2.2" /><path d="M8.3 7.2 5.6 8a1.8 1.8 0 0 0-1.2 2.2l2.4 8.6a1.8 1.8 0 0 0 1.7 1.3M14 8.6c.3 2 1 2.8 3 3.1-2 .3-2.7 1.1-3 3.1-.3-2-1-2.8-3-3.1 2-.3 2.7-1.1 3-3.1z" /></>),
   fold: <path d="m6 9 6 6 6-6" />,
   tick: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   plus: <path d="M12 5v14M5 12h14" />,

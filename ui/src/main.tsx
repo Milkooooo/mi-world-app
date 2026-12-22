@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { RootBoundary } from './components/RootBoundary';
 import './styles/app.css';
+import './styles/cards.css';
 
 function mount() {
   let el = document.getElementById('miApp');

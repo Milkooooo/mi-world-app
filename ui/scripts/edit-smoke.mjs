@@ -1,6 +1,6 @@
-// 往云端写东西的那几样：提修改 / 撤回、长按拖动排序、参考图。手机尺寸 + 真触摸事件跑一遍。
+// 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 // 几段互不相干，各开一个浏览器同时跑
 const PART = process.argv[2];
 if (!PART) {
-  const runs = await Promise.all(['edit', 'sort', 'group', 'photo'].map((part) => new Promise((ok) => {
+  const runs = await Promise.all(['edit', 'sort', 'group', 'photo', 'cards', 'things'].map((part) => new Promise((ok) => {
     let out = '';
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
     c.stdout.on('data', (x) => { out += x; });
@@ -45,6 +45,17 @@ const DB = {
   relationships: [1, 2, 3].map((i) => ({ id: 'r' + i, project_id: 'p1', world_id: 'w1', name: '关系 ' + i, relation_kind: 'cp', current_stage: '试探', member_names: [] })),
   character_reference_images: [], character_reference_previews: [], ui_sort_preferences: [], change_log: [], change_sets: [], change_items: [],
 };
+// 卡片背面、鉴赏、关系小舞台要用的：谁和谁有关系、谁在哪条世界线、经历过什么
+if (PART === 'cards' || PART === 'things') {
+  const ties = [['c01', 'c02', 'cp'], ['c01', 'c03', '宿敌'], ['c04', 'c01', '搭档']];
+  DB.relationships.forEach((x, i) => { x.relation_kind = ties[i][2]; });
+  DB.relationship_members = ties.flatMap(([a, b], i) => [a, b].map((character_id, k) => ({ id: 'm' + i + k, relationship_id: 'r' + (i + 1), character_id })));
+  DB.relationship_stage_history = ['初见', '试探', '说破'].map((stage_name, i) => ({ id: 'h' + i, relationship_id: 'r1', story_order: i + 1, stage_name, active: i === 1 }));
+  DB.worlds[1].parent_world_id = 'w1';
+  DB.character_world_presence = [{ id: 'p1', character_id: 'c01', world_id: 'w1', project_id: 'p1' }];
+  DB.event_characters = [{ event_id: 'e1', character_id: 'c01' }, { event_id: 'e2', character_id: 'c01' }];
+  DB.quotes = [{ id: 'q1', project_id: 'p1', speaker: '角色01', quote_text: '灯还亮着，我就还在。' }];
+}
 const VIEWS = {
   v_character_reference_index: () => DB.character_reference_images.filter((r) => !r.archived),
   v_pending_user_edits: () => DB.change_sets.filter((s) => s.status === '待核对').map((s) => { const i = DB.change_items.find((x) => x.change_set_id === s.id); return { change_set_id: s.id, change_item_id: i.id, created_at: s.created_at, summary: s.summary, action_label: '修改', reason: i.reason, target_table: i.target_table, target_id: i.target_id, payload: i.payload, change_set_status: s.status }; }),
@@ -175,6 +186,17 @@ async function drag(from, to, { hold = 480, steps = 14, stay = 60, drop = true }
   if (drop) { await touch('touchEnd'); await settle(320); }
 }
 const center = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height, t: r.top, b: r.bottom }; }, sel);
+/** 在卡片上横着划一下（dir：1 往左划，-1 往右划） */
+async function swipe(sel, dir = 1, { far = 0.6, drop = true } = {}) {
+  const b = await page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, w: r.width, y: r.top + r.height / 2 }; }, sel);
+  const a = b.l + b.w * (dir > 0 ? 0.8 : 0.2), z = a - dir * b.w * far;
+  await touch('touchStart', a, b.y);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', a + ((z - a) * i) / 8, b.y + i * 0.4); await settle(16); }
+  if (drop) await touch('touchEnd');
+}
+const has = (sel, cls) => page.evaluate(([s, c]) => !!document.querySelector(s)?.classList.contains(c), [sel, cls]);
+/** 都停稳了：没有还在动的卡、飞着的替身、没散的粒子 */
+const calm = () => until(() => !document.querySelector('.feeling, .flight, .burst, .landing, .ink, .tossed'), null, 6000);
 const order = (sel, key) => page.evaluate(([s, k]) => [...document.querySelectorAll(s)].map((e) => e.dataset[k]), [sel, key]);
 
 await page.goto('http://app.local/index.html');
@@ -547,6 +569,174 @@ await pick.click();
 check('挑一张当卡面，人物卡头像马上换', (await toast(/人物卡上就用这张/)) && (await pick.isDisabled()) && (await page.evaluate(() => !!document.querySelector('[data-char="c01"] .face img'))));
 
 },
+
+/* ---------- 5 人物卡牌：倾斜、翻面、鉴赏 ---------- */
+async cards() {
+await page.evaluate(() => localStorage.setItem('mi_flip_hint', '1'));
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await page.selectOption('.page.active select', 'p1');
+await until(() => document.querySelectorAll('.page.active .identity-card').length === 16);
+await settle(500);
+const A = '.page.active [data-char="c01"]', B = '.page.active [data-char="c02"]';
+const p = await center(A);
+await touch('touchStart', p.x + 120, p.y - 20); await settle(260);
+const held = await page.evaluate((s) => { const e = document.querySelector(s); return { t: e.style.transform, on: Number(e.style.getPropertyValue('--on')), foil: getComputedStyle(e.querySelector('.foil')).display }; }, A);
+await touch('touchMove', p.x + 120, p.y + 40); await settle(20); await touch('touchMove', p.x + 120, p.y + 80); await touch('touchEnd');
+check('按住会歪过来、泛起镭射光', /rotateY\((?!0\.00)/.test(held.t) && held.on > 0.4 && held.foil === 'block', JSON.stringify(held));
+check('松手回正，不留下任何痕迹', (await calm()) && (await page.evaluate((s) => { const e = document.querySelector(s); return !e.style.transform && !e.style.getPropertyValue('--on'); }, A)));
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 0; }); await settle(250);
+await swipe(A); await calm();
+const names = await texts(A + ' .card-back .cb-faces small');
+check('横着划一下翻到背面，看得到身边的人', (await has(A, 'turned')) && names.sort().join() === '角色02,角色03,角色04', names.join());
+check('背面写着经历过多少', (await texts(A + ' .cb-nums')).join() === '2段剧情1条世界线0份记载', (await texts(A + ' .cb-nums')).join());
+await shot('m5-1-back');
+await page.click(A + ' .cb-fav');
+check('在背面点星星只是收藏，不会打开档案', (await until((s) => document.querySelector(s + ' .cb-fav.on'), A)) && (await dialogs()) === 0);
+await swipe(B); await calm();
+check('翻开另一张，前一张自己翻回来', (await has(B, 'turned')) && !(await has(A, 'turned')) && (await page.$$('.card-back')).length === 1);
+await swipe(B, -1, { far: 0.12 }); await calm();
+check('划得太少就弹回去', await has(B, 'turned'));
+const bb = await center(B), cc = await center('.page.active [data-char="c04"]');
+await drag(bb, { x: cc.x, y: cc.y + 20 }, { drop: false });
+check('翻着的卡也能长按拖，浮起来时已经翻正', await page.evaluate((s) => !!document.querySelector('.sort-ghost') && !document.querySelector('.sort-ghost .card-back, .sort-ghost .turned') && !document.querySelector(s).classList.contains('turned'), B));
+await touch('touchEnd'); await settle(500);
+check('放下以后不留背面', !(await page.$('.card-back')) && !(await page.$('.sort-ghost')));
+await swipe(A); await calm();
+await page.click(A + ' .cb-nums');
+check('点背面还是打开这个人的档案', await until(() => document.querySelector('dialog.record[open] .rhead')?.textContent.includes('角色01')));
+check('头像飞进档案后，替身都收走了', (await calm()) && (await page.evaluate(() => getComputedStyle(document.querySelector('.rhead [data-land]')).visibility)) === 'visible');
+
+/* 鉴赏 */
+const who = () => page.evaluate(() => document.querySelector('.cs-hand .cs-card')?.dataset.who);
+const angle = () => page.evaluate(() => { const m = document.querySelector('.cs-hand').style.transform.match(/rotateY\(([-\d.]+)deg/); return Math.round(Number(m?.[1] || 0)); });
+await page.click('.rhead-face'); await page.waitForSelector('dialog.cardstage[open] .cs-card'); await settle(1500);
+check('点档案上的头像，把这张卡拿在手里', (await who()) === 'c01' && /^1 \/ 16/.test((await texts('.cs-tip'))[0]), (await texts('.cs-tip'))[0]);
+await shot('m5-2-stage');
+const hand = await center('.cs-hand'), tap = async (x, y) => { await touch('touchStart', x, y); await settle(50); await touch('touchEnd'); };
+await tap(hand.x, hand.t + 90); await until(() => /rotateY\((179|180|181)/.test(document.querySelector('.cs-hand').style.transform)); await settle(700);
+check('点一下翻到背面', Math.abs((await angle()) - 180) < 3, await angle());
+check('背面有说过的一句话', (await texts('.cs-hand blockquote')).join() === '灯还亮着，我就还在。');
+await shot('m5-3-stage-back');
+await page.click('.cs-tie[aria-label$="角色03"]'); await settle(700);
+check('点背面的人，换成那个人的卡', (await who()) === 'c03');
+const fling = async (dir) => { const y = hand.y, x = hand.x + dir * 90; await touch('touchStart', x, y); for (let i = 1; i <= 7; i++) { await touch('touchMove', x - dir * i * 26, y); await settle(16); } await touch('touchEnd'); };
+await fling(1); await settle(700);
+check('往左甩，换下一位', (await who()) === 'c04' && !(await page.$('.tossed')), await who());
+await fling(-1); await settle(700);
+check('往右甩，回到上一位', (await who()) === 'c03', await who());
+await page.click('.cs-draw'); await until(() => document.querySelector('.cs-draw:not([disabled])'), null, 5000); await settle(200);
+check('随机抽一张：换了人，正面朝上', (await who()) !== 'c03' && Math.abs(await angle()) < 12 && !(await page.$('.cs-hand.blind, .cs-table > .blankback')), [await who(), await angle()].join());
+const drawn = await who();
+await back(); await until(() => !document.querySelector('dialog.cardstage[open]'));
+check('返回键只收起卡牌，档案还在', (await dialogs()) === 1);
+await back(); await until(() => !document.querySelector('dialog[open]'));
+await page.click('.deck-open'); await page.waitForSelector('dialog.cardstage[open] .cs-card'); await settle(500);
+check('人物页也能直接拿起整副牌', /\/ 16/.test((await texts('.cs-tip'))[0]) && !!drawn);
+const first = await who(); await fling(-1); await settle(700);
+check('第一张再往右甩，弹回来', (await who()) === first);
+await page.click('.cs-hand', { position: { x: 60, y: 80 } }); await settle(1200);
+await page.click('.cs-open');
+check('「翻开档案」收起卡牌、打开档案', (await until(() => document.querySelector('dialog.record[open]') && !document.querySelector('dialog.cardstage[open]'))));
+await back(); await settle(400);
+
+/* 动效关掉也要能用 */
+await page.evaluate(() => { localStorage.setItem('mi_motion', 'off'); }); await page.reload(); await page.waitForSelector('.bottom .nav'); await settle(600);
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelectorAll('.page.active .identity-card').length === 16); await settle(300);
+await swipe(A); await settle(120);
+check('动效关闭：横划照样翻，一步到位', (await has(A, 'turned')) && !(await page.$('.feeling')) && !(await page.$('.burst')));
+await page.click(A + ' .cb-nums'); await page.waitForSelector('dialog.record[open]');
+check('动效关闭：没有飞来飞去的东西', !(await page.$('.flight, .burst, .landing')));
+await page.click('.rhead-face'); await page.waitForSelector('dialog.cardstage[open] .cs-card'); await settle(200);
+await page.click('.cs-foot [aria-label="下一位"]'); await settle(150);
+check('动效关闭：鉴赏里换人正常', (await who()) !== 'c01' && !(await page.$('.tossed')), await who());
+await tap(hand.x, hand.t + 90); await settle(200);
+check('动效关闭：点一下立刻翻过去', Math.abs((await angle()) - 180) < 3, await angle());
+},
+
+/* ---------- 6 世界线、时间线、关系、项目、参考图 ---------- */
+async things() {
+await page.evaluate(() => localStorage.setItem('mi_flip_hint', '1'));
+/* 书房的统计能点 */
+await page.click('.page.active .stat:has-text("世界线")');
+check('点书房的统计数字，去到对应的页面', await until(() => document.querySelector('.page.active [data-world]')));
+await settle(700);
+check('星球的纹理算好了', await until(() => /^url\(/.test(getComputedStyle(document.querySelector('.page.active .pl-strip')).backgroundImage)));
+const W = '.page.active [data-world="w2"]';
+await swipe(W); await calm();
+check('世界卡背面：从哪儿分出来的', (await has(W, 'turned')) && (await texts(W + ' .cb-branch .up')).join() === '世界线 1', (await texts(W + ' .cb-branch')).join());
+await shot('m5-4-world');
+await page.click('.page.active [data-world="w1"] .title');
+await page.waitForSelector('dialog.record[open] .rhead-planet');
+check('世界线像传送门一样打开', (await page.getAttribute('dialog.record[open]', 'data-enter')) === 'portal');
+check('星球落到档案上，替身收走', (await calm()) && (await page.evaluate(() => getComputedStyle(document.querySelector('.rhead-planet')).visibility)) === 'visible');
+await back(); await until(() => !document.querySelector('dialog[open]')); await settle(200);
+
+/* 时间线 */
+await page.click('.bottom .nav[data-go="timelinePage"]'); await page.waitForSelector('.page.active [data-event="e5"]'); await settle(700);
+const lit = () => page.evaluate(() => ['e1', 'e5'].map((id) => Number(getComputedStyle(document.querySelector(`.page.active [data-event="${id}"] .event-dot`), '::after').opacity)));
+const l0 = await lit();
+await page.evaluate(() => { const s = document.querySelector('.page.active'); s.scrollTop = s.scrollHeight; }); await settle(400);
+const l1 = await lit();
+check('时间线滑到哪，亮到哪', (await page.evaluate(() => CSS.supports('animation-timeline: view()'))) ? l0[1] < 0.2 && l1[0] > 0.9 : true, JSON.stringify([l0, l1]));
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 0; }); await settle(300);
+const E = '.page.active [data-event="e1"]';
+await swipe(E); await calm();
+check('剧情节点翻面：看得到谁在场，轨道上的圆点留在原处', (await has(E, 'turned')) && (await texts(E + ' .cb-faces small')).join() === '角色01' && (await page.evaluate((s) => { const e = document.querySelector(s); return !e.style.transform && /180deg/.test(e.querySelector('.turner').style.transform); }, E)));
+await page.click('.page.active [data-event="e2"] h3'); await page.waitForSelector('dialog.record[open] .postmark');
+check('剧情节点像信纸一样展开，盖着邮戳', (await page.getAttribute('dialog.record[open]', 'data-enter')) === 'unfold' && (await texts('.postmark b')).join() === '2');
+await calm(); await back(); await until(() => !document.querySelector('dialog[open]'));
+
+/* 项目 = 书 */
+await page.click('.bottom .nav[data-go="homePage"]'); await settle(500);
+await page.click('.page.active .project-card .title:has-text("星海旅人")');
+const flew = await page.evaluate(() => !!document.querySelector('.book-flight'));
+check('项目像书一样翻开', flew && (await until(() => document.querySelector('.page.active [data-project-tab]'))) && (await calm()));
+
+/* 关系 */
+await page.click('[data-project-tab="cp"]'); await page.waitForSelector('.page.active [data-rel="r1"]'); await settle(500);
+await page.evaluate(() => document.querySelector('.page.active [data-rel="r1"]').scrollIntoView({ block: 'center' })); await settle(250);
+const R = '.page.active [data-rel="r1"]';
+await swipe(R); await calm();
+check('关系卡背面：一路走来的阶段，现在在哪一步', (await texts(R + ' .cb-road li')).join() === '初见,试探,说破' && (await texts(R + ' .cb-road .now')).join() === '试探', (await texts(R + ' .cb-road li')).join());
+await page.click('.page.active [data-rel="r2"] h3'); await page.waitForSelector('dialog.record[open] .ties-stage');
+check('打开关系，两个人会碰到一起', await until(() => Number(document.querySelector('.ties-stage').dataset.met) >= 1));
+await calm(); await settle(500);
+const f = await center('.ts-one:nth-of-type(1) .face'), g = await center('.ts-one:nth-of-type(2) .face');
+await touch('touchStart', f.x, f.y); for (let i = 1; i <= 8; i++) { await touch('touchMove', f.x + ((g.x - f.x) * i) / 9, f.y); await settle(16); }
+const pull = await page.evaluate(() => document.querySelector('.ts-one').style.transform);
+await touch('touchEnd');
+check('能把一个人拎过去，碰上又迸一次', !/translate3d\(0/.test(pull) && (await until(() => Number(document.querySelector('.ties-stage').dataset.met) >= 2)), pull);
+await settle(1600);
+const home = await center('.ts-one:nth-of-type(1) .face');
+check('松手弹回原位', Math.abs(home.x - f.x) < 3 && Math.abs(home.y - f.y) < 3, JSON.stringify([f, home]));
+await shot('m5-5-ties');
+await back(); await until(() => !document.querySelector('dialog[open]')); await settle(200);
+
+/* 参考图：放大看 */
+const pic = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; const x = c.getContext('2d'); x.fillStyle = '#7a8'; x.fillRect(0, 0, 300, 400); x.fillStyle = '#fff'; x.fillRect(100, 80, 100, 120); return c.toDataURL('image/jpeg', 0.7); });
+for (const i of [1, 2]) { DB.character_reference_images.push({ id: 'g' + i, character_id: 'c01', project_id: 'p1', world_id: null, title: '图 ' + i, note: '', angle: '正脸', is_primary: i === 1, storage_path: 'x/g' + i, archived: false, created_at: '2026-01-0' + i }); DB.character_reference_previews.push({ image_id: 'g' + i, preview_data_uri: pic }); }
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelectorAll('.page.active .identity-card').length === 16); await settle(400);
+await page.click('.page.active [data-char="c01"] h3'); await page.waitForSelector('.photo-tile img.ready'); await calm();
+await page.evaluate(() => document.querySelector('.photo-tile').scrollIntoView({ block: 'center' })); await settle(200);
+await page.click('.photo-tile .photo-frame >> nth=0'); await page.waitForSelector('.lightbox-stage img');
+check('照片从小图飞成大图，替身收走', (await calm()) && (await page.evaluate(() => getComputedStyle(document.querySelector('.lightbox-stage')).visibility)) === 'visible');
+await settle(400);
+const st = await center('.lightbox-stage'), two = (type, d) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: st.x - d, y: st.y, id: 1 }, { x: st.x + d, y: st.y, id: 2 }] });
+const scale = () => page.evaluate(() => Number(document.querySelector('.lightbox-stage img').style.transform.match(/scale\(([\d.]+)/)?.[1] || 1));
+const title = () => page.evaluate(() => document.querySelector('.lightbox-nav').textContent.match(/\d+ \/ \d+/)?.[0]);
+await two('touchStart', 40); for (let i = 1; i <= 8; i++) { await two('touchMove', 40 + i * 9); await settle(16); } await two('touchEnd'); await settle(350);
+const z = await scale(), t0 = await title();
+check('双指能放大', z > 2 && (await has('.lightbox-stage', 'zoomed')), z);
+await shot('m5-6-zoom');
+const drag1 = async (dx) => { await touch('touchStart', st.x, st.y); for (let i = 1; i <= 6; i++) { await touch('touchMove', st.x + (dx * i) / 6, st.y); await settle(16); } await touch('touchEnd'); await settle(450); };
+await drag1(-140);
+check('放大时划是挪着看，不会换图', (await title()) === t0 && (await scale()) > 2);
+for (let i = 0; i < 2; i++) { await touch('touchStart', st.x, st.y); await settle(30); await touch('touchEnd'); await settle(60); }
+await settle(400);
+check('双击缩回原样', (await scale()) === 1 && !(await has('.lightbox-stage', 'zoomed')), await scale());
+await drag1(-150);
+check('没放大时左右划换一张', (await title()) !== t0, await title());
+},
 };
 
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 4).join(' ')); await shot('m4-crash-' + PART); }
@@ -554,5 +744,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

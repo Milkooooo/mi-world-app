@@ -137,7 +137,7 @@ function Overview({ p, onJump }: { p: Project; onJump: (t: Tab) => void }) {
         <div className="kind">这个世界的故事</div>
         <p>{p.description || '这里收好了这个世界的人物、剧情与设定。'}</p>
       </article>
-      <button className="card map-teaser click" onClick={() => onJump('map')}>
+      <button className="card map-teaser click" data-feel="ink" onClick={() => onJump('map')}>
         <span className="map-teaser-sky" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => <i key={i} style={{ ['--i' as string]: i }} />)}</span>
         <span className="map-teaser-text">
           <b>打开星图</b>
@@ -147,7 +147,7 @@ function Overview({ p, onJump }: { p: Project; onJump: (t: Tab) => void }) {
       </button>
       <div className="shortcut-grid">
         {([['timeline', '故事时间线', n.events, '按世界线翻阅剧情'], ['people', '人物图鉴', n.people, '设定、状态与相关故事'], ['cp', 'CP 与关系', n.cp, '感情与关系的变化'], ['worlds', '世界分支', n.worlds, '正史、番外与各条 IF']] as const).map(([t, title, count, desc]) => (
-          <button key={t} className="shortcut" onClick={() => onJump(t)}><b>{count}</b><span>{title}</span><small>{desc}</small></button>
+          <button key={t} className="shortcut" data-feel="ink" onClick={() => onJump(t)}><b>{count}</b><span>{title}</span><small>{desc}</small></button>
         ))}
       </div>
       {chapters.length > 0 && (

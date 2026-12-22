@@ -84,7 +84,7 @@ export function SortButton({ title, label = '整理', ...rest }: SortProps) {
 
 /** 列表上面那行小字，右边放按钮 */
 export function SortBar({ left, tip, children }: { left: string; tip?: string; children?: React.ReactNode }) {
-  return <div className="sortbar"><span className="muted small">{[left, tip].filter(Boolean).join(' · ')}</span>{children}</div>;
+  return <div className="sortbar"><span className="muted small">{left}{tip && <small>{tip}</small>}</span>{children}</div>;
 }
 
 const EASE = 'cubic-bezier(.2,.8,.2,1)';

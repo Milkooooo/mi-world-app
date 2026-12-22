@@ -5,6 +5,7 @@
 // · 拖到上下边缘自动滚动；来电、切后台、手势被系统抢走就放回原样。
 import { flushSync } from 'react-dom';
 import { markBusy } from '../motion/busy';
+import { letGo } from '../motion/feel';
 import { motionLevel } from '../motion/level';
 
 export type SortHooks = {
@@ -74,7 +75,7 @@ export function moveAll(order: string[], picked: Set<string>, where: 'top' | 'en
 export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let press: { x: number; y: number; id: number; el: HTMLElement; handle: boolean } | null = null;
-  let live: { id: string; first: string[]; ghost: HTMLElement; dx: number; dy: number; slots: Slot[]; scroller: HTMLElement; raf: number; x: number; y: number; trail: Trail | null } | null = null;
+  let live: { id: string; first: string[]; ghost: HTMLElement; dx: number; dy: number; slots: Slot[]; scroller: HTMLElement; raf: number; x: number; y: number; lean: number; px: number; trail: Trail | null } | null = null;
   let quietUntil = 0;
 
   const kids = () => [...box.children] as HTMLElement[];
@@ -92,6 +93,8 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     const p = press!;
     const i = kids().indexOf(p.el), id = hooks.ids()[i];
     if (i < 0 || id === undefined) return;
+    letGo(p.el);
+    for (const el of box.querySelectorAll<HTMLElement>('.turned')) letGo(el);
     const r = p.el.getBoundingClientRect(), w = p.el.offsetWidth, h = p.el.offsetHeight;
     const ghost = document.createElement('div');
     ghost.className = 'sort-ghost';
@@ -100,6 +103,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     const copy = p.el.cloneNode(true) as HTMLElement;
     for (const x of [copy, ...copy.querySelectorAll<HTMLElement>('[id]')]) x.removeAttribute('id');
     copy.style.transform = 'none';
+    copy.querySelector('.card-back')?.remove();
     ghost.append(copy);
     const badge = hooks.badge?.(id);
     if (badge) ghost.dataset.badge = badge;
@@ -107,7 +111,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     ghost.style.height = h + 'px';
     document.body.append(ghost);
     try { ghost.showPopover(); } catch { /* 太老的浏览器：普通浮层也能用 */ }
-    live = { id, first: hooks.ids().slice(), ghost, dx: p.x - (r.left + r.width / 2 - w / 2), dy: p.y - (r.top + r.height / 2 - h / 2), slots: [], scroller: scrollerOf(box), raf: 0, x: p.x, y: p.y, trail: null };
+    live = { id, first: hooks.ids().slice(), ghost, dx: p.x - (r.left + r.width / 2 - w / 2), dy: p.y - (r.top + r.height / 2 - h / 2), slots: [], scroller: scrollerOf(box), raf: 0, x: p.x, y: p.y, lean: 0, px: p.x, trail: null };
     live.slots = measure();
     p.el.classList.add('sort-hole');
     box.classList.add('sorting');
@@ -153,7 +157,14 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   /** 拖到顶上、底下的边缘：越靠边滚得越快 */
   function edge() {
     if (!live) return;
-    const g = live, page = g.scroller.classList.contains('page'), r = g.scroller.getBoundingClientRect();
+    const g = live;
+    // 左右甩着走时卡片跟着歪一点，停下就正回来
+    if (motionLevel() === 'full') {
+      const lean = g.lean * 0.86 + Math.max(-9, Math.min(9, (live.x - g.px) * 0.9)) * 0.14;
+      g.px = g.x;
+      if (Math.abs(lean - g.lean) > 0.02) { g.lean = lean; (g.ghost.firstElementChild as HTMLElement).style.transform = `rotate(${lean.toFixed(2)}deg)`; }
+    }
+    const page = g.scroller.classList.contains('page'), r = g.scroller.getBoundingClientRect();
     const top = r.top + (page ? 118 : 70), bottom = Math.min(r.bottom, innerHeight) - (page ? 130 : 60);
     const v = g.y < top ? -Math.min(16, (top - g.y) / 6) : g.y > bottom ? Math.min(16, (g.y - bottom) / 6) : 0;
     if (v) { const was = g.scroller.scrollTop; g.scroller.scrollTop += v; if (g.scroller.scrollTop !== was) track(); }

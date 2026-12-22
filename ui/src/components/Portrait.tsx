@@ -13,6 +13,7 @@ export function Portrait({ id, name, size }: { id?: string; name: string; size: 
     <span className={'face face-' + size} style={{ ['--hue' as string]: hueOf(id || name) }} aria-hidden="true">
       <b>{monogram(name)}</b>
       {src && <img src={src} alt="" draggable={false} decoding="async" />}
+      {(size === 'l' || size === 'full') && <i className="foil" />}
     </span>
   );
 }

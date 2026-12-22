@@ -109,7 +109,7 @@ export function characterGraph(a: Archive | null, projectId: string): Graph {
   return { mode: 'people', nodes, edges: shown, groups, items: new Set(shown.flatMap((e) => e.items.map((i) => i.id))).size };
 }
 
-const WORLD_HUE: Record<string, [number, number]> = {
+export const WORLD_HUE: Record<string, [number, number]> = {
   正史主干: [44, 84], 正史前史与前传: [28, 66], 正史番外与小插曲: [160, 48], IF与成人IF: [335, 62], 平行世界与特别篇: [265, 56], 独立AU与变体: [205, 60], 历史稿件与旧设定: [30, 12], 待考古与未归类: [230, 16],
 };
 

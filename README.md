@@ -39,7 +39,7 @@ ui/                       阶段 1 的 React 新界面（Vite + TypeScript）
 ui/src/data/              登录、续期、同步、本机档案缓存
 ui/scripts/pack.mjs       把构建结果装成界面包 ui/dist/bundle.json
 ui/scripts/ui-smoke.mjs   新界面自动化测试（假数据）
-ui/scripts/edit-smoke.mjs 提修改 / 拖动排序 / 分段和多选 / 参考图的自动化测试（假数据）
+ui/scripts/edit-smoke.mjs 提修改 / 拖动排序 / 分段和多选 / 参考图 / 卡片手感的自动化测试（假数据）
 docs/phase1.md            阶段 1 计划与功能对齐清单
 docs/phase2.md            阶段 2 动效计划：十个仓库各自负责什么
 .github/workflows/android.yml  自动打包 APK
@@ -92,5 +92,5 @@ npm run typecheck && npm run build && npm test
 
 - **阶段 0**（已完成）：独立外壳 + 云端热更新 + 离线兜底 + App 内更新安装包
 - **阶段 1**（进行中）：Vite + React + TypeScript 重写界面，保留全部现有功能和数据结构
-- **阶段 2**（进行中，2A 已上测试版）：动效与互动（Motion、anime.js、Konva 关系星图 / 世界线地图、two.js 氛围背景、lottie 微交互、affectui 组件与归档审批卡片），见 `docs/phase2.md`
+- **阶段 2**（进行中，2A 和 2B 卡片互动已上测试版）：动效与互动（Motion、anime.js、Konva 关系星图 / 世界线地图、two.js 氛围背景、lottie 微交互、affectui 组件与归档审批卡片），见 `docs/phase2.md`
 - **阶段 3**：用 Remotion 从资料库生成章节预告、人物出场卡等视频

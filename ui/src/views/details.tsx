@@ -8,6 +8,8 @@ import { preview, titleOf } from '../lib/format';
 import { byStoryOrder, eventsOfCharacter, pname, relationsForCharacter, relationshipMembers, rowBy, rowsOf, storyOrder, wname, worldGroupKey } from '../lib/lookup';
 import { useMi } from '../store';
 import { RecordChip, RecordRow } from './RecordLink';
+import { TiesStage } from './TiesStage';
+import { catOf } from '../lib/graph';
 
 type P<T> = { a: Archive; row: T };
 const facets = (c: Character) => (c.profile_facets && typeof c.profile_facets === 'object' ? (c.profile_facets as Record<string, unknown>) : {});
@@ -200,10 +202,10 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
       <div className="tags lead-tags">{r.relation_kind && <span>{r.relation_kind}</span>}<span>{wname(a, r.world_id)}</span></div>
       {(members.length > 0 || names.length > 0) && (
         <Section title="关系成员">
-          <div className="chips">
+          {members.length > 1 && members.length < 5 ? <TiesStage people={members} cat={catOf(String(r.relation_kind || ''))} /> : <div className="chips">
             {members.map((c) => <RecordChip key={c.id} table="characters" row={c} mono />)}
             {names.map((n) => <span key={n} className="rchip static">{n}</span>)}
-          </div>
+          </div>}
         </Section>
       )}
       <Section title="关系卡">

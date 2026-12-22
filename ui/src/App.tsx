@@ -6,8 +6,10 @@ import { Settings } from './components/Settings';
 import { ToastHost } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { APP_VERSION } from './data/config';
+import { warmSkins } from './lib/planet';
 import { applyTheme } from './lib/theme';
 import { Ambient } from './motion/Ambient';
+import { startFeel } from './motion/feel';
 import { applyMotion } from './motion/level';
 import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
@@ -18,6 +20,7 @@ import { PeoplePage } from './pages/PeoplePage';
 import { ProjectPage } from './pages/ProjectPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { WorldsPage } from './pages/WorldsPage';
+import { CardStage } from './views/CardStage';
 import { EditorHost } from './views/Editor';
 import { RecordHost } from './views/RecordHost';
 import { useMi, type Route } from './store';
@@ -46,6 +49,7 @@ export function App() {
     const { theme, readingSize, motion, back, boot } = useMi.getState();
     applyTheme(theme, readingSize);
     applyMotion(motion, false);
+    startFeel();
     (window as unknown as { __MI_UI__: unknown }).__MI_UI__ = {
       version: APP_VERSION,
       /** 外壳的返回键先问界面：界面自己能退一步就返回 true */
@@ -55,6 +59,7 @@ export function App() {
   }, []);
 
   const authed = !!session;
+  useEffect(() => { if (!authed) return; const t = setTimeout(warmSkins, 2500); return () => clearTimeout(t); }, [authed]);
   useEffect(() => {
     document.documentElement.classList.toggle('mi-auth-state', !authed);
   }, [authed]);
@@ -71,6 +76,7 @@ export function App() {
         {authed && <Settings open={settings} onClose={() => setSettings(false)} />}
         {authed && <SearchPalette />}
         {authed && <RecordHost />}
+        {authed && <CardStage />}
         {authed && <EditorHost />}
         <ToastHost />
       </MotionConfig>

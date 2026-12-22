@@ -9,6 +9,8 @@ import { useMi } from '../store';
 import { Shelf } from '../views/Shelf';
 import { SortButton, SortGrid } from '../views/Sortable';
 import { Counter, SplitTitle } from '../motion/anime';
+import { openBook } from '../motion/flight';
+import { motionLevel } from '../motion/level';
 
 const listV: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.12 } } };
 const itemV: Variants = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 260, damping: 26 } } };
@@ -74,23 +76,23 @@ export function HomePage() {
 
       <div className="stats" aria-label="档案总览">
         {([
-          ['项目', n(archive?.projects)],
-          ['世界线', n(archive?.worlds)],
-          ['时间节点', n(archive?.events)],
-          ['人物', n(archive?.characters)],
-          ['关系线', n(archive?.relations)],
-          ['待核对修改', n(archive?.pendingEdits)],
-        ] as const).map(([label, value]) => (
-          <div className="card stat" key={label}>
+          ['项目', n(archive?.projects), () => document.querySelector('.page.active #my-worlds')?.scrollIntoView({ block: 'start', behavior: motionLevel() === 'off' ? 'auto' : 'smooth' })],
+          ['世界线', n(archive?.worlds), () => go('worlds', undefined, { root: true })],
+          ['时间节点', n(archive?.events), () => go('timeline', undefined, { root: true })],
+          ['人物', n(archive?.characters), () => go('people', undefined, { root: true })],
+          ['关系线', n(archive?.relations), () => go('archive', { section: 'relations' })],
+          ['待核对修改', n(archive?.pendingEdits), () => go('archive', { section: 'changes' })],
+        ] as const).map(([label, value, onClick]) => (
+          <button className="card stat" key={label} data-feel="ink" onClick={onClick}>
             <div className="stat-label">{label}</div>
             <div className="num">{ready ? <Counter value={value} delay={150} /> : <span className="shimmer-block" aria-label="正在统计" />}</div>
-          </div>
+          </button>
         ))}
       </div>
 
       <Shelf />
 
-      <div className="section">
+      <div className="section" id="my-worlds">
         <h2>我的世界</h2>
         <label className="filter">
           <Icon name="search" size={16} />
@@ -112,9 +114,10 @@ export function HomePage() {
       <div className="stack">
         {pending.length ? (
           <>
-            <p className="muted">共 {pending.length} 条待核对{pending.length > 3 ? ' · 这里先放最近 3 条' : ''}</p>
+            <p className="muted small">共 {pending.length} 条待核对{pending.length > 3 ? ' · 这里先放最近 3 条' : ''}</p>
             {pending.slice(0, 3).map((x) => (
-              <div className="card" key={x.change_item_id}>
+              <div className="card memo" key={x.change_item_id}>
+                <i className="seal" aria-hidden="true">待核对</i>
                 <div className="kind">待核对</div>
                 <div className="title">{x.summary || x.action_label || '修改提议'}</div>
                 <div className="desc">{x.reason || '等待联动检查'}</div>
@@ -135,8 +138,10 @@ function ProjectCard({ p }: { p: Project }) {
   const c = projectCounts(archive, p.id);
   const label = projectLabel(p);
   return (
-    <m.article variants={itemV} whileTap={{ scale: 0.98 }} className="card project-card click" style={{ ['--project-hue' as string]: projectHue(p) }} onClick={() => go('project', { id: p.id })} role="button" tabIndex={0}
+    <m.article variants={itemV} className="card project-card click" data-feel="book" style={{ ['--project-hue' as string]: projectHue(p) }} onClick={(e) => { openBook(e.currentTarget); go('project', { id: p.id }); }} role="button" tabIndex={0}
       onKeyDown={(e) => { if (e.key === 'Enter') go('project', { id: p.id }); }}>
+      <i className="book-pages" aria-hidden="true" />
+      <div className="book-cover">
       <div className="project-sigil" aria-hidden="true">{monogram(label)}</div>
       <div className="kind">WORLD STUDIO · 专属入口</div>
       <div className="title">{label}</div>
@@ -147,7 +152,8 @@ function ProjectCard({ p }: { p: Project }) {
         <span>{c.people}<small>人物</small></span>
         <span>{c.cp}<small>关系</small></span>
       </div>
-      <div className="project-enter">打开星图、人物与时间线 →</div>
+      <div className="project-enter">翻开这本 →</div>
+      </div>
     </m.article>
   );
 }

@@ -81,7 +81,7 @@ function Overview() {
               const c = s.count(a);
               const alert = (k === 'changes' || k === 'backfill') && Number(c) > 0;
               return (
-                <m.button key={k} variants={itemV} className={'drawer' + (alert ? ' alert' : '')} data-section={k} onClick={() => open(k)}>
+                <m.button key={k} variants={itemV} className={'drawer' + (alert ? ' alert' : '')} data-feel="ink" data-section={k} onClick={() => open(k)}>
                   <span className="drawer-top">
                     <span className="drawer-icon"><Icon name={s.icon} size={18} /></span>
                     <small>{typeof c === 'number' ? (ready ? <><Counter value={c} delay={120} /> 份</> : '…') : c}</small>
@@ -198,7 +198,7 @@ export const ArchiveCard = memo(function ArchiveCard({ table, row: r, terms }: {
   const who = r.character_id ? rowBy(a, 'characters', r.character_id) : null;
   const lead = table === 'quotes' ? r.why_it_matters || r.callback_note : leadOf(r);
   return (
-    <article className={'card archive-card click' + (historical ? ' historical' : '')} data-table={table} data-id={String(r.id)} role="button" tabIndex={0}
+    <article className={'card archive-card click' + (historical ? ' historical' : '')} data-table={table} data-id={String(r.id)} data-feel="paper" role="button" tabIndex={0}
       onClick={() => openRecord(table, String(r.id))} onKeyDown={(e) => { if (e.key === 'Enter') openRecord(table, String(r.id)); }}>
       <div className="kind">{kind}{historical ? ' · 历史记录' : ''}</div>
       <h3 className="title"><Highlight text={titleOf(r)} terms={terms} /></h3>

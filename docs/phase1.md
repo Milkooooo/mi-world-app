@@ -103,7 +103,7 @@
 
 - `cd ui && npm run typecheck && npm run build && npm test`
 - 冒烟测试在手机尺寸浏览器里跑：外壳加载新界面包、登录、同步、断网重开、主题、返回键、设置、档案馆、搜索、退出登录。云端全部用假数据。
-- `npm test` 一共四份：星图算法 `graph-test`、提修改和拖动的算法 `edit-test`（都不开浏览器）、整体冒烟 `ui-smoke`、写云端的那几样 `edit-smoke`（真触摸事件，假云端会记住写进去的东西；`node scripts/edit-smoke.mjs edit|sort|group|photo` 可以只跑一段）。
+- `npm test` 一共四份（`edit-smoke` 里还有卡片手感的两段：`cards`、`things`）：星图算法 `graph-test`、提修改和拖动的算法 `edit-test`（都不开浏览器）、整体冒烟 `ui-smoke`、写云端的那几样 `edit-smoke`（真触摸事件，假云端会记住写进去的东西；`node scripts/edit-smoke.mjs edit|sort|group|photo` 可以只跑一段）。
 - 流畅度：`node scripts/ui-perf.mjs` 用大号假档案（`scripts/fixture-big.mjs`：172 人物、3256 条记载、9465 条修改记录，全是随机生成的）在降速 4 倍的手机尺寸浏览器里走一遍常用操作，量掉帧和长任务。
 - 每次推送 `ui/` 都会跑“新界面检查”流程。界面包和截图会作为构建产物上传，可以下载来看。
 
