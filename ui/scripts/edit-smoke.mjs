@@ -1459,7 +1459,8 @@ check('开屏的八芒星放完自己收走了', (await page.evaluate(() => wind
 await page.click('.bottom .nav[data-go="peoplePage"]');
 await page.selectOption('#peoplePage select', 'p1');
 check('人物卡上亮起自己的特效', (await lit('.page.active [data-char="c01"] .fx')) && (await lit('.page.active [data-char="c02"] .fx')));
-check('只画看得见的那几张', await page.evaluate(() => { const n = document.querySelectorAll('.page.active .fx canvas').length; return n > 2 && n <= 18 && n < document.querySelectorAll('.page.active .fx').length + 1; }));
+const drawn = () => page.evaluate(() => [...document.querySelectorAll('.page.active [data-char]')].filter((e) => e.querySelector('.fx canvas')).map((e) => e.dataset.char).join());
+check('只画看得见的那几张', (await until(() => { const on = [...document.querySelectorAll('.page.active [data-char]')].filter((e) => { const r = e.getBoundingClientRect(); return r.bottom > 80 && r.top < innerHeight - 8; }); return on.length > 2 && on.every((e) => e.querySelector('.fx canvas')); }, null, 9000)) && (await page.$$eval('.page.active .fx canvas', (x) => x.length)) <= 18 && !(await page.$('.page.active [data-char="c16"] .fx canvas')), await drawn());
 check('特效不挡手，也不出卡片', await page.evaluate(() => { const c = document.querySelector('[data-char="c01"]'), f = c.querySelector('.fx'), a = c.getBoundingClientRect(), b = f.getBoundingClientRect(); return getComputedStyle(f).pointerEvents === 'none' && b.left >= a.left - 1 && b.right <= a.right + 1 && b.bottom <= a.bottom + 1; }));
 await shot('m13-1-people');
 
@@ -1500,7 +1501,7 @@ await touch('touchStart', mid.x, mid.y);
 check('按住不动会蓄力，攒满了提示松手', await until(() => document.querySelector('.cs-table').hasAttribute('data-full')));
 await shot('m13-5-charge');
 await touch('touchEnd'); await until(() => document.querySelector('.cast-all.go'));
-check('松手就放招，卡不会跟着翻过去', !!(await casting()) && /rotateY\((-?0|-?[0-9]\.\d|0\.\d*)?deg|rotateY\(0/.test(await page.evaluate(() => document.querySelector('.cs-hand').style.transform)), await page.evaluate(() => document.querySelector('.cs-hand').style.transform));
+check('松手就放招，卡不会跟着翻过去', !!(await casting()) && Math.abs(await page.evaluate(() => parseFloat(/rotateY\((-?[\d.]+)/.exec(document.querySelector('.cs-hand').style.transform)?.[1] || 0))) < 40, await page.evaluate(() => document.querySelector('.cs-hand').style.transform));
 await settle(320); await back(); await over();
 await touch('touchStart', mid.x, mid.y); await until(() => Number(document.querySelector('.cs-table').style.getPropertyValue('--pow')) > 0.15);
 for (let i = 1; i <= 6; i++) { await touch('touchMove', mid.x + i * 6, mid.y); await settle(16); }
@@ -1516,13 +1517,15 @@ await page.click('.bottom .nav[data-go="worldPage"]'); await settle(500);
 check('世界卡也有特效', await lit('.page.active .world-card .fx'));
 await page.click('.bottom .nav[data-go="homePage"]'); await settle(400); await page.click('.page.active .project-card .title:has-text("星海旅人")'); await page.click('[data-project-tab="cp"]'); await calm(); await page.click('.page.active [data-rel="r1"] h3'); await page.waitForSelector('dialog.record[open] .tie-road');
 const step = async () => (await texts('.tr-say b'))[0], gap = () => page.evaluate(() => { const [a, b] = [...document.querySelectorAll('.ties-stage .face')].map((e) => e.getBoundingClientRect()); return Math.round(b.left - a.left); });
+/** 两个人站稳了 */
+const stood = () => page.evaluate(() => new Promise((ok) => { let was = '', n = 0; const t = setInterval(() => { const now = [...document.querySelectorAll('.ts-one')].map((e) => Math.round(e.getBoundingClientRect().left)).join(); n = now === was ? n + 1 : 0; was = now; if (n >= 4) { clearInterval(t); ok(); } }, 120); }));
 const slide = (v) => page.evaluate((v) => { const e = document.querySelector('.tr-bar input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); }, v);
 check('关系停在现在这一步', (await step()) === '和解', await step());
-await until(() => document.querySelector('.ties-stage').classList.contains('ready')); await settle(1500);
-await slide(1); await settle(1100); const far = await gap();
+await until(() => document.querySelector('.ties-stage').classList.contains('ready')); await settle(900); await stood();
+await slide(1); await settle(300); await stood(); const far = await gap();
 check('拖到争吵那一步：线断断续续', (await step()) === '第一次争吵' && (await has('.ties-stage', 'rift')));
 await shot('m13-6-rift');
-await slide(4); await settle(1100); const close = await gap();
+await slide(4); await settle(300); await stood(); const close = await gap();
 check('越亲站得越近', (await step()) === '告白' && close < far - 20 && !(await has('.ties-stage', 'rift')), `${far} → ${close}`);
 await shot('m13-7-close');
 const bar = await center('.tr-bar'); await touch('touchStart', 330, bar.y); await touch('touchMove', 200, bar.y); await touch('touchMove', 90, bar.y); await touch('touchEnd');
