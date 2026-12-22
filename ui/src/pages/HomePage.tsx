@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { m, type Variants } from 'motion/react';
 import { Icon } from '../components/Icon';
+import { PackCard } from '../components/Pack';
 import { displayNameOf } from '../data/session';
 import type { Project } from '../data/types';
 import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickTerms, withUserOrder } from '../lib/derive';
@@ -76,6 +77,8 @@ export function HomePage() {
           {openBackfill(archive)} 项待补证 <Icon name="arrow" size={16} />
         </button>
       </div>
+
+      <PackCard />
 
       <div className="stats" aria-label="档案总览">
         {([

@@ -6,7 +6,6 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Icon } from '../components/Icon';
 import { hueOf } from '../components/Monogram';
 import { Portrait } from '../components/Portrait';
-import { signedUrl } from '../data/api';
 import type { Archive, Character } from '../data/types';
 import { monogram } from '../lib/derive';
 import { splitName, titleOf } from '../lib/format';
@@ -15,7 +14,8 @@ import { cardIndex } from '../lib/indexes';
 import { rowBy } from '../lib/lookup';
 import { quotesOf, talesOf, tiesOf } from '../lib/people';
 import { CARD, frameStyle, useCover } from '../lib/covers';
-import { BUCKET } from '../lib/photos';
+import { hasOriginal, sharpUrl } from '../lib/pack';
+import type { Photo } from '../lib/photos';
 import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { markBusy } from '../motion/busy';
@@ -243,16 +243,16 @@ const Face = memo(function Face({ a, c, no, onOpen, onWho }: { a: Archive; c: Ch
   const [big, setBig] = useState('');
   const [camp, setCamp] = useState<{ label: string; hue: number } | null>(null);
   const [name, also] = splitName(titleOf(c));
-  // 停在这张上看一会儿，才去拿清楚的原图；一路甩过去的不拿
+  // 停在这张上看一会儿，才换清楚的原图（手机里有的换得快些）；一路甩过去的不换
   useEffect(() => {
     setBig('');
     if (!cover) return;
     let alive = true;
-    const path = rowBy(a, 'character_reference_images', cover)?.storage_path;
+    const row = rowBy<Photo>(a, 'character_reference_images', cover);
     const t = setTimeout(() => {
-      if (!path || (navigator as unknown as { connection?: { saveData?: boolean } }).connection?.saveData) return;
-      signedUrl(BUCKET, String(path)).then((u) => { const im = new Image(); im.onload = () => alive && setBig(u); im.src = u; }, () => null);
-    }, 800);
+      if (!row?.storage_path || (!hasOriginal(cover) && (navigator as unknown as { connection?: { saveData?: boolean } }).connection?.saveData)) return;
+      sharpUrl(a.ownerId, row).then((u) => alive && setBig(u), () => null);
+    }, hasOriginal(cover) ? 260 : 800);
     return () => { alive = false; clearTimeout(t); };
   }, [a, cover]);
   useEffect(() => {

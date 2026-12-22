@@ -4,7 +4,9 @@ import type React from 'react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { rest } from '../data/api';
 import type { Row } from '../data/types';
+import { CARD, EYE, fit, frameOf, ZOOM_MAX, type Frame } from './frame';
 import { previews } from './photos';
+export { CARD, EYE, fit, frameOf, ZOOM_MAX, type Frame };
 
 const isImage = (s: unknown): s is string => typeof s === 'string' && /^data:image\/(jpeg|png|webp|gif);base64,/i.test(s);
 
@@ -13,27 +15,7 @@ const ANGLE_RANK: Record<string, number> = { 正脸: 8, 全身: 6, 侧脸: 5, �
 const rank = (r: Row) => (ANGLE_RANK[String(r.angle || '')] ?? 1) + (r.is_primary ? 2 : 0) + (r.world_id ? 0 : 1);
 
 const pickKey = (owner: string) => `mi12_${owner}_covers`;
-/** 取景：记的是“图上的哪一点最要紧”（一般是脸；x、y 是在图上的比例），和在卡牌上放大了几倍；a：这张图的宽高比。
-    不记“往左挪了多少”：卡牌是竖长的，小头像是方的，海报是横的，挪同样多，脸就跑没了。
-    记住要紧的那一点，每种框自己算怎么摆，露出来的宽窄也差不多 */
-export type Frame = { x: number; y: number; z: number; a: number };
-export const ZOOM_MAX = 4;
-/** 卡牌的宽高比；要紧的那一点落在卡牌的这个高度（中间偏上） */
-export const CARD = 1 / 1.47, EYE = 0.34;
 export type CoverPick = { id: string } & Partial<Frame>;
-const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
-export const frameOf = (p?: Partial<Frame> | null): Frame | null => {
-  const x = num(p?.x, 0, 1), y = num(p?.y, 0, 1), z = num(p?.z, 1, ZOOM_MAX), a = num(p?.a, 0.05, 20);
-  return x === null || y === null || z === null || a === null ? null : { x, y, z, a };
-};
-/** 图放进一个宽高比是 b 的框：先铺满，再放大 z 倍，x、y 是对齐的比例（和 CSS 的 object-position 一个意思）。没调过的居中偏上，多半正好是脸 */
-export function fit(f: Frame | null | undefined, b: number, eye?: number): { x: number; y: number; z: number } {
-  if (!f) return { x: 0.5, y: 0.18, z: 1 };
-  const { a } = f, inCard = Math.max(CARD / a, 1) * f.z, cover = Math.max(b / a, 1), k = Math.max(cover, (b * inCard) / CARD);
-  const at = eye ?? Math.max(EYE, Math.min(0.48, EYE + (b - CARD) * 0.42)), w = a * k, h = k; // 框越扁，那一点越往正中放
-  const side = (room: number, off: number) => (room > 1e-4 ? Math.max(0, Math.min(1, off / room)) : 0.5);
-  return { x: side(w - b, f.x * w - b * 0.5), y: side(h - 1, f.y * h - at), z: k / cover };
-}
 /** 写成图片的样式；没调过的不写，跟着样式表走 */
 export function frameStyle(f: Frame | null | undefined, b: number, eye?: number): React.CSSProperties | undefined {
   if (!f) return undefined;
@@ -90,54 +72,95 @@ async function withStore<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore, o
     });
   } finally { db.close(); }
 }
+/** 本机已经存了哪些（图片编号） */
+export const savedIds = (owner: string) => withStore('readonly', (s, out: Set<string>) => { const q = s.getAllKeys(IDBKeyRange.bound(owner + '/', owner + '/\uffff')); q.onsuccess = () => { for (const k of q.result) out.add(String(k).slice(owner.length + 1)); }; }, new Set<string>());
+export const dropSaved = (owner: string, ids: string[]) => withStore('readwrite', (s) => { for (const id of ids) s.delete(owner + '/' + id); }, null);
 const readSaved = (keys: string[]) => withStore('readonly', (s, out: Map<string, string>) => { for (const k of keys) { const q = s.get(k); q.onsuccess = () => { if (isImage(q.result)) out.set(k, q.result); }; } }, new Map());
 const saveAll = (rows: Map<string, string>) => withStore('readwrite', (s) => { rows.forEach((v, k) => s.put(v, k)); }, null);
 
-/* ---------- 要的时候才去拿：攒一小批一起要，先翻本机，没有再问云端 ---------- */
+/* ---------- 要的时候才去拿：先翻本机（一口气全翻出来），没有的再一小批一小批问云端 ---------- */
 const queue = new Set<string>();
 const missed = new Set<string>();
+/** 云端也没有小图的：别处就直接用原图 */
+const none = new Set<string>();
 const subs = new Set<() => void>();
 let running = false;
+const tell = () => { for (const f of subs) f(); };
+
+/** 从云端拿一批小图，顺手存进本机。没网会抛错 */
+export async function fetchPreviews(owner: string, ids: string[]): Promise<Map<string, string>> {
+  const rows = await rest<{ image_id: string; preview_data_uri: string }[]>(`character_reference_previews?select=image_id,preview_data_uri&image_id=in.(${ids.join(',')})`);
+  const got = new Map<string, string>();
+  for (const r of rows || []) if (isImage(r.preview_data_uri)) got.set(owner + '/' + r.image_id, r.preview_data_uri);
+  for (const id of ids) { const k = owner + '/' + id; if (got.has(k)) none.delete(k); else none.add(k); }
+  if (got.size) await saveAll(got).catch(() => null);
+  return got;
+}
+export const hasNone = (owner: string, id: string) => none.has(owner + '/' + id);
+/** 刚加的图：小图就在手上，直接收进本机 */
+export function keepPreview(owner: string, id: string, src: string) {
+  if (!isImage(src)) return;
+  const k = owner + '/' + id;
+  previews.set(k, src); none.delete(k);
+  void saveAll(new Map([[k, src]])).catch(() => null);
+  tell();
+}
+/** 趁空闲把这些小图从本机翻进内存：之后哪一页要用，当场就有 */
+export async function warmPreviews(owner: string, ids: string[]) {
+  const keys = ids.map((id) => owner + '/' + id).filter((k) => !previews.has(k));
+  for (let i = 0; i < keys.length; i += 10) {
+    const got = await readSaved(keys.slice(i, i + 10)).catch(() => new Map<string, string>());
+    got.forEach((v, k) => previews.set(k, v));
+    if (got.size) tell();
+    await new Promise((ok) => setTimeout(ok, 30));
+  }
+}
 
 async function run() {
   if (running) return;
   running = true;
   try {
-    await new Promise((ok) => setTimeout(ok, 60)); // 等这一屏的卡片都报上名来
+    await new Promise((ok) => setTimeout(ok, 12)); // 等这一屏的卡片都报上名来
     while (queue.size) {
-      const keys = [...queue].slice(0, 8);
-      for (const k of keys) queue.delete(k);
-      const found = await readSaved(keys).catch(() => new Map<string, string>());
-      const lack = keys.filter((k) => !found.has(k));
-      if (lack.length) {
-        try {
-          const rows = await rest<{ image_id: string; preview_data_uri: string }[]>(`character_reference_previews?select=image_id,preview_data_uri&image_id=in.(${lack.map((k) => k.split('/')[1]).join(',')})`);
-          const got = new Map<string, string>();
-          for (const r of rows || []) { const k = lack.find((x) => x.endsWith('/' + r.image_id)); if (k && isImage(r.preview_data_uri)) got.set(k, r.preview_data_uri); }
-          got.forEach((v, k) => found.set(k, v));
-          if (got.size) void saveAll(got).catch(() => null);
-        } catch { for (const k of lack) missed.add(k); } // 没网：先用首字，连上网再补
+      const lack: string[] = [];
+      while (queue.size) {
+        const keys = [...queue].slice(0, 16);
+        for (const k of keys) queue.delete(k);
+        const found = await readSaved(keys).catch(() => new Map<string, string>());
+        found.forEach((v, k) => previews.set(k, v));
+        for (const k of keys) if (!found.has(k)) lack.push(k);
+        if (found.size) tell();
       }
-      found.forEach((v, k) => previews.set(k, v));
-      if (found.size) for (const f of subs) f();
+      // 一边问一边有新的报上来：先回去翻本机
+      while (lack.length && !queue.size) {
+        const keys = lack.splice(0, 8), who = keys[0].split('/')[0];
+        try { (await fetchPreviews(who, keys.map((k) => k.split('/')[1]))).forEach((v, k) => previews.set(k, v)); tell(); }
+        catch { for (const k of keys) missed.add(k); } // 没网：先用首字，连上网再补
+      }
+      for (const k of lack) queue.add(k);
     }
   } finally { running = false; }
 }
 if (typeof window !== 'undefined') window.addEventListener('online', () => { for (const k of missed) queue.add(k); missed.clear(); if (queue.size) void run(); });
 
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+const ask = (key: string) => { if (key && !previews.has(key) && !none.has(key)) { queue.add(key); void run(); } };
 export function useCover(owner: string, imageId: string | undefined): string | null {
   const key = owner && imageId ? owner + '/' + imageId : '';
   const src = useSyncExternalStore(subscribe, () => (key && previews.get(key)) || null);
-  useEffect(() => { if (key && !previews.has(key)) { queue.add(key); void run(); } }, [key]);
+  useEffect(() => ask(key), [key]);
   return src;
+}
+/** 相册里的小图：没有小图的说一声，改用原图 */
+export function useThumb(owner: string, imageId: string): { src: string | null; none: boolean } {
+  const src = useCover(owner, imageId), gone = useSyncExternalStore(subscribe, () => none.has(owner + '/' + imageId));
+  return { src, none: gone && !src };
 }
 /** 不在 React 里用的那种（纵览模式的画布）：报上要哪些图，拿到一张告诉一声；返回的函数用来取消 */
 export function watchCovers(owner: string, ids: string[], got: (imageId: string, src: string) => void): () => void {
-  const rest = new Set(ids);
-  const look = () => { for (const id of rest) { const src = previews.get(owner + '/' + id); if (src) { rest.delete(id); got(id, src); } } };
+  const left = new Set(ids);
+  const look = () => { for (const id of left) { const src = previews.get(owner + '/' + id); if (src) { left.delete(id); got(id, src); } } };
   look();
-  for (const id of rest) queue.add(owner + '/' + id);
-  if (rest.size) void run();
+  for (const id of left) ask(owner + '/' + id);
   return subscribe(look);
 }

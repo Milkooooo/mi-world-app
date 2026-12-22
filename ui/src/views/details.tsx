@@ -1,15 +1,23 @@
 // 各类档案的详情内容（在档案弹层里显示）。
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState, type ReactNode } from 'react';
 import { Album } from '../components/Album';
 import { CardContext, Fields, FieldList, Pill, Section, Value } from '../components/Fields';
 import { rest } from '../data/api';
 import type { Archive, Character, Relationship, Row, TimelineEvent, World } from '../data/types';
 import { preview, titleOf } from '../lib/format';
 import { byStoryOrder, eventsOfCharacter, pname, relationsForCharacter, relationshipMembers, rowBy, rowsOf, storyOrder, wname, worldGroupKey } from '../lib/lookup';
+import { moving } from '../motion/level';
 import { useMi } from '../store';
 import { RecordChip, RecordRow } from './RecordLink';
 import { TiesStage } from './TiesStage';
 import { catOf } from '../lib/graph';
+
+/** 屏幕底下还看不见的那几节：等档案翻开了再摆，翻开的那一下就轻快 */
+function Rest({ children }: { children: ReactNode }) {
+  const [on, setOn] = useState(() => !moving());
+  useEffect(() => { if (on) return; const t = setTimeout(() => startTransition(() => setOn(true)), 430); return () => clearTimeout(t); }, [on]);
+  return on ? <>{children}</> : <div className="rest-gap" aria-hidden="true" />;
+}
 
 type P<T> = { a: Archive; row: T };
 const facets = (c: Character) => (c.profile_facets && typeof c.profile_facets === 'object' ? (c.profile_facets as Record<string, unknown>) : {});
@@ -42,6 +50,7 @@ export function CharacterDetail({ a, row: c }: P<Character>) {
           <Fields rows={[['基础资料', c.base_profile, 'base_profile'], ['性格核心', c.personality_core, 'personality_core'], ['外貌', c.appearance, 'appearance'], ['能力机制', c.abilities, 'abilities'], ['硬性规则', c.hard_rules, 'hard_rules'], ['状态', c.status]]} />
         )}
       </Section>
+      <Rest>
       {Object.keys(rest).length > 0 && (
         <Section title="人物补充设定">
           <FieldList obj={rest} edit="profile_facets" />
@@ -98,6 +107,7 @@ export function CharacterDetail({ a, row: c }: P<Character>) {
           ))}
         </Section>
       )}
+      </Rest>
     </>
   );
 }
@@ -126,6 +136,7 @@ export function WorldDetail({ a, row: w }: P<World>) {
           })}
         </div>
       </Section>
+      <Rest>
       {people.length > 0 && (
         <Section title="这条世界线上的人物" count={people.length}>
           <div className="chips">{people.map((c) => <RecordChip key={c.id} table="characters" row={c} mono />)}</div>
@@ -137,6 +148,7 @@ export function WorldDetail({ a, row: w }: P<World>) {
           {events.length > 12 && <p className="muted small">完整的 {events.length} 个节点在时间线里。</p>}
         </Section>
       )}
+      </Rest>
     </>
   );
 }

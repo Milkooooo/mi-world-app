@@ -14,6 +14,7 @@ import { forgetIndex, rowBy } from './lib/lookup';
 import { buzz } from './motion/haptic';
 import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
 import { reveal } from './motion/reveal';
+import { feedPack, onPacked } from './lib/pack';
 import { warmIndex } from './lib/search';
 
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
@@ -106,13 +107,14 @@ type State = {
   withdrawEdit: (e: PendingEdit, before?: () => Promise<void>) => Promise<void>;
   /** 保存我排的顺序；ids 传空数组 = 恢复默认顺序 */
   saveOrder: (type: string, key: string, ids: string[]) => Promise<boolean>;
-  photosChanged: () => Promise<void>;
+  /** 改过参考图：把图片目录补回来。没补成返回 false */
+  photosChanged: () => Promise<boolean>;
 };
 
 let syncRun: Promise<void> | null = null;
 let toastSeq = 0;
 let syncSeq = 0;
-let photoRun: Promise<void> = Promise.resolve();
+let photoRun: Promise<unknown> = Promise.resolve();
 /** 同一个列表连着拖几次：排着队存，只有最后一次算数 */
 const orderRuns = new Map<string, { n: number; busy: number; tail: Promise<unknown>; saved: SortPref[] }>();
 
@@ -191,7 +193,7 @@ export const useMi = create<State>((set, get) => {
         if (legacy?.complete && legacy.ownerId === owner) cached = legacy;
       }
       if (get().session?.user.id !== owner) return;
-      if (cached?.complete && cached.ownerId === owner) { set({ archive: cached, syncText: '已打开本机档案 · 正在对一下云端' }); warmIndex(cached); }
+      if (cached?.complete && cached.ownerId === owner) { set({ archive: cached, syncText: '已打开本机档案 · 正在对一下云端' }); warmIndex(cached); feedPack(cached); }
       else set({ syncText: '第一次打开 · 正在下载档案' });
       await get().sync(false);
     },
@@ -208,6 +210,7 @@ export const useMi = create<State>((set, get) => {
       flushArchive();
       clearSession();
       bindSession(null);
+      feedPack(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
       set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, covering: null, overview: null, toasts: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
@@ -242,6 +245,7 @@ export const useMi = create<State>((set, get) => {
           dirty = null; // 整份新的马上就存，旧的那份不用再存了
           set({ archive: next });
           warmIndex(next);
+          feedPack(next);
           ok = true;
           const saved = await writeArchive(next);
           set({ syncText: saved ? `已完整同步 · 数据 ${revisionOf(next)}` : `已完整同步 · 手机空间不足，没存进离线档案` });
@@ -353,7 +357,7 @@ export const useMi = create<State>((set, get) => {
       const a = get().archive;
       if (!a) return;
       Object.assign(a, part);
-      if (part.referenceImages) { forgetIndex(a, 'character_reference_images'); recountPhotos(a); }
+      if (part.referenceImages) { forgetIndex(a, 'character_reference_images'); recountPhotos(a); feedPack(a); }
       if (part.history) forgetIndex(a, 'change_log');
       if (part.meta && !get().syncing) set({ syncText: `档案已是最新 · 数据 ${revisionOf(a)}` });
       set((s) => ({ sortRev: s.sortRev + (part.sortPrefs ? 1 : 0), pendingRev: s.pendingRev + (part.pendingEdits ? 1 : 0), photoRev: s.photoRev + (part.referenceImages ? 1 : 0) }));
@@ -435,14 +439,19 @@ export const useMi = create<State>((set, get) => {
 
     photosChanged() {
       // 连着改几张：一次一次来，不然后读到的旧结果会盖掉新的
-      photoRun = photoRun.then(async () => {
+      const mine = photoRun.then(async () => {
         const a = get().archive;
         const part = a && (await absorbPhotos(a).catch(() => null));
-        if (part && get().archive === a) get().patchArchive(part);
+        if (!part || get().archive !== a) return false;
+        get().patchArchive(part);
+        return true;
       });
-      return photoRun;
+      photoRun = mine;
+      return mine;
     },
   };
 });
+
+onPacked((n) => useMi.getState().notify(`原图包装好了，${n} 张都在手机里`));
 
 export const currentRoute = (s: State) => s.stack[s.stack.length - 1];

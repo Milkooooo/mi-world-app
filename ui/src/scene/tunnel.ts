@@ -8,9 +8,10 @@ import { clamp } from '../motion/spring';
 import { buzz } from '../motion/haptic';
 import { motionLevel } from '../motion/level';
 import { orderLabel } from '../views/details';
-import { add, dotCloud, frame4, hsl, makeCard, makeTex, mixV, mulS, norm, putTex, sub, type V3 } from './gl';
+import { add, dotCloud, frame4, hsl, makeCard, makeTex, mixV, mulS, norm, putPrint, sub, type V3 } from './gl';
 import { board, TICKET, ticket } from './paint';
 import { lookOf } from './planets';
+import { printer } from './press';
 import { ease, easeV, type Host, type Scene, type Stage } from './stage';
 
 const RX = 0.82, RY = 1.5, TURN = 0.86, GAP = 1.55, SLOTS = 14, IN: V3 = [0, 0, -1];
@@ -32,8 +33,8 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
   const at = (s: number, k = 1): V3 => { const g = s * TURN; return [Math.cos(g) * RX * k, Math.sin(g) * RY * k, -s * GAP]; };
   const others = all.filter((x) => x !== me).slice(0, 6).map((x, i) => ({ ...x, hue: lookOf(x.w).h, phase: 1.2 + i * 1.35, r: 2.5 + (i % 3) * 0.5, turn: 0.2 + (i % 2) * 0.06 }));
   const dust = dotCloud(gl, 700, 91, (r) => ({ p: [(r() - 0.5) * 9, (r() - 0.5) * 11, (r() - 0.5) * 18], s: 0.012 + Math.pow(r(), 6) * 0.05, c: r() > 0.5 ? hsl(hue, 0.6, 0.8) : [1, 0.94, 0.86] }));
-  const [cv, c2] = board(...TICKET);
-  const slots = Array.from({ length: SLOTS }, () => ({ i: -1, tex: makeTex(gl, cv, { mip: true }) }));
+  const [cv] = board(2, 2);
+  const slots = Array.from({ length: SLOTS }, () => ({ i: -1, next: -1, tex: makeTex(gl, cv, { mip: true }) }));
   let pos = clamp(rows.findIndex((e) => e.id === id), 0, Math.max(0, n - 1)), to = pos, v = 0, held = false, cur = -1, told = 0, eye: V3 | null = null, look: V3 = [0, 0, 0];
   if (motionLevel() === 'full') pos -= 5;
 
@@ -46,7 +47,10 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
   };
   let palm: { x: number; y: number; w: number } | null = null, lent = false;
   const stub = (i: number) => { const e = rows[i]; return { no: String(i + 1), title: e.title, tag: [orderLabel(e), e.objective_time_label].filter(Boolean).join(' · '), text: cardText(e.summary, 120), hue: (hue + (i * 7) % 24 - 16 + 360) % 360 }; };
-  const paint = (i: number) => { const s = slots[i % SLOTS]; ticket(c2, stub(i)); putTex(gl, s.tex, cv, { mip: true }); s.i = i; };
+  // 票根在后台印，从眼前这一段往远处印；飞过头了的，印好也不贴
+  const ahead = () => { const c = cur < 0 ? clamp(Math.round(to), 0, Math.max(0, n - 1)) : cur; return [c, c + 1, c + 2, c - 1, c + 3, c + 4, c + 5, c + 6, c + 7, c + 8, c + 9, c + 10].filter((i) => i >= 0 && i < n); };
+  const deck = printer<number>(4, () => { const i = ahead().find((x) => slots[x % SLOTS].i !== x && slots[x % SLOTS].next !== x); if (i === undefined) return null; slots[i % SLOTS].next = i; return { key: i, job: { kind: 'ticket', o: stub(i) } }; },
+    (i, p) => { const s = slots[i % SLOTS]; if (s.next !== i) return; putPrint(gl, s.tex, p); s.i = i; s.next = -1; });
   const tell = (force = false) => {
     const i = clamp(Math.round(pos), 0, n - 1);
     if (!n || i === cur || (!force && Math.abs(v) > 6 && st.time - told < 0.12)) return;
@@ -55,6 +59,7 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
   };
 
   const scene: Scene = {
+    prep() { deck.turn(8); return ahead().slice(0, 7).every((i) => put(i)); },
     mood: { c1: mixV(hsl(hue, 0.6, 0.34), hsl(258, 0.7, 0.36), 0.6), c2: hsl((hue + 250) % 360, 0.6, 0.3), base: [0.02, 0.014, 0.05], k: 0.75 },
     draw(t, dt) {
       if (!held) {
@@ -94,8 +99,7 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
         st.helix([-0.06, -0.6, 0], [RX, 0, 0], [0, RY, 0], IN, z0, z1, TURN, -0.03, GAP, { c: hsl((hue + 330) % 360, 0.7, 0.75), a: 0.34, w: 1.2, ends: 0.12 });
       }
       // 从远到近画：光门、票根
-      let budget = held || Math.abs(v) > 8 ? 1 : 2;
-      for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6, cur + 7, cur + 8, cur + 9, cur + 10]) if (budget && i >= 0 && i < n && !put(i)) { paint(i); budget--; }
+      deck.turn(2);
       for (let i = Math.min(n - 1, Math.ceil(pos + 11)); i >= Math.max(0, Math.floor(pos - 1.5)); i--) {
         const d = i - pos, near = clamp(1 - Math.abs(d), 0, 1), p = at(i), far = clamp(1 - (d - 5) / 6, 0, 1), gone = clamp((d + 0.92) / 0.6, 0, 1), k = far * gone;
         st.circle([0, 0, p[2]], 2.05, [1, 0, 0], [0, 1.28, 0], { c: hsl((hue + (i * 7) % 24 - 16 + 360) % 360, 0.7, 0.7), a: (0.14 + near * 0.4) * k, w: 1 + near, flow: 1, speed: 0.08 });
@@ -126,7 +130,7 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
     near(i) { const k = rows.findIndex((e) => e.id === i); return k < 0 ? null : { prev: rows[k - 1]?.id, next: rows[k + 1]?.id, at: k, total: n }; },
     step(d) { v = 0; to = clamp(Math.round(to) + d, 0, Math.max(0, n - 1)); },
     jump(k) { v = 0; to = clamp(k, 0, Math.max(0, n - 1)); if (motionLevel() === 'off') pos = to; tell(true); },
-    drop() { card.drop(); dust.drop(); slots.forEach((s) => gl.deleteTexture(s.tex)); },
+    drop() { deck.drop(); card.drop(); dust.drop(); slots.forEach((s) => gl.deleteTexture(s.tex)); },
     probe: () => ({ kind: 'timeline', count: n, at: cur, pos, world: me?.w.id, eye }),
   };
   return scene;

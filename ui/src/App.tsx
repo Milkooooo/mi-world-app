@@ -24,6 +24,7 @@ import { ProjectPage } from './pages/ProjectPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { WorldsPage } from './pages/WorldsPage';
 import { Overview } from './scene/Overview';
+import { warmPress } from './scene/press';
 import { CardStage } from './views/CardStage';
 import { CoverHost } from './views/CoverPicker';
 import { EditorHost } from './views/Editor';
@@ -67,7 +68,7 @@ export function App() {
   }, []);
 
   const authed = !!session;
-  useEffect(() => { if (!authed) return; const t = setTimeout(warmSkins, 2500); return () => clearTimeout(t); }, [authed]);
+  useEffect(() => { if (!authed) return; const t = setTimeout(() => { warmSkins(); setTimeout(warmPress, 1200); }, 2500); return () => clearTimeout(t); }, [authed]);
   useEffect(() => {
     document.documentElement.classList.toggle('mi-auth-state', !authed);
   }, [authed]);

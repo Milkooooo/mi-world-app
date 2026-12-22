@@ -6,13 +6,15 @@ import { splitName, titleOf } from '../lib/format';
 import { cardIndex } from '../lib/indexes';
 import { rowBy } from '../lib/lookup';
 import { deckOf, tiesOf } from '../lib/people';
-import { watchCovers } from '../lib/covers';
+import { hasNone, watchCovers } from '../lib/covers';
+import { localBlob } from '../lib/pack';
 import { hueOf } from '../components/Monogram';
 import { buzz } from '../motion/haptic';
 import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
-import { add, dotCloud, frame4, hsl, makeMesh, makeProg, makeTex, mixM, mulS, NOISE, norm, putTex, QUAD, rng, type V3 } from './gl';
+import { add, dotCloud, frame4, hsl, makeMesh, makeProg, mixM, mulS, NOISE, norm, putPrint, QUAD, rng, type V3 } from './gl';
 import { board, face } from './paint';
+import { press, printer, toCanvas, type Print } from './press';
 import { useMi } from '../store';
 import { ease, type Host, type Label, type Scene, type Stage } from './stage';
 
@@ -54,38 +56,60 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   });
   const n = list.length, last = n ? list[n - 1].y : 0, ground = last - TURN * RISE - H - 0.12, top = H + 1.42;
   if (pid === 'all') for (const p of parts) labels.push({ id: 'g' + p.pid, text: p.name, sub: `${p.to - p.from + 1} 位`, pos: [0, -p.k0 * RISE + FLOOR * 0.62, 0], rank: 50, hue: p.hue, big: true });
-  const imgs = new Map<string, HTMLImageElement>();
-  const cardOf = (x: (typeof list)[number]) => ({ ...x, tone: x.part.hue, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) });
+  const pics = new Map<string, string>();
+  const cardOf = (x: (typeof list)[number]) => ({ name: x.name, role: x.role, hue: x.hue, tone: x.part.hue, frame: idx.frame.get(x.c.id) });
 
-  /* ---------- 卡面贴图：一人一层，从眼前的画起，一帧画几张 ---------- */
+  /* ---------- 卡面贴图：一人一层，在后台从眼前的印起，印好了贴上来 ---------- */
   const [TW, TH] = n <= 90 ? [232, 338] : [184, 268];
   const tex = gl.createTexture()!;
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 7, gl.RGBA8, TW, TH, Math.max(1, n));
-  for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAX_LEVEL, 0]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, q, v);
+  for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAX_LEVEL, 6]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, q, v);
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
-  const [cv, c2] = board(TW, TH), [bigCv, bigC] = board(...BIG);
-  const todo = list.map((_, i) => i);
-  let mips = false;
-  const paint = (i: number) => {
-    const x = list[i];
-    face(c2, TW, TH, cardOf(x));
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, TW, TH, 1, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-    mips = true;
+  const todo = new Set(list.map((_, i) => i)), printed = new Set<number>();
+  const coverOf = (i: number) => idx.cover.get(list[i].c.id);
+  /** 封面还在路上：先等等，省得印两遍 */
+  const due = (i: number) => { const c = coverOf(i); return !!c && !pics.has(list[i].c.id) && !hasNone(a.ownerId, c); };
+  let patience = 45;
+  const deck = printer<number>(6, () => {
+    let best = -1, m = 1e9;
+    for (const i of todo) { const d = Math.abs(list[i].y - y) + (due(i) ? (patience > 0 ? 1e9 : 3) : 0); if (d < m) { m = d; best = i; } }
+    if (best < 0) return null;
+    todo.delete(best);
+    return { key: best, job: { kind: 'face', w: TW, h: TH, o: cardOf(list[best]), pic: pics.get(list[best].c.id), mips: true } };
+  }, (i, p) => {
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    p.levels.forEach((px, k) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, k, 0, 0, i, Math.max(1, TW >> k), Math.max(1, TH >> k), 1, gl.RGBA, gl.UNSIGNED_BYTE, px));
+    printed.add(i);
+  });
+  // 清楚的大图只备三张：正前方那张、拿在手里的、刚放回去的。印好之前先用小的顶着
+  type Big = { t: WebGLTexture; i: number; at: number; fine: boolean; p: Print | null };
+  const big: Big[] = [0, 1, 2].map(() => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [q, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, q, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); gl.generateMipmap(gl.TEXTURE_2D); if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4); return { t, i: -1, at: 0, fine: false, p: null }; });
+  const making = new Set<string>(), dud = new Set<number>();
+  /** fine：手机里有原图，就用原图印（拿在手里的那张才舍得） */
+  const order = (i: number, fine: boolean) => {
+    const key = i + (fine ? 'f' : ''), cover = coverOf(i), was = markOf(list[i].c.id);
+    if (making.has(key)) return;
+    making.add(key);
+    void (async () => {
+      const pic = fine && cover ? await localBlob(a.ownerId, cover) : pics.get(list[i].c.id);
+      const p = fine && !pic ? null : await press({ kind: 'face', w: BIG[0], h: BIG[1], o: cardOf(list[i]), pic }).catch(() => null);
+      making.delete(key);
+      if (gone || markOf(list[i].c.id) !== was) return;
+      const old = big.find((x) => x.i === i);
+      if (!p) { if (old) old.fine = true; else dud.add(i); return; }
+      if (old?.fine && !fine) return;
+      const b = old || big.filter((x) => x.i < 0 || !fly.some((f) => f.i === x.i)).sort((x, y2) => x.at - y2.at)[0] || big[0];
+      putPrint(gl, b.t, p);
+      b.i = i; b.at = st.frames; b.fine = fine; b.p = p;
+    })();
   };
-  // 清楚的大图只备三张：正前方那张、拿在手里的、刚放回去的
-  const big = [0, 1, 2].map(() => ({ t: makeTex(gl, bigCv, { mip: true }), i: -1, at: 0 }));
-  const sharp = (i: number) => {
-    let b = big.find((x) => x.i === i);
-    if (!b) {
-      b = big.filter((x) => x.i < 0 || !fly.some((f) => f.i === x.i)).sort((x, y2) => x.at - y2.at)[0] || big[0];
-      const x = list[i];
-      face(bigC, ...BIG, cardOf(x)); putTex(gl, b.t, bigCv, { mip: true });
-      b.i = i;
-    }
+  const sharp = (i: number): Big | null => {
+    const b = big.find((x) => x.i === i);
+    if (!b) { if (!due(i) && !dud.has(i)) order(i, false); return null; }
     b.at = st.frames;
+    if (i === on && !b.fine) order(i, true);
     return b;
   };
   let gone = false;
@@ -94,14 +118,15 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   const markOf = (id: string) => idx.cover.get(id) + JSON.stringify(idx.frame.get(id) || 0);
   const watch = (which: number[]) => {
     const byCover = new Map(which.map((i) => [idx.cover.get(list[i].c.id), i] as const).filter((x): x is [string, number] => !!x[0]));
-    for (const i of which) drawn.set(i, markOf(list[i].c.id));
+    for (const i of which) { const was = drawn.get(i); drawn.set(i, markOf(list[i].c.id)); if (was) { pics.delete(list[i].c.id); todo.add(i); for (const b of big) if (b.i === i) b.i = -1; } }
     return watchCovers(a.ownerId, [...byCover.keys()], (image, src) => {
-      const i = byCover.get(image)!, im = new Image();
-      im.onload = () => { if (gone || idx.cover.get(list[i].c.id) !== image) return; imgs.set(list[i].c.id, im); todo.push(i); for (const b of big) if (b.i === i) b.i = -1; };
-      im.src = src;
+      const i = byCover.get(image)!;
+      if (gone || coverOf(i) !== image) return;
+      pics.set(list[i].c.id, src); todo.add(i);
+      for (const b of big) if (b.i === i) b.i = -1;
     });
   };
-  const stops = [watch(list.map((_, i) => i))];
+  const stops = [() => deck.drop()];
   // 在这儿把卡拿起来换了封面：塔上那张跟着换
   stops.push(useMi.subscribe((s, was) => { if (s.photoRev !== was.photoRev) stops.push(watch(list.map((_, i) => i).filter((i) => drawn.get(i) !== markOf(list[i].c.id)))); }));
 
@@ -229,14 +254,18 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
   const mark = () => { for (let i = 0; i < n; i++) inst[i * 8 + 7] = kin.includes(i) ? 1 : 0; cards.set(1, inst); gl.bindBuffer(gl.ARRAY_BUFFER, null); };
 
   let wow = 0; // 抽中了，等它飞到面前
+  // 要等 y 这些都有了才能开始印
+  stops.push(watch(list.map((_, i) => i)));
+  const close = () => { const at = id ? list.find((x) => x.c.id === id)?.y ?? 0 : 0; return list.map((_, i) => i).sort((p, q) => Math.abs(list[p].y - at) - Math.abs(list[q].y - at)).slice(0, 24); };
+  const ring1 = close();
   const scene: Scene = {
+    prep() { patience--; deck.turn(9); return ring1.every((i) => printed.has(i)); },
     mood: { c1: hsl(hue, 0.6, 0.36), c2: hsl((hue + 60) % 360, 0.55, 0.26), base: [0.016, 0.012, 0.04], k: 0.85 },
     labels, low: 262,
     draw(t, dt) {
       grow = Math.min(4, grow + dt * 1.05);
-      if (todo.length > 6) todo.sort((p, q) => Math.abs(list[p].y - y) - Math.abs(list[q].y - y));
-      for (let b = 4; b && todo.length; b--) paint(todo.shift()!);
-      if (mips && !todo.length) { mips = false; gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, 6); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); }
+      patience--;
+      deck.turn(2.5);
 
       if (pid === 'all') parts.forEach((p, j) => { const a0 = p.k0 - TURN - 0.5, kk = a0 + ((((yaw / STEP - a0) % TURN) + TURN) % TURN); labels[j].pos = [Math.sin(yaw) * R, -kk * RISE + 0.12, Math.cos(yaw) * R]; });
       /* 往哪儿走 */
@@ -285,7 +314,7 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
       // 实心的从前往后画：卡片、台阶、塔芯
       gl.disable(gl.BLEND);
       // 卡片。正前方那张停稳了就换成清楚的大图
-      const calm = !held && Math.abs(speed) < 0.05 && !todo.length && on < 0 && front >= 0, sh = calm ? sharp(front) : null;
+      const calm = !held && Math.abs(speed) < 0.05 && printed.has(front) && on < 0 && front >= 0, sh = calm ? sharp(front) : null;
       if (sh) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, sh.t); }
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); // 边缘的半透明交给抗锯齿去分，后画的东西才不会在卡边上留黑线
@@ -362,8 +391,8 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
         const m = mixM(from, to, u), arc = Math.sin(Math.PI * u) * 0.5;
         m[12] += st.R[0] * arc * f.dir * 0.5; m[13] += arc * 0.6; m[14] += st.R[2] * arc * f.dir * 0.5;
         if (mine) { const q = st.project([m[12], m[13], m[14]]), a2 = ((ax / (Math.PI * 2) + 0.5) % 1 + 1) % 1 - 0.5; palm = { x: q.x, y: q.y, w: (Math.hypot(m[0], m[1], m[2]) * 2) / st.perPx(Math.max(0.2, q.z)), rx: (ay * 180) / Math.PI, ry: a2 * 360 }; if (lent) continue; }
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b.t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
-        cardU(1, 1).m4('uM', m).f('uBigId', f.i).f('uFoil', 0.1 * u).f('uFar', 90);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (b || big[0]).t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+        cardU(1, 1).m4('uM', m).f('uBigId', b ? f.i : -1).f('uFoil', 0.1 * u).f('uFar', 90);
         gl.bindVertexArray(cards.vao); gl.bindBuffer(gl.ARRAY_BUFFER, cards.buf[1]);
         gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, f.i * 32); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, f.i * 32 + 16);
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
@@ -406,7 +435,7 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
     held(i) {
       if (on < 0 || list[on].c.id !== i || !palm) return null;
       const x = list[on];
-      return { ...palm, h: (palm.w * H) / W, round: palm.w * 0.05, hue: x.part.hue, depth: st.h / 2 / st.tan, face: () => { const [c, g] = board(...BIG); face(g, ...BIG, cardOf(x)); return c; } };
+      return { ...palm, h: (palm.w * H) / W, round: palm.w * 0.05, hue: x.part.hue, depth: st.h / 2 / st.tan, face: () => { const b = big.find((q) => q.i === on); if (b?.p) return toCanvas(b.p); const [c, g] = board(...BIG); face(g, ...BIG, cardOf(x)); return c; } };
     },
     lend(v) { if (!v) going = false; if (lent && !v) { ring = 0.5; swing = 0.35; if (on >= 0 && full()) st.burst(add(st.eye, add(mulS(st.F, 2.6), mulS(st.U, 2.6 * st.tan * 0.2))), GOLD, 0.8); setArm(0); } lent = v; },
     near(i) { const at = list.findIndex((x) => x.c.id === i); return at < 0 ? null : { prev: list[at - 1]?.c.id, next: list[at + 1]?.c.id, at, total: n }; },

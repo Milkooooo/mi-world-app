@@ -1,5 +1,6 @@
 // 加参考图 / 改参考图说明的两个面板。
 // 传图：可以一次选好几张，每张各自显示进度；断网、失败的留在原处，点一下接着传。
+import { keepJob } from '../lib/pack';
 import { useEffect, useRef, useState } from 'react';
 import type { Character, World } from '../data/types';
 import { MAX_FILES, ANGLES, discard, patchPhoto, photoTitle, plain, prepare, previews, push, type Job, type Photo, type PhotoInfo } from '../lib/photos';
@@ -36,7 +37,7 @@ export function InfoFields({ c, v, onChange, single }: { c: Character; v: PhotoI
 }
 
 /* ---------- 加图 ---------- */
-export function PhotoUpload({ c, files, start, onClose, onSaved }: { c: Character; files: File[] | null; start: { angle: string; world_id: string | null }; onClose: () => void; onSaved: () => void }) {
+export function PhotoUpload({ c, files, start, onClose, onSaved }: { c: Character; files: File[] | null; start: { angle: string; world_id: string | null }; onClose: () => void; onSaved: (added: Photo[]) => void }) {
   // 收起动画播放时内容还在；每次重新选图都是新的一份
   const last = useRef<{ files: File[]; n: number }>(null);
   if (files && last.current?.files !== files) last.current = { files, n: (last.current?.n || 0) + 1 };
@@ -48,7 +49,7 @@ export function PhotoUpload({ c, files, start, onClose, onSaved }: { c: Characte
   );
 }
 
-function UploadBody({ c, files, start, closer, onClose, onSaved }: { c: Character; files: File[]; start: { angle: string; world_id: string | null }; closer: React.RefObject<() => void>; onClose: () => void; onSaved: () => void }) {
+function UploadBody({ c, files, start, closer, onClose, onSaved }: { c: Character; files: File[]; start: { angle: string; world_id: string | null }; closer: React.RefObject<() => void>; onClose: () => void; onSaved: (added: Photo[]) => void }) {
   const owner = useMi((s) => s.session?.user.id) || '';
   const notify = useMi((s) => s.notify);
   const [items, setItems] = useState<Item[]>([]);
@@ -94,19 +95,19 @@ function UploadBody({ c, files, start, closer, onClose, onSaved }: { c: Characte
     stop.current = ctl;
     const meta = { ...info, title: good.length === 1 ? info.title.trim() : '', note: info.note.trim() };
     const queue = now.current.filter((x) => x.job && (x.stage === 'ready' || x.stage === 'fail')).map((x) => x.key);
-    let saved = 0;
+    const saved: Photo[] = [];
     const work = async () => {
       for (let key = queue.shift(); key && !ctl.signal.aborted; key = queue.shift()) {
         const x = now.current.find((y) => y.key === key);
         if (!x?.job) continue;
         mark(key, { stage: 'up', p: 0, err: '' });
-        try { await push(owner, c.id, x.job, meta, (p) => mark(key!, { p }), ctl.signal); saved++; mark(key, { stage: 'done', p: 1 }); }
+        try { await push(owner, c.id, x.job, meta, (p) => mark(key!, { p }), ctl.signal); keepJob(owner, x.job); saved.push(x.job.saved!); mark(key, { stage: 'done', p: 1 }); }
         catch (e) { mark(key, ctl.signal.aborted ? { stage: 'ready', p: 0 } : { stage: 'fail', err: plain(e) }); }
       }
     };
     await Promise.all([work(), work()]);
     stop.current = null;
-    if (saved) onSaved();
+    if (saved.length) onSaved(saved);
     if (left.current || !alive.current) { sweep(); return; }
     setBusy(false);
     setAsking(false);
@@ -211,6 +212,7 @@ function EditBody({ c, r, busy, onClose, onSaved }: { c: Character; r: Photo; bu
       if (job) {
         // 换图 = 先存新图，再把旧图移出相册；旧图还在云端，没有删
         after = await push(owner, c.id, job, meta, setP);
+        keepJob(owner, job);
         await patchPhoto(r.id, { archived: true });
       } else after = await patchPhoto(r.id, meta);
       busy.current = false;

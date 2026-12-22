@@ -62,13 +62,22 @@ float fbm(vec3 p,int o){float v=0.,a=.5;for(int i=0;i<o;i++){v+=a*vn(p);p=p*2.03
 
 /** 什么也画不出来的颜料 */
 function nothing(gl: WebGL2RenderingContext) { const p = gl.createProgram()!; for (const [t, src] of [[gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(2.);gl_PointSize=1.;}'], [gl.FRAGMENT_SHADER, 'out vec4 o;void main(){discard;}']] as [number, string][]) { const x = gl.createShader(t)!; gl.shaderSource(x, HEAD + src); gl.compileShader(x); gl.attachShader(p, x); } gl.linkProgram(p); return p; }
+const blanks = new WeakMap<WebGL2RenderingContext, WebGLProgram>();
+const blank = (gl: WebGL2RenderingContext) => { let p = blanks.get(gl); if (!p) blanks.set(gl, (p = nothing(gl))); return p; };
+/* 显卡可以在旁边慢慢调颜料，调好没有随时能问、不用干等（少数手机不支持，那就照老样子等） */
+const crowds = new WeakMap<WebGL2RenderingContext, Set<WebGLProgram>>();
+const crowd = (gl: WebGL2RenderingContext) => { let s = crowds.get(gl); if (!s) crowds.set(gl, (s = new Set())); return s; };
+const brewed = (gl: WebGL2RenderingContext, p: WebGLProgram) => { const x = gl.getExtension('KHR_parallel_shader_compile'); if (x && gl.getProgramParameter(p, x.COMPLETION_STATUS_KHR) === false) return false; crowd(gl).delete(p); return true; };
+/** 目前叫过的颜料都调好了没有 */
+export const allBrewed = (gl: WebGL2RenderingContext) => [...crowd(gl)].every((p) => brewed(gl, p));
 /** soft：锦上添花的光效。这台手机不认的话就不画它，别的照常 */
 export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, soft = false): Prog {
   const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, HEAD + src); gl.compileShader(s); return s; };
   const p = gl.createProgram()!, a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs);
   gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p);
   // 编译结果等第一次用到再问：一问就得干等，不问的话几个可以同时编
-  let asked = false, on = p;
+  let asked = false, on = p, mute = false;
+  crowd(gl).add(p);
   const ask = () => {
     asked = true;
     if (gl.getProgramParameter(p, gl.LINK_STATUS) || gl.isContextLost()) return;
@@ -78,10 +87,16 @@ export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, sof
   const at = new Map<string, WebGLUniformLocation | null>();
   const u = (n: string) => { let l = at.get(n); if (l === undefined) at.set(n, (l = gl.getUniformLocation(p, n))); return l; };
   const me: Prog = {
-    p, use() { if (!asked) ask(); gl.useProgram(on); return me; },
-    f(n, v) { gl.uniform1f(u(n), v); return me; }, i(n, v) { gl.uniform1i(u(n), v); return me; },
-    v2(n, a, b) { gl.uniform2f(u(n), a, b); return me; }, v3(n, v) { gl.uniform3f(u(n), v[0], v[1], v[2]); return me; }, v4(n, a, b, c, d) { gl.uniform4f(u(n), a, b, c, d); return me; },
-    m4(n, m) { gl.uniformMatrix4fv(u(n), false, m); return me; },
+    p, use() {
+      // 锦上添花的那几种还没调好：这一帧先不画它，别让整个画面停下来等
+      if (!asked && soft && !brewed(gl, p)) { mute = true; gl.useProgram(blank(gl)); return me; }
+      mute = false;
+      if (!asked) ask();
+      gl.useProgram(on); return me;
+    },
+    f(n, v) { if (!mute) gl.uniform1f(u(n), v); return me; }, i(n, v) { if (!mute) gl.uniform1i(u(n), v); return me; },
+    v2(n, a, b) { if (!mute) gl.uniform2f(u(n), a, b); return me; }, v3(n, v) { if (!mute) gl.uniform3f(u(n), v[0], v[1], v[2]); return me; }, v4(n, a, b, c, d) { if (!mute) gl.uniform4f(u(n), a, b, c, d); return me; },
+    m4(n, m) { if (!mute) gl.uniformMatrix4fv(u(n), false, m); return me; },
   };
   return me;
 }
@@ -129,6 +144,14 @@ export function putTex(gl: WebGL2RenderingContext, t: WebGLTexture, src: TexImag
     const x = gl.getExtension('EXT_texture_filter_anisotropic');
     if (x) gl.texParameterf(gl.TEXTURE_2D, x.TEXTURE_MAX_ANISOTROPY_EXT, 4);
   }
+}
+
+/** 印好的像素 → 贴图 */
+export function putPrint(gl: WebGL2RenderingContext, t: WebGLTexture, p: { w: number; h: number; levels: Uint8Array[] }, mip = true) {
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, p.w, p.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, p.levels[0]);
+  if (mip) gl.generateMipmap(gl.TEXTURE_2D);
 }
 
 export const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
@@ -229,7 +252,10 @@ o=vec4((uC*c+uD*h*1.25)*uA,0.);}`, true));
     NOISE + `in vec3 p;uniform sampler2D uN;uniform vec3 uC1,uC2;uniform float uA,uTime,uGo;out vec4 o;void main(){float g=p.x,z=p.y;vec4 n=texture(uN,vec2(g+z*.012,.5+.38*sin(z*.09))),m=texture(uN,vec2(g*2.-z*.02,.5+.3*sin(z*.13+2.)));
 float s=vn(vec3(cos(g*6.2831853)*11.,sin(g*6.2831853)*11.,z*.22+uTime*.5)),l=pow(s,5.)*pow(vn(vec3(g*230.,z*.05,7.)),4.)*5.;float e=smoothstep(0.,.12,p.z)*smoothstep(1.,.45,p.z);
 o=vec4((uC1*n.r*n.r*1.1+uC2*m.g*m.g*.9+mix(uC1,vec3(1.),.35)*l*(.5+uGo*2.4))*e*uA,0.);}`, true));
+  const rare = { shafts, sigil, ripple, warp, streak, flare, corona, spark, dial, wall };
   return {
+    /** 先叫人调上：等真要用的时候已经好了 */
+    brew(names: (keyof typeof rare)[]) { for (const k of names) rare[k](); },
     quad, strip, glow, curve, dots, sky, rays, pipe,
     get shafts() { return shafts(); }, get sigil() { return sigil(); }, get ripple() { return ripple(); }, get warp() { return warp(); }, get streak() { return streak(); },
     get flare() { return flare(); }, get corona() { return corona(); }, get spark() { return spark(); }, get dial() { return dial(); }, get wall() { return wall(); },
@@ -238,21 +264,31 @@ o=vec4((uC1*n.r*n.r*1.1+uC2*m.g*m.g*.9+mix(uC1,vec3(1.),.35)*l*(.5+uGo*2.4))*e*u
 export type Inks = ReturnType<typeof makeInks>;
 
 /** 星云图：R、G 两层互不相干的云，B 是一条银河，左右接得上 */
-export function nebulaTex(gl: WebGL2RenderingContext): WebGLTexture {
+export function nebulaTex(gl: WebGL2RenderingContext): { tex: WebGLTexture; /** 颜料好了就画上；画完返回 true */ bake(force?: boolean): boolean } {
   const W = 512, H = 256, p = makeProg(gl, `layout(location=0) in vec2 a;out vec2 p;void main(){p=a*.5+.5;gl_Position=vec4(a,0.,1.);}`,
     NOISE + `in vec2 p;out vec4 o;float cloud(vec3 q){float w=fbm(q*1.3,4)*2.2;return smoothstep(.36,.86,fbm(q*1.6+w,5));}void main(){float g=p.x*6.2831853,y=p.y*2.-1.,r=sqrt(max(.02,1.-y*y));vec3 q=vec3(cos(g)*r,y,sin(g)*r)*1.35;float a=cloud(q+3.1),b=cloud(q*1.15+17.7);float m=y*1.25+.42*sin(g+.7)+.16*sin(g*2.3);float band=exp(-m*m*7.)*(.35+.9*fbm(q*4.1+31.,5));o=vec4(a,b*(1.-a*.5),band*smoothstep(.2,.62,fbm(q*2.3+8.,4)+.12),1.);}`);
-  const t = gl.createTexture()!, fb = gl.createFramebuffer()!, q = makeMesh(gl, [{ data: QUAD, layout: [[0, 2]] }]);
+  const t = gl.createTexture()!, q = makeMesh(gl, [{ data: QUAD, layout: [[0, 2]] }]);
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.REPEAT], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-  gl.viewport(0, 0, W, H);
-  gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-  p.use(); gl.bindVertexArray(q.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.deleteFramebuffer(fb); gl.deleteProgram(p.p); q.drop();
-  return t;
+  let done = false;
+  return {
+    tex: t,
+    bake(force) {
+      if (done) return true;
+      if (!force && !brewed(gl, p.p)) return false;
+      done = true;
+      const fb = gl.createFramebuffer()!;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+      gl.viewport(0, 0, W, H);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+      p.use(); gl.bindVertexArray(q.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb); gl.deleteProgram(p.p); q.drop();
+      return true;
+    },
+  };
 }
 
 /** 一把撒开的光点：x y z 大小 + 颜色 随机数 */

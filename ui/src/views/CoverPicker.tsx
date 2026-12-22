@@ -5,13 +5,13 @@ import { Dialog } from '../components/Dialog';
 import { Icon } from '../components/Icon';
 import { hueOf } from '../components/Monogram';
 import { ACCEPT, PhotoUpload } from '../components/PhotoForm';
-import { signedUrl } from '../data/api';
 import type { Character } from '../data/types';
 import { CARD, EYE, fit, frameOf, frameStyle, loadCoverPicks, pickCovers, useCover, ZOOM_MAX, type Frame } from '../lib/covers';
 import { monogram } from '../lib/derive';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy, rowsOf } from '../lib/lookup';
-import { BUCKET, photoTitle, type Photo } from '../lib/photos';
+import { hasOriginal, sharpUrl } from '../lib/pack';
+import { photoTitle, type Photo } from '../lib/photos';
 import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { moving } from '../motion/level';
@@ -54,7 +54,7 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
   useEffect(() => {
     if (!r) return;
     let alive = true;
-    const t = setTimeout(() => signedUrl(BUCKET, r.storage_path).then((u) => { const im = new Image(); im.onload = () => alive && setBig({ id: r.id, src: u }); im.src = u; }, () => null), 450);
+    const t = setTimeout(() => sharpUrl(owner, r).then((u) => alive && setBig({ id: r.id, src: u }), () => null), hasOriginal(r.id) ? 120 : 450);
     return () => { alive = false; clearTimeout(t); };
   }, [r?.id]);
   useEffect(() => { strip.current?.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }, []);

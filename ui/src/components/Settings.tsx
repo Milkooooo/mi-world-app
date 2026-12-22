@@ -9,6 +9,7 @@ import { canBuzz, loadBuzz, setBuzz } from '../motion/haptic';
 import { MOTION_LEVELS } from '../motion/level';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
+import { PackShelf } from './Pack';
 
 type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => void; checkApk?: () => void; setChannel?: (ch: 'beta' | 'stable') => Promise<boolean> };
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
@@ -81,6 +82,7 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
           <p className="muted small">翻卡、拖动、换封面、同步完成时，手上轻轻一下。</p>
         </div>
       )}
+      <PackShelf />
       <div className="dsec">
         <h4>版本</h4>
         <div className="facetgrid">

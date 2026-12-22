@@ -3,7 +3,7 @@ import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
 import type { Held, Near } from '../motion/unfold';
 import { makePost, type Post } from './post';
-import { add, dotCloud, dot, hsl, lookAt, makeInks, mul4, mulS, nebulaTex, norm, persp, sub, cross, type Inks, type M4, type Mesh, type V3 } from './gl';
+import { add, allBrewed, dotCloud, dot, hsl, lookAt, makeInks, mul4, mulS, nebulaTex, norm, persp, sub, cross, type Inks, type M4, type Mesh, type V3 } from './gl';
 
 export type Item = { table: string; id: string };
 export type Label = { id: string; text: string; sub?: string; pos: V3; /** 越大越先显示 */ rank: number; /** 往下挪多少像素 */ dy?: number; hue?: number; big?: boolean; on?: boolean; hide?: boolean };
@@ -35,6 +35,8 @@ export interface Scene {
   jump?(k: number): void;
   /** 闭着眼睛抽一张 */
   lucky?(): void;
+  /** 拉开幕布之前：每帧叫一次，眼前的东西备齐了返回 true */
+  prep?(): boolean;
   drop(): void;
   /** 测试和排查用 */
   probe?(): Record<string, unknown>;
@@ -51,6 +53,11 @@ export type Host = {
   /** 换到另一个场景 */
   enter(kind: string, pid: string, id?: string): void;
 };
+
+/* 画面多细才顺，每个场景各记各的 */
+const QKEY = 'mi_scene_q', START = 0.85;
+const loadQ = (): Record<string, number> => { try { const v = JSON.parse(localStorage.getItem(QKEY) || '{}'), out: Record<string, number> = {}; for (const [k, q] of Object.entries(v)) if (typeof q === 'number' && q >= 0.55 && q <= 1) out[k] = q; return out; } catch { return {}; } };
+const saveQ = (key: string, q: number) => { if (key) try { localStorage.setItem(QKEY, JSON.stringify({ ...loadQ(), [key]: +q.toFixed(2) })); } catch { /* 记不住就下次再试 */ } };
 
 export class Stage {
   gl: WebGL2RenderingContext;
@@ -70,10 +77,16 @@ export class Stage {
   lean: [number, number] = [0, 0];
   /** 亮的地方晕开多少；0 = 省掉 */
   bloom = 0.85;
-  private raf = 0; private last = 0; private slow = 0; private fine = 0; private tries = 0; private born = 0; private q = 1; private stop: (() => void)[] = [];
+  /** 幕布：东西还没备齐（true）、备齐了（false） */
+  onHold: (on: boolean) => void = () => {};
+  /** 从换场到拉开幕布等了多久（毫秒） */
+  waited = 0;
+  private hold = 0; private key = ''; private fence: WebGLSync | null = null; private dry = 0;
+  private win = 0; private winN = 0;
+  private raf = 0; private last = 0; private slow = 0; private fine = 0; private tries = 0; private born = 0; private q = START; private stop: (() => void)[] = [];
   private paused = new Set<string>();
   private swap: { t: number; make: (() => Scene) | null; warp: number; color: V3 } | null = null;
-  private nebula: WebGLTexture; private stars: Mesh; private post: Post;
+  private nebula: ReturnType<typeof nebulaTex>; private stars: Mesh; private post: Post;
   private taps: { x: number; y: number; t: number }[] = []; private sparks: Mesh; private bursts: { p: V3; c: V3; r: number; t: number }[] = []; private falls: { a: [number, number]; b: [number, number]; t: number; k: number }[] = []; private nextFall = 3; private flash = 0; private flashC: V3 = [1, 1, 1];
   private tags = new Map<string, HTMLElement & { _on?: boolean; _w?: number; _h?: number; _key?: string }>();
   private tick = 0; private dt = 0.016;
@@ -110,7 +123,7 @@ export class Stage {
     if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
   }
 
-  private sharp(d: number) { this.q = Math.max(0.55, Math.min(1, this.q + d)); this.slow = this.fine = 0; this.size(); }
+  private sharp(d: number) { this.q = Math.max(0.55, Math.min(1, this.q + d)); this.slow = this.fine = this.win = 0; this.winN = -5; this.size(); saveQ(this.key, this.q); }
 
   /** 有弹层盖在上面、或者切到后台：先停笔 */
   pause(why: string, on: boolean) { if (on) this.paused.add(why); else this.paused.delete(why); if (!this.paused.size) this.run(); }
@@ -137,8 +150,12 @@ export class Stage {
   perPx(z: number) { return (2 * z * this.tan) / this.h; }
 
   /** 换场：暗下去（可以带跃迁的光丝），换好，再亮起来 */
-  show(make: () => Scene, { warp = 0, color = [0.7, 0.75, 1] as V3 } = {}) {
-    if (motionLevel() === 'off') { this.scene?.drop(); this.clearTags(); this.scene = make(); this.fade = 1; this.swap = null; this.run(); return; }
+  show(make: () => Scene, { warp = 0, color = [0.7, 0.75, 1] as V3, key = '' } = {}) {
+    this.key = key; this.tries = 0;
+    const q = loadQ()[key] ?? START; // 上次这个场景用多细的画面才顺，这次一上来就用它
+    if (q !== this.q) { this.q = q; this.size(); }
+    this.ink.brew(['ripple', 'spark', 'shafts', 'sigil', 'flare', 'streak', ...(warp ? ['warp' as const] : [])]);
+    if (motionLevel() === 'off') { this.nebula.bake(true); this.scene?.drop(); this.clearTags(); this.scene = make(); this.fade = 1; this.swap = null; this.run(); return; }
     this.swap = { t: this.scene ? 0 : 0.5, make, warp: motionLevel() === 'full' ? warp : 0, color };
     this.run();
   }
@@ -156,8 +173,11 @@ export class Stage {
     const dt = Math.min(0.05, Math.max(0.001, gap / 1000));
     this.dt = dt; this.time += dt; this.frames++;
     // 老掉帧就把画面调粗一点；手机发热时也不至于越来越卡。刚换场那一下本来就忙，不算；一直很顺就再调细回来
-    if (this.swap) this.born = this.time;
-    if (this.time - this.born > 1.2) {
+    if (this.swap) { this.born = this.time; this.win = 0; this.winN = -3; }
+    if (this.time - this.born > 0.2) {
+      // 一上来就明显带不动：十来帧就看得出来，马上调，别等人家看完一段卡的
+      this.win += this.winN >= 0 ? Math.min(gap, 120) : 0;
+      if (++this.winN >= 12) { const avg = this.win / 12; this.win = this.winN = 0; if (avg > 24 && this.q > 0.55) this.sharp(avg > 36 ? -0.3 : -0.15); }
       if (gap > 26) { this.slow++; this.fine = 0; } else { if (this.slow > 0) this.slow -= 0.34; if (gap < 19) this.fine += dt; }
       if (this.slow > 26 && this.q > 0.55) this.sharp(-0.15);
       else if (this.fine > 5 && this.q < 1 && this.tries < 3) { this.tries++; this.sharp(0.15); }
@@ -166,9 +186,20 @@ export class Stage {
     let warp = 0, color: V3 = [1, 1, 1];
     if (this.swap) {
       const s = this.swap, len = s.warp ? 1.15 : 0.5;
-      s.t += dt / len;
-      if (s.make && s.t >= 0.5) { this.scene?.drop(); this.clearTags(); this.scene = s.make(); s.make = null; s.t = 0.5; this.tries = 0; }
-      this.fade = s.t < 0.5 ? Math.max(0, 1 - s.t * 2.4) : Math.min(1, (s.t - 0.5) * 2.2);
+      if (!this.hold) s.t += dt / len;
+      if (s.make && s.t >= 0.5) { this.scene?.drop(); this.clearTags(); this.scene = s.make(); s.make = null; s.t = 0.5; this.hold = now; this.onHold(true); }
+      if (this.hold) {
+        // 颜料调好、眼前的卡印好，再拉开幕布；实在太慢也不死等
+        const set = this.scene?.prep?.() !== false, ink = allBrewed(this.gl), sky = this.nebula.bake();
+        const late = now - this.hold > 3200;
+        if (!(set && ink && sky) && !late) { this.raf = requestAnimationFrame(this.frame); return; }
+        this.nebula.bake(true);
+        // 先在幕布后面黑着画一帧：显卡头一回画总要多忙一阵，让它忙完再拉开
+        if (!this.dry) { this.dry = 1; this.fade = 0; }
+        else if (this.fence && !late && this.gl.getSyncParameter(this.fence, this.gl.SYNC_STATUS) !== this.gl.SIGNALED) { this.raf = requestAnimationFrame(this.frame); return; }
+        else { this.gl.deleteSync(this.fence); this.fence = null; this.dry = 0; this.waited = now - this.hold; this.hold = 0; this.onHold(false); }
+      }
+      this.fade = this.dry ? 0 : s.t < 0.5 ? Math.max(0, 1 - s.t * 2.4) : Math.min(1, (s.t - 0.5) * 2.2);
       warp = s.warp * Math.sin(clamp(s.t, 0, 1) * Math.PI); color = s.color;
       if (s.t >= 1) { this.swap = null; this.fade = 1; }
     }
@@ -194,6 +225,7 @@ export class Stage {
     // 画面已经调到很粗还吃力的话，晕光就省了
     this.post.end({ glow: this.q > 0.6 ? this.bloom + this.flash * 0.5 : 0, dark: 0.62, split: warp * 0.09 + this.flash * 0.03, time: this.time });
     this.place();
+    if (this.dry) { this.fence = this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE, 0); this.gl.flush(); }
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -201,7 +233,7 @@ export class Stage {
   sky(stars = 1, last = false) {
     const { gl, ink, mood } = this;
     if (last) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); } else gl.disable(gl.DEPTH_TEST);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula.tex);
     ink.sky.use().i('uN', 0).v3('uR', this.R).v3('uU', this.U).v3('uF', this.F).v3('uC1', mood.c1).v3('uC2', mood.c2).v3('uBase', mood.base).f('uAsp', this.w / this.h).f('uTan', this.tan).f('uK', mood.k).f('uFade', 0.35 + 0.65 * this.fade);
     gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (stars) { this.dots(this.stars, { a: stars, at: this.eye }); this.meteors(stars); }
@@ -243,7 +275,7 @@ export class Stage {
   /** 隧道壁；go：飞得多快 */
   wall(r: number, z: number, len: number, c1: V3, c2: V3, a: number, go: number) {
     const { gl, ink } = this;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula.tex);
     ink.wall.use().m4('uV', this.V).m4('uP', this.P).i('uN', 0).f('uR', r).f('uZ', z).f('uLen', len).v3('uC1', c1).v3('uC2', c2).f('uA', a * this.fade).f('uTime', this.time).f('uGo', go);
     gl.bindVertexArray(ink.pipe.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, ink.pipe.n);
   }
@@ -405,6 +437,7 @@ export class Stage {
     cancelAnimationFrame(this.raf);
     this.paused.add('gone');
     this.stop.forEach((f) => f());
+    if (this.time - this.born > 2) saveQ(this.key, this.q);
     this.scene?.drop();
     this.post.drop();
     this.clearTags();

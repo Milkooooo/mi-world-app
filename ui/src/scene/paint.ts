@@ -1,5 +1,5 @@
 // 往画布上画字和卡面，再贴到三维里：时间线的票根、人物卡、书脊、翻开的书页。
-import { fit as place, type Frame } from '../lib/covers';
+import { fit as place, type Frame } from '../lib/frame';
 import { monogram } from '../lib/derive';
 
 export type C2 = CanvasRenderingContext2D;

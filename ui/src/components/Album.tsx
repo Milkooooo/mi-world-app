@@ -1,11 +1,13 @@
 // 人物参考图相册：按角度 / 世界线 / 重点筛选，小图先用缩略图，点开看原图（左右切换）；
 // 可以加图、改说明、设重点、移出相册（移出只是收起来，原图还在云端，能撤销）。
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { rest, signedUrl } from '../data/api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { rest } from '../data/api';
 import type { Character, World } from '../data/types';
+import { useThumb } from '../lib/covers';
 import { cardIndex } from '../lib/indexes';
 import { rowsOf, wname } from '../lib/lookup';
-import { ANGLES, BUCKET, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
+import { hasOriginal, localOriginal, originalUrl, sharpUrl } from '../lib/pack';
+import { ANGLES, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
 import { attachPinch } from '../lib/pinch';
 import { zoomPhoto, type PhotoFrom } from '../motion/flight';
 import { moving } from '../motion/level';
@@ -15,31 +17,28 @@ import { Icon } from './Icon';
 import { Rice } from './Rice';
 import { ACCEPT, PhotoEdit, PhotoUpload } from './PhotoForm';
 
-const PAGE = 6;
-
-function filterOf(cid: string, angle: string, world: string, primary: boolean) {
-  let f = 'character_id=eq.' + encodeURIComponent(cid) + '&archived=eq.false';
-  if (angle !== 'all') f += '&angle=eq.' + encodeURIComponent(angle);
-  if (world !== 'all') f += world === 'general' ? '&world_id=is.null' : '&world_id=eq.' + encodeURIComponent(world);
-  if (primary) f += '&is_primary=eq.true';
-  return f;
-}
+const PAGE = 9;
+/** 一个人物多久去云端核对一次相册（毫秒） */
+const FRESH = 90_000;
+const looked = new Map<string, number>();
+const order = (x: Img, y: Img) => Number(!!y.is_primary) - Number(!!x.is_primary) || String(y.created_at || '').localeCompare(String(x.created_at || '')) || x.id.localeCompare(y.id);
+const stamp = (rows: Img[]) => rows.map((r) => [r.id, r.revision ?? '', !!r.is_primary].join(':')).sort().join('|');
 
 export function Album({ c }: { c: Character }) {
   const archive = useMi((s) => s.archive);
   const session = useMi((s) => s.session);
   const owner = session?.user.id || '';
-  useMi((s) => s.photoRev);
+  const rev = useMi((s) => s.photoRev);
   const photosChanged = useMi((s) => s.photosChanged);
   const notify = useMi((s) => s.notify);
   const worlds = rowsOf<World>(archive, 'worlds').filter((w) => w.project_id === c.project_id);
-  const cached = rowsOf<Img>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived);
   const [angle, setAngle] = useState('all');
   const [world, setWorld] = useState('all');
   const [primary, setPrimary] = useState(false);
-  const [rows, setRows] = useState<Img[]>([]);
-  const [more, setMore] = useState(false);
-  const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
+  const [shown, setShown] = useState(PAGE);
+  const [state, setState] = useState<'ready' | 'asking' | 'offline'>('ready');
+  /** 刚在这儿改过、本机目录还没跟上的：先按改完的样子显示（null = 移出去了） */
+  const [over, setOver] = useState<Record<string, Img | null>>({});
   const [viewer, setViewer] = useState<number | null>(null);
   const [files, setFiles] = useState<File[] | null>(null);
   const [editing, setEditing] = useState<Img | null>(null);
@@ -48,62 +47,62 @@ export function Album({ c }: { c: Character }) {
   const picker = useRef<HTMLInputElement>(null);
   /** 从哪张小图点开的：大图从那里放大飞出来 */
   const from = useRef<PhotoFrom | null>(null);
-  const req = useRef(0);
   const cover = cardIndex(archive).cover.get(c.id);
   const filtered = angle !== 'all' || world !== 'all' || primary;
 
-  const load = useCallback(async (offset: number) => {
-    const token = ++req.current;
-    if (!offset) setState('loading');
+  // 图片目录本来就在本机：打开就有，不等云端
+  const mine = useMemo(() => {
+    const own = rowsOf<Img>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived && over[r.id] === undefined);
+    return [...own, ...Object.values(over).filter((r): r is Img => !!r && r.character_id === c.id && !r.archived)].sort(order);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [archive, c.id, over, rev]);
+  const fit = useMemo(() => mine.filter((r) => (angle === 'all' || r.angle === angle) && (world === 'all' || (world === 'general' ? !r.world_id : r.world_id === world)) && (!primary || r.is_primary)), [mine, angle, world, primary]);
+  const rows = useMemo(() => fit.slice(0, shown), [fit, shown]);
+  useEffect(() => setShown(PAGE), [c.id, angle, world, primary]);
+
+  /** 去云端核对一眼：别的设备加过图、改过说明，这里也跟上 */
+  const here = useRef(mine);
+  here.current = mine;
+  const check = useCallback(async (loud = false) => {
+    if (loud) setState('asking');
     try {
-      const page = await rest<Img[]>(`character_reference_images?select=*&${filterOf(c.id, angle, world, primary)}&order=is_primary.desc,created_at.desc,id.asc&limit=${PAGE}&offset=${offset}`);
-      if (token !== req.current) return;
-      const missing = page.map((r) => r.id).filter((id) => !previews.has(owner + '/' + id));
-      if (missing.length) {
-        try {
-          const ps = await rest<{ image_id: string; preview_data_uri: string }[]>(`character_reference_previews?select=image_id,preview_data_uri&image_id=in.(${missing.join(',')})`);
-          for (const p of ps || []) if (/^data:image\/(jpeg|png|webp|gif);base64,/i.test(p.preview_data_uri || '')) previews.set(owner + '/' + p.image_id, p.preview_data_uri);
-        } catch { /* 没有缩略图就直接用原图 */ }
-      }
-      if (token !== req.current) return;
-      setRows((prev) => (offset ? [...prev, ...page] : page));
-      setMore(page.length === PAGE);
+      const cloud = await rest<Img[]>(`character_reference_images?select=*&character_id=eq.${encodeURIComponent(c.id)}&archived=eq.false&order=id.asc&limit=1000`);
+      looked.set(c.id, Date.now());
+      if (stamp(cloud) !== stamp(here.current)) await photosChanged();
       setState('ready');
-    } catch {
-      if (token !== req.current) return;
-      setRows(offset ? rows : cached.filter((r) => (angle === 'all' || r.angle === angle) && (world === 'all' || (world === 'general' ? !r.world_id : r.world_id === world)) && (!primary || r.is_primary)));
-      setMore(false);
-      setState('offline');
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [c.id, angle, world, primary, owner]);
+    } catch { setState('offline'); }
+  }, [c.id, photosChanged]);
+  useEffect(() => {
+    if (Date.now() - (looked.get(c.id) || 0) < FRESH) return;
+    const t = setTimeout(() => void check(), 900); // 等档案翻开了再问，别抢动画的力气
+    return () => clearTimeout(t);
+  }, [c.id, check]);
 
-  useEffect(() => { load(0); }, [load]);
-
-  // 重新读一遍这一页，顺便让人物卡上的张数、版本号跟上
-  const refresh = () => { void load(0); void photosChanged(); };
+  /** 改完了：先照改完的样子显示，等本机目录补回来再换成它的 */
+  const settle = (xs: [string, Img | null][]) => {
+    setOver((o) => ({ ...o, ...Object.fromEntries(xs) }));
+    void photosChanged().then((ok) => { if (ok) setOver((o) => Object.fromEntries(Object.entries(o).filter(([id, v]) => !xs.some(([i, w]) => i === id && w === v)))); });
+  };
   async function togglePrimary(r: Img) {
     try {
       const after = await patchPhoto(r.id, { is_primary: !r.is_primary });
-      setRows((xs) => xs.map((x) => (x.id === r.id ? { ...x, ...after } : x)));
+      settle([[r.id, { ...r, ...after }]]);
       notify(after.is_primary ? '设成重点了，会排在最前面' : '不再是重点了');
-      void photosChanged();
     } catch (e) { notify(`没改成：${plain(e)}`, 'bad'); }
   }
   async function takeOut(r: Img) {
     try {
       await patchPhoto(r.id, { archived: true });
       setViewer(null);
-      setRows((xs) => xs.filter((x) => x.id !== r.id));
+      settle([[r.id, null]]);
       setGone(r);
-      void photosChanged();
     } catch (e) { notify(`没移成：${plain(e)}`, 'bad'); }
   }
   async function putBack(r: Img) {
-    try { await patchPhoto(r.id, { archived: false }); setGone(null); refresh(); } catch (e) { notify(`没放回来：${plain(e)}`, 'bad'); }
+    try { const after = await patchPhoto(r.id, { archived: false }); setGone(null); settle([[r.id, { ...r, ...after }]]); } catch (e) { notify(`没放回来：${plain(e)}`, 'bad'); }
   }
 
-  const status = state === 'loading' ? '正在打开相册…' : state === 'offline' ? '现在连不上云端，先列出本机记得的图片；联网后点刷新就能看图。' : rows.length ? `已展开 ${rows.length} 张 · 点图放大` : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图，点上面的「加图」放第一张进来。';
+  const status = state === 'asking' ? '正在看云端有没有新的…' : state === 'offline' && !mine.length ? '现在连不上云端，联网后点刷新再看。' : rows.length ? `${filtered ? '挑出' : '一共'} ${fit.length} 张${rows.length < fit.length ? `，先摆出 ${rows.length} 张` : ''} · 点图放大` : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图，点上面的「加图」放第一张进来。';
 
   return (
     <section className="dsec album" aria-label={`${c.display_name || c.canonical_name}的图片参考`}>
@@ -111,7 +110,7 @@ export function Album({ c }: { c: Character }) {
         <div>
           <h4><Icon name="photo" size={15} />图片参考</h4>
         </div>
-        <span className="muted small">{cached.length ? `已存 ${cached.length} 张` : '角色专属相册'}</span>
+        <span className="muted small">{mine.length ? `已存 ${mine.length} 张` : '角色专属相册'}</span>
         <button className="album-add" onClick={() => picker.current?.click()}><Icon name="plus" size={15} />加图</button>
         <input ref={picker} type="file" accept={ACCEPT} multiple hidden data-up-first onChange={(e) => { const xs = [...(e.target.files || [])]; e.target.value = ''; if (xs.length) setFiles(xs); }} />
       </div>
@@ -126,17 +125,16 @@ export function Album({ c }: { c: Character }) {
           {worlds.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select>
         <button className={'toggle' + (primary ? ' on' : '')} aria-pressed={primary} onClick={() => setPrimary(!primary)}><Icon name="star" size={15} />重点</button>
-        <button className="icon small-icon" aria-label="刷新参考图" onClick={() => load(0)}><Icon name="sync" size={16} /></button>
+        <button className="icon small-icon" aria-label="刷新参考图" onClick={() => void check(true)}><Icon name="sync" size={16} /></button>
       </div>
       <p className="muted small album-status" role="status">{status}</p>
       {gone && <p className="notice small undo-bar"><span>「{photoTitle(gone)}」移出相册了，原图还在云端。</span><button className="textbtn" onClick={() => putBack(gone)}><Icon name="undo" size={14} />放回来</button></p>}
-      {state === 'ready' && !rows.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
-      <div className="photo-grid" role="list" aria-busy={state === 'loading'}>
-        {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-tile blank" aria-hidden="true" style={{ ['--i' as string]: i }}><div className="photo-skeleton" /><i /><i /></div>)}
+      {!rows.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
+      <div className="photo-grid" role="list">
         {rows.map((r, i) => (
           <article key={r.id} className="photo-tile" role="listitem" style={{ ['--i' as string]: i % PAGE }}>
             <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; setViewer(i); }}>
-              <Thumb r={r} owner={owner} offline={state === 'offline'} />
+              <Thumb r={r} owner={owner} />
               {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}
               {cover === r.id && <span className="photo-cover"><Icon name="cards" size={12} />封面</span>}
             </button>
@@ -147,28 +145,32 @@ export function Album({ c }: { c: Character }) {
           </article>
         ))}
       </div>
-      {more && <button className="wide more" onClick={() => load(rows.length)}>再展开一些</button>}
+      {rows.length < fit.length && <button className="wide more" onClick={() => setShown(shown + PAGE)}>再展开一些</button>}
       <Lightbox from={from} rows={rows} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
-      <PhotoEdit c={c} r={editing} onClose={() => setEditing(null)} onSaved={(before, after) => { setRows((xs) => xs.map((x) => (x.id === before.id ? { ...x, ...after } : x))); void photosChanged(); }} />
-      <PhotoUpload c={c} files={files} start={{ angle: angle === 'all' ? '其他' : angle, world_id: world === 'all' || world === 'general' ? null : world }} onClose={() => setFiles(null)} onSaved={refresh} />
+      <PhotoEdit c={c} r={editing} onClose={() => setEditing(null)} onSaved={(before, after) => settle(before.id === after.id ? [[after.id, { ...before, ...after }]] : [[before.id, null], [after.id, after]])} />
+      <PhotoUpload c={c} files={files} start={{ angle: angle === 'all' ? '其他' : angle, world_id: world === 'all' || world === 'general' ? null : world }} onClose={() => setFiles(null)} onSaved={(added) => settle(added.map((x) => [x.id, x]))} />
     </section>
   );
 }
 
-function Thumb({ r, owner, offline }: { r: Img; owner: string; offline: boolean }) {
-  const [src, setSrc] = useState<string | null>(previews.get(owner + '/' + r.id) || null);
+function Thumb({ r, owner }: { r: Img; owner: string }) {
+  const { src: small, none } = useThumb(owner, r.id);
+  const [big, setBig] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const [ready, setReady] = useState(false);
+  // 小图在内存里的（一般都在）当场就摆出来，不用再“显影”一遍
+  const [ready, setReady] = useState(!!small);
   useEffect(() => {
-    if (src || offline) return;
+    if (!none) return;
     let alive = true;
-    signedUrl(BUCKET, r.storage_path).then((u) => alive && setSrc(u), () => alive && setFailed(true));
+    originalUrl(owner, r).then((u) => alive && setBig(u), () => alive && setFailed(true));
     return () => { alive = false; };
-  }, [r.storage_path, src, offline]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id, none, owner]);
+  const src = small || big;
   return (
     <>
-      {(!ready || failed) && <span className="photo-placeholder"><Icon name="photo" size={22} />{failed ? <small>点开重试</small> : offline ? <small>联网后显示</small> : null}</span>}
-      {src && !failed && <img src={src} alt={photoTitle(r)} loading="lazy" decoding="async" className={ready ? 'ready' : ''} onLoad={() => setReady(true)} onError={() => setFailed(true)} />}
+      {(!src || !ready || failed) && <span className="photo-placeholder"><Icon name="photo" size={22} />{failed ? <small>点开重试</small> : null}</span>}
+      {src && !failed && <img src={src} alt={photoTitle(r)} decoding="async" className={ready ? 'ready' : ''} onLoad={() => setReady(true)} onError={() => setFailed(true)} />}
     </>
   );
 }
@@ -182,6 +184,8 @@ function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemo
   const isCover = !!r && cardIndex(archive).cover.get(r.character_id) === r.id;
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  /** 原图下到几成了 */
+  const [got, setGot] = useState(1);
   const [busy, setBusy] = useState(false);
   const act = (f: (r: Img) => Promise<void>) => async () => { if (!r || busy) return; setBusy(true); await f(r); setBusy(false); };
   const stage = useRef<HTMLDivElement>(null);
@@ -189,11 +193,17 @@ function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemo
   useEffect(() => {
     if (!r) return;
     let alive = true;
-    setErr('');
+    setErr(''); setGot(hasOriginal(r.id) ? 1 : 0);
     setSrc(previews.get(owner + '/' + r.id) || null);
-    signedUrl(BUCKET, r.storage_path).then((u) => alive && setSrc(u), (e) => alive && setErr((e as Error).message || '原图暂时打不开'));
+    sharpUrl(owner, r, (k) => alive && setGot(k)).then((u) => {
+      if (!alive) return;
+      setSrc(u); setGot(1);
+      // 左右两张也先备好（手机里有的话），划过去当场就是清楚的
+      for (const d of [1, -1]) { const x = rows[(index! + d + rows.length) % rows.length]; if (x && x.id !== r.id) void localOriginal(owner, x.id); }
+    }, (e) => alive && setErr(plain(e)));
     return () => { alive = false; };
-  }, [r, owner]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r?.id, owner]);
   const step = (d: number) => { if (index !== null && rows.length) { slid.current = d; onIndex((index + d + rows.length) % rows.length); } };
   const now = useRef(step);
   now.current = step;
@@ -218,6 +228,7 @@ function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemo
         <div className="lightbox">
           <div ref={stage} className="lightbox-stage">
             {src ? <img key={r.id} src={src} alt={photoTitle(r)} draggable={false} /> : <span className="photo-placeholder"><Icon name="photo" size={32} /><small>{err || '正在打开原图…'}</small></span>}
+            {src && (err ? <span className="photo-got bad">原图没拿到（{err}），先看小图</span> : got < 1 && <span className="photo-got" style={{ ['--k' as string]: got }}>原图 {Math.round(got * 100)}%</span>)}
           </div>
           <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span>{r.is_primary && <span>重点参考</span>}</div>
           {r.note && <p className="small">{r.note}</p>}

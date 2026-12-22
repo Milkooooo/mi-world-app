@@ -115,7 +115,7 @@ await ctx.route('**/*', async (r) => {
     if (network === 'offline') return r.abort('internetdisconnected');
     signCalls++;
     if (req.method() === 'POST') return json(r, 200, { signedURL: u.pathname.slice('/storage/v1'.length) + '?token=test' });
-    return r.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'image/png', body: PNG });
   }
   stray.push(u.href);
   return r.abort();
@@ -295,6 +295,7 @@ check('长按卡片不会选中文字', card.select === 'none', card.select);
 check('有参考图的人物，头像就是参考图', await page.waitForSelector('.identity-card .face img', { timeout: 4000 }).then(() => true, () => false));
 await page.click('.identity-card');
 await page.waitForFunction(() => document.querySelectorAll('.photo-frame img.ready').length >= 2, null, { timeout: 6000 }).catch(() => {});
+await page.waitForFunction(() => document.querySelector('dialog[open] .rhead') && !document.querySelector('dialog[open] .rest-gap'), null, { timeout: 6000 }).catch(() => {}); // 靠下的几节等翻开以后才摆
 let d = await dlg();
 check('打开人物档案弹层', d?.title === '角色1' && d.close === '关闭', JSON.stringify(d && { title: d.title, close: d.close }));
 check('人物档案含各世界状态、关系、剧情、记载', ['各世界的状态', 'CP 与人物关系 · 1', '有关剧情 · 2', '相关文字记载 · 1', '人物补充设定', '再等一下'].every((x) => d?.text.includes(x)), d?.text.slice(0, 300));
@@ -342,7 +343,7 @@ await page.waitForFunction(() => document.querySelectorAll('.page.active .worldg
 const groups = await page.$$eval('.page.active .worldgroup', (xs) => xs.map((g) => g.querySelector('h3').textContent + ':' + g.querySelectorAll('.world-card').length));
 check('世界线按正史 / IF 分组', groups.join('|') === '正史主干 · 2:2|IF与成人IF · 1:1', groups.join('|'));
 await page.click('.world-card[data-world="w1"]');
-await settle(200);
+await page.waitForFunction(() => document.querySelector('dialog[open] .rhead') && !document.querySelector('dialog[open] .rest-gap'), null, { timeout: 6000 }).catch(() => {}); // 靠下的几节等翻开以后才摆
 d = await dlg();
 check('世界档案含分支和人物', /分出去的世界/.test(d?.text || '') && /平行分支/.test(d?.text || '') && /角色1/.test(d?.text || ''), d?.text.slice(0, 200));
 await page.evaluate(() => window.__MI_SHELL__.back());

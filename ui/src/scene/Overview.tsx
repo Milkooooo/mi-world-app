@@ -34,6 +34,8 @@ const NAME: Record<Kind, [string, string]> = {
   people: ['卡牌塔', '左右走一级 · 上下换一层 · 点一张拿下来'],
   archive: ['图书馆', '左右走 · 上下爬 · 抽一本出来'],
 };
+/** 幕布后面在忙什么（等得久了才看得到） */
+const SETTING: Record<Kind, string> = { home: '正在点亮群星', worlds: '正在排星轨', timeline: '正在印票根', people: '正在摆卡牌', archive: '正在上书架' };
 /** 星系、隧道一次只看一个项目；没指定就挑内容最多的那个 */
 const onlyOne = (k: Kind) => k === 'worlds' || k === 'timeline';
 function settle(a: Archive, v: View): string {
@@ -86,6 +88,7 @@ function Space({ view }: { view: View }) {
     try { st = new Stage(canvas.current!, tags.current!, () => { closeOverview(); notify('画面被系统收走了，再点一次「纵览」就回来', 'info'); }, () => { closeOverview(); notify('这个画面在这台手机上没画出来，先用档案模式吧', 'bad'); }); }
     catch (e) { closeOverview(); notify((e as Error).message + '，先用档案模式吧', 'bad'); return; }
     stage.current = st;
+    st.onHold = (on) => space.current?.toggleAttribute('data-hold', on);
     (window as unknown as { __miScene?: unknown }).__miScene = { probe: () => ({ ...st.scene?.probe?.(), fade: st.fade, frames: st.frames, w: st.w, h: st.h }), stage: st };
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'), root = document.documentElement;
     root.toggleAttribute('data-overview', true);
@@ -118,7 +121,7 @@ function Space({ view }: { view: View }) {
     st.show(() => {
       const s = MAKE[view.kind](st, host, a, pid, id);
       return s;
-    }, { warp: deep ? 1 : 0, color: hsl(230, 0.8, 0.82) });
+    }, { warp: deep ? 1 : 0, color: hsl(230, 0.8, 0.82), key: view.kind });
     if (id && (view.kind === 'people' || (view.kind === 'archive' && !CASES.some((c) => c.key === id)) || (view.kind === 'worlds' && rowBy(a, 'worlds', id)))) setPick({ table: view.kind === 'people' ? 'characters' : view.kind === 'worlds' ? 'worlds' : CASES.find((c) => rowBy(a, c.table, id))?.table || '', id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, a, pid]);
@@ -145,6 +148,7 @@ function Space({ view }: { view: View }) {
     <section ref={space} className={'space space-' + view.kind} aria-label={'纵览 · ' + name} data-scene={view.kind}>
       <canvas ref={canvas} aria-hidden="true" onPointerDown={() => setTouched(true)} />
       <div className="sc-tags" ref={tags} aria-hidden="true" />
+      <div className="sc-hold" aria-hidden="true"><i /><i /><i /><b>{SETTING[view.kind]}</b></div>
       <header className="sc-head">
         <button className="sc-exit" onClick={() => closeOverview()}><span aria-hidden="true">‹</span> 档案模式</button>
         <div className="sc-name">
