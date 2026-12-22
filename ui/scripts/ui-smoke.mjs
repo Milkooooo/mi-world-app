@@ -395,16 +395,16 @@ const touch = await ctx.newCDPSession(page);
 const tp = (list) => list.map(([x, y], i) => ({ x, y, id: i + 1, radiusX: 4, radiusY: 4, force: 1 }));
 const sendTouch = (type, list) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: tp(list) });
 const mapState = () => page.evaluate(() => {
-  const s = document.querySelector('#projectPage .starmap-canvas').__stage;
-  const g = s.find('.star');
-  const xs = g.map((n) => n.x()), ys = g.map((n) => n.y());
-  const r = s.container().getBoundingClientRect();
-  return { spread: Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys), x: s.x(), y: s.y(), left: r.left, top: r.top, w: r.width, h: r.height,
-    stars: Object.fromEntries(g.map((n) => [n.getChildren()[3]?.text?.() || '', { x: r.left + s.x() + n.x(), y: r.top + s.y() + n.y() }])) };
+  const el = document.querySelector('#projectPage .starmap-canvas'), q = el.__map.probe(), r = el.getBoundingClientRect();
+  const at = (o) => ({ ...o, x: r.left + o.x, y: r.top + o.y });
+  return { ...q, left: r.left, top: r.top, w: r.width, h: r.height, stars: Object.fromEntries(q.stars.map((s) => [s.label, at(s)])), lines: q.lines.map(at), regions: q.regions.map(at) };
 });
+const mapStill = () => page.waitForFunction(() => document.querySelector('#projectPage .starmap-canvas')?.__map?.probe().settled, null, { timeout: 5000 }).then(() => settle(120));
+const picked = async () => (await text('#projectPage .starmap-card .title')).join('');
+await mapStill();
 let ms = await mapState();
 const mcx = ms.left + ms.w / 2, mcy = ms.top + ms.h / 2 + 40;
-const spread0 = ms.spread;
+const spread0 = ms.k;
 await sendTouch('touchStart', [[mcx - 20, mcy]]);
 for (let i = 1; i <= 4; i++) { await sendTouch('touchMove', [[mcx - 20 + i * 6, mcy + i * 2]]); await settle(20); }
 await sendTouch('touchStart', [[mcx + 4, mcy + 8], [mcx + 30, mcy + 8]]);
@@ -412,36 +412,66 @@ for (let i = 1; i <= 10; i++) { await sendTouch('touchMove', [[mcx + 4 - i * 9, 
 await sendTouch('touchEnd', []);
 await settle(150);
 ms = await mapState();
-check('双指张开能放大（先落下的手指已经拖起来了也一样）', ms.spread > spread0 * 2, `${spread0.toFixed(0)} → ${ms.spread.toFixed(0)}`);
-const spread1 = ms.spread;
+check('双指张开能放大（先落下的手指已经拖起来了也一样）', ms.k > spread0 * 2, `${spread0.toFixed(2)} → ${ms.k.toFixed(2)}`);
+const spread1 = ms.k;
 await sendTouch('touchStart', [[mcx - 100, mcy], [mcx + 100, mcy]]);
 for (let i = 1; i <= 8; i++) { await sendTouch('touchMove', [[mcx - 100 + i * 10, mcy], [mcx + 100 - i * 10, mcy]]); await settle(20); }
 await sendTouch('touchEnd', []);
 await settle(150);
 ms = await mapState();
-check('双指捏拢能缩小', ms.spread < spread1 * 0.7, `${spread1.toFixed(0)} → ${ms.spread.toFixed(0)}`);
+check('双指捏拢能缩小', ms.k < spread1 * 0.7, `${spread1.toFixed(2)} → ${ms.k.toFixed(2)}`);
 await page.click('.starmap-tools [aria-label="放大星图"]');
 await settle(450);
-const spread2 = (await mapState()).spread;
-check('右上角 + 按钮也能放大', spread2 > ms.spread * 1.4, `${ms.spread.toFixed(0)} → ${spread2.toFixed(0)}`);
+const spread2 = (await mapState()).k;
+check('右上角 + 按钮也能放大', spread2 > ms.k * 1.4, `${ms.k.toFixed(2)} → ${spread2.toFixed(2)}`);
 await page.click('.starmap-tools [aria-label="星图复位"]');
+await mapStill();
+check('复位回到全图', await mapState().then((x) => Math.abs(x.k - x.fitK) < 0.01));
 await page.evaluate(() => document.querySelector('#projectPage .starmap-frame').scrollIntoView({ block: 'center' }));
 await settle(700);
 ms = await mapState();
 const onCanvas = await page.evaluate((pts) => pts.every((p) => document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS'), [ms.stars['角色1'], ms.stars['角色2']]);
 check('测试用的两颗星都露在画布上（没被导航栏挡住）', onCanvas);
-const c1 = ms.stars['角色1'], c2 = ms.stars['角色2'];
-await sendTouch('touchStart', [[c1.x, c1.y]]);
-await sendTouch('touchEnd', []);
-await settle(400);
-check('单指点一下星星能选中', (await text('#projectPage .starmap-pick .title')).join('') === '角色1', (await text('#projectPage .starmap-pick .title')).join(''));
-const panBefore = await mapState();
+const tapAt = async (p) => { await sendTouch('touchStart', [[p.x, p.y]]); await sendTouch('touchEnd', []); };
+await tapAt(ms.stars['角色1']);
+await settle(200);
+check('单指点一下星星能选中，弹出信息卡', (await picked()) === '角色1' && (await text('#projectPage .starmap-card .sm-links b')).join('') === '角色2', await picked());
+await mapStill();
+ms = await mapState();
+check('镜头飞过去后，它和连着的星都露在卡片上面', await page.evaluate((pts) => pts.every((p) => document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS'), [ms.stars['角色1'], ms.stars['角色2']]) && ms.k > ms.fitK);
+const loner = Object.values(ms.stars).find((x) => !['角色1', '角色2'].includes(x.label));
+check('没关系的星变暗', loner.a < 0.3 && ms.stars['角色2'].a > 0.9, JSON.stringify([loner.a, ms.stars['角色2'].a]));
+await shot('ui-8b-starmap-pick');
+// 从星星上开始拖：地图跟着手指走，不算点它
+const c2 = ms.stars['角色2'];
 await sendTouch('touchStart', [[c2.x, c2.y]]);
-for (let i = 1; i <= 8; i++) { await sendTouch('touchMove', [[c2.x + i * 8, c2.y + i * 4]]); await settle(20); }
+for (let i = 1; i <= 8; i++) { await sendTouch('touchMove', [[c2.x + i * 5, c2.y - i * 4]]); await settle(20); }
+await settle(120); // 停一下再松手，不带惯性
+const c2b = (await mapState()).stars['角色2'];
 await sendTouch('touchEnd', []);
+check('单指拖动平移星图；从星星上拖不算点它', Math.abs(c2b.x - c2.x - 40) < 4 && Math.abs(c2b.y - c2.y + 32) < 4 && (await picked()) === '角色1', JSON.stringify({ dx: c2b.x - c2.x, dy: c2b.y - c2.y }));
+await page.click('#projectPage .starmap-card [aria-label="关闭"]');
+await mapStill();
+check('关掉信息卡，回到全图', (await page.$$('#projectPage .starmap-card')).length === 0 && await mapState().then((x) => Math.abs(x.k - x.fitK) < 0.01));
+await tapAt((await mapState()).lines[0]);
+await settle(250);
+check('点一条线，列出两个人之间的关系', (await text('#projectPage .starmap-card.pair .sm-who')).sort().join('|') === '角色1|角色2' && (await text('#projectPage .starmap-card .sm-links b')).join('') === '角色1×角色2', (await text('#projectPage .starmap-card')).join(''));
+await page.click('#projectPage .starmap-card .sm-links button');
 await settle(300);
-const panAfter = await mapState();
-check('单指拖动平移星图；从星星上拖不算点它', Math.abs(panAfter.x - panBefore.x - 64) < 4 && Math.abs(panAfter.y - panBefore.y - 32) < 4 && (await text('#projectPage .starmap-pick .title')).join('') === '角色1', JSON.stringify({ dx: panAfter.x - panBefore.x, dy: panAfter.y - panBefore.y, pick: await text('#projectPage .starmap-pick .title') }));
+check('从连线打开关系档案', (await dlg())?.title === '角色1×角色2');
+await page.evaluate(() => window.__MI_SHELL__.back());
+await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+await page.evaluate(() => window.__MI_SHELL__.back());
+await settle(200);
+check('返回键先收起信息卡，不退出页面', (await page.$$('#projectPage .starmap-card')).length === 0 && (await activeId()) === 'projectPage');
+await page.click('.starmap-tools [aria-label="全屏看星图"]');
+await settle(300);
+check('全屏铺满屏幕', await page.evaluate(() => { const r = document.querySelector('.starmap.full').getBoundingClientRect(); return r.top === 0 && r.left === 0 && r.width === innerWidth && r.height === innerHeight; }));
+await mapStill();
+await shot('ui-8c-starmap-full');
+await page.evaluate(() => window.__MI_SHELL__.back());
+await settle(300);
+check('返回键退出全屏，还在星图', (await page.$$('.starmap.full')).length === 0 && (await activeId()) === 'projectPage' && await page.evaluate(() => document.querySelector('#projectPage .starmap-canvas canvas').getBoundingClientRect().width < innerWidth));
 await touch.detach();
 await page.evaluate(() => document.querySelector('#projectPage [data-star="c1"]').click());
 await settle(400);
@@ -458,7 +488,7 @@ if (grab) {
 check('往下拖就能收起面板', !!grab && (await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 3000 }).then(() => true, () => false)));
 check('收起后还在项目页的星图', await page.evaluate(() => document.querySelector('.page.active')?.id === 'projectPage' && !!document.querySelector('.starmap')));
 await page.click('.map-seg button:has-text("世界线")');
-check('切到世界线星图', await page.waitForFunction(() => /2 颗星，2 条连线/.test(document.querySelector('.starmap-canvas')?.getAttribute('aria-label') || ''), null, { timeout: 4000 }).then(() => true, () => false),
+check('切到世界线星图', await page.waitForFunction(() => /2 颗星，1 条连线/.test(document.querySelector('.starmap-canvas')?.getAttribute('aria-label') || ''), null, { timeout: 4000 }).then(() => true, () => false),
   await page.evaluate(() => document.querySelector('.starmap-canvas')?.getAttribute('aria-label')));
 await page.evaluate(() => window.__MI_SHELL__.back());
 check('切分栏不占返回栈，返回直接回书房', await waitPage('homePage'), await activeId());

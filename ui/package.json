@@ -8,7 +8,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "build": "vite build && node scripts/pack.mjs",
-    "test": "node scripts/ui-smoke.mjs"
+    "test": "node scripts/graph-test.mjs && node scripts/ui-smoke.mjs"
   },
   "dependencies": {
     "animejs": "5.1.0",

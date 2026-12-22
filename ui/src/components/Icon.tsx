@@ -27,6 +27,8 @@ const PATHS: Record<string, React.ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
   book: <path d="M5 4.5h10.5A2.5 2.5 0 0 1 18 7v13H7.5A2.5 2.5 0 0 1 5 17.5zM5 17.5A2.5 2.5 0 0 1 7.5 15H18" />,
   orbit: (<><circle cx="6" cy="7" r="2" /><circle cx="17.5" cy="5.5" r="1.6" /><circle cx="15" cy="16" r="2.4" /><circle cx="5.5" cy="18" r="1.4" /><path d="M7.7 8.2 13 14.2M17.2 7.1l-1.6 6.6M7 17.7l5.7-1.2" /></>),
+  expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
+  shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
   link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
 };
 

@@ -1,5 +1,5 @@
 // 项目主页：每个世界项目一间自己的档案室。
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { m } from 'motion/react';
 import { Value } from '../components/Fields';
 import { Icon } from '../components/Icon';
@@ -7,11 +7,12 @@ import type { Project, Row, World } from '../data/types';
 import { monogram, projectCounts, projectHue, projectLabel } from '../lib/derive';
 import { preview } from '../lib/format';
 import { isMainWorld, rowBy, rowsOf, wname } from '../lib/lookup';
+import { motionLevel } from '../motion/level';
 import { useMi } from '../store';
 import { useRoute } from '../route';
 import { CPGrid, PeopleGrid, TimelineLanes, WorldGroups } from '../views/lists';
-import { StarMap } from '../views/StarMap';
-import { characterGraph, worldGraph } from '../lib/graph';
+import { StarMap, warmStarMap } from '../views/StarMap';
+import { graphOf } from '../lib/graph';
 import { RecordRow } from '../views/RecordLink';
 import { WorldSelect } from './TimelinePage';
 
@@ -35,6 +36,13 @@ export function ProjectPage() {
   const tab = (route.params?.tab as Tab) || 'overview';
   const [q, setQ] = useState('');
   const [world, setWorld] = useState('all');
+  // 趁空闲提前排好人物星图
+  const pid = p?.id;
+  useEffect(() => {
+    if (!a || !pid) return;
+    const t = setTimeout(() => warmStarMap(graphOf(a, pid, 'people')), 900);
+    return () => clearTimeout(t);
+  }, [a, pid]);
   if (!a) return <div className="empty">正在打开档案…</div>;
   if (!p) return (
     <div className="panel moving"><p><b>这个世界项目在本机找不到了。</b></p><button className="primary" onClick={() => go('home')}>回书房</button></div>
@@ -98,10 +106,13 @@ function MapTab({ p }: { p: Project }) {
   const route = useRoute();
   const setParams = useMi((s) => s.setParams);
   const mode = route.params?.map === 'worlds' ? 'worlds' : 'people';
-  const graph = useMemo(() => (mode === 'people' ? characterGraph(a, p.id) : worldGraph(a, p.id)), [a, p.id, mode]);
+  const graph = graphOf(a, p.id, mode);
+  const top = useRef<HTMLDivElement>(null);
+  // 点进星图时把它滚到顶栏下面，整张图一眼看全
+  useEffect(() => { top.current?.scrollIntoView({ block: 'start', behavior: motionLevel() === 'off' ? 'auto' : 'smooth' }); }, []);
   return (
     <>
-      <div className="seg map-seg" role="tablist" aria-label="星图种类">
+      <div className="seg map-seg" ref={top} role="tablist" aria-label="星图种类">
         {([['people', '人物关系'], ['worlds', '世界线']] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? 'on' : ''} onClick={() => setParams({ map: k })}>
             {mode === k && <m.span className="seg-pill" layoutId="map-seg-pill" transition={{ type: 'spring', stiffness: 500, damping: 38 }} aria-hidden="true" />}
