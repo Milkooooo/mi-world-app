@@ -33,22 +33,22 @@
 .reel {
   --fw: min(80%, 330px); --fh: calc(82px + 126px * var(--tz, 1)); position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: var(--fw); gap: 12px; justify-content: start;
   height: calc(var(--fh) + 34px); margin: 0 -15px; padding: 24px 15px 10px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 15px; scrollbar-width: none;
+  /* 轨道：整卷只画这一根，不跟着滚（反正是条直线）。以前一格画一段，一百多格的那卷一露面就要顿一下 */
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--a) 60%, var(--l)) 5% 40%, color-mix(in srgb, var(--a) 26%, var(--l)) 96%, transparent) 0 11px / 100% 2px no-repeat;
 }
 .reel::-webkit-scrollbar { display: none; }
 .reel.sorting { scroll-snap-type: none; }
 .reel > .event-card.frame { touch-action: pan-x pan-y; }
-.event-card.frame { height: var(--fh, 100%); scroll-snap-align: start; content-visibility: visible; contain: strict; overflow-clip-margin: 30px; perspective: 880px; } /* 大小定死：里面画什么都不会牵动整卷 */
+.event-card.frame { height: var(--fh, 100%); scroll-snap-align: start; content-visibility: visible; contain: strict; overflow-clip-margin: 30px; } /* 大小定死：里面画什么都不会牵动整卷 */
+.event-card.frame:not(.blank) { perspective: 880px; }
 .event-card.frame > .turner { display: flex; flex-direction: column; height: 100%; padding: 13px 15px 12px; border-radius: 18px; }
 .event-card.frame h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
 .event-card.frame :is(.kind, .desc) { flex: none; }
 .event-card.frame h3 + .desc { margin-top: 5px; }
 .event-card.frame .ev-foot { margin-top: auto; padding-top: 8px; }
-/* 轨道：一格一段，接起来就是一条线 */
-.event-card.frame::before { content: ""; position: absolute; left: 4px; right: -16px; top: -13px; height: 2px; border-radius: 9px; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 60%, var(--l)), color-mix(in srgb, var(--a) 26%, var(--l))); }
-.event-card.frame:last-child::before { right: 30%; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 60%, var(--l)), transparent); }
 .event-card.frame .event-dot { left: 16px; top: -17px; }
 .sort-ghost .event-card.frame { height: 100%; }
-.sort-ghost .event-card.frame::before, .sort-ghost .event-card.frame .event-dot { display: none; }
+.sort-ghost .event-card.frame .event-dot { display: none; }
 /* 从右边翻进来、往左边翻出去，正看着的那张是平的。只转里层：外框要是歪了，松手时会对不齐。
    停着的时候只是摆成那个角度；手指碰到这一卷（.live）才跟着滚动一路转 */
 :root[data-mi-motion="full"] .reel:not(.sorting) > .next > .turner { translate: -4% 0; rotate: y -28deg; scale: .9; }

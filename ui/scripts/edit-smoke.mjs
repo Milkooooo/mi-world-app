@@ -220,9 +220,16 @@ const spotOf = (id) => page.evaluate((id) => {
     const all = window.__miScene.probe().spots || [], ok = all.filter((s) => s.x > 40 && s.x < innerWidth - 40 && s.y > 150 && s.y < innerHeight - 170 && (s.front === undefined || s.front > 0.8));
     return id ? all.find((s) => s.id === id) : ok.sort((a, b) => Math.hypot(a.x - innerWidth / 2, a.y - innerHeight / 2) - Math.hypot(b.x - innerWidth / 2, b.y - innerHeight / 2))[0];
   }, id);
+/** 手指点一下：按下到松开就是 60 毫秒，时间写明在事件上，跟机器快慢无关；freeze：中间画面卡住多久 */
+const quickTap = async (x, y, freeze = 0) => {
+  const at = Date.now() / 1000;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: at });
+  if (freeze) await page.evaluate((ms) => { const t = performance.now(); while (performance.now() - t < ms); }, freeze);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: at + 0.06 });
+};
 const tapScene = async (id) => {
   const s = await spotOf(id);
-  if (s) await page.touchscreen.tap(s.x, s.y); else check('画面里有东西可点', false, id || '');
+  if (s) await quickTap(s.x, s.y); else check('画面里有东西可点', false, id || '');
 };
 const has = (sel, cls) => page.evaluate(([s, c]) => !!document.querySelector(s)?.classList.contains(c), [sel, cls]);
 /** 都停稳了：没有还在动的卡、飞着的替身、没散的粒子 */
@@ -903,8 +910,8 @@ const active = () => page.evaluate(() => document.querySelector('.page.active')?
 const go = (id) => page.click(`.bottom .nav[data-go="${id}"]`);
 await page.click('.hero .lookaround');
 check('书房进来是宇宙：一个项目一团星系', (await ready('home')) && (await sc()).count === 3 && (await page.evaluate(() => document.querySelector('main').inert && document.documentElement.hasAttribute('data-overview') && document.querySelector('meta[name="theme-color"]')?.content === '#0b0915')), JSON.stringify(await sc()));
-const f0 = (await sc()).frames; await settle(500);
-check('画面在动', (await sc()).frames - f0 > 4, (await sc()).frames - f0);
+const f0 = (await sc()).frames;
+check('画面在动', await until((f) => window.__miScene.probe().frames - f > 4, f0), (await sc()).frames - f0);
 await settle(1200); await shot('m9-1-universe');
 await tapScene('p1'); await settle(900);
 check('点一团星系，报上名字', (await card()) === '星海旅人', await card());
@@ -954,8 +961,7 @@ check('抽一本出来翻开', !!(await sc()).on && (await sc()).k > 0.98 && !!(
 await shot('m9-5-library');
 await page.click('.sc-main'); await page.waitForSelector('dialog.record[open]'); check('看全文', /潮声/.test((await texts('dialog.record[open]'))[0])); await back(); await until(() => !document.querySelector('dialog[open]'));
 await back(); await until(() => window.__miScene.probe().k < 0.02); check('返回键把书放回去', !(await sc()).on && (await sc()).kind === 'archive');
-const bk = await spotOf(); await touch('touchStart', bk.x, bk.y);
-await Promise.all([page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 900); }), settle(60).then(() => touch('touchEnd'))]);
+const bk = await spotOf(); await quickTap(bk.x, bk.y, 900);
 check('画面卡住的时候点一下，也算点到', await until(() => window.__miScene.probe().on), JSON.stringify(await sc()));
 await back(); await until(() => window.__miScene.probe().k < 0.02);
 await page.click('[data-case="threads"]'); await until(() => document.querySelector('[data-case="threads"].on')); await settle(900);
