@@ -1,6 +1,7 @@
 // 列表里的卡片：人物、世界线、剧情节点、CP。点卡片打开档案弹层。
 import { memo } from 'react';
 import { Icon } from '../components/Icon';
+import { Fx } from '../components/Fx';
 import { Knot, tieColor } from '../components/Knot';
 import { hueOf } from '../components/Monogram';
 import { moonsOf, Planet } from '../components/Planet';
@@ -32,6 +33,7 @@ export const CharacterCard = memo(function CharacterCard({ c, view }: { c: Chara
   const flat = view === 'flat';
   return (
     <article className={`card identity-card click ${view}`} style={{ ['--hue' as string]: hueOf(c.id) }} {...press(() => openRecord('characters', c.id))} data-char={c.id} data-feel="holo" data-flip={'characters:' + c.id}>
+      <Fx on={'characters:' + c.id} as={view} />
       <Portrait id={c.id} name={name} size={flat ? 'l' : 'full'} />
       <div className="ic-text">
         <div className="ic-top">
@@ -58,6 +60,7 @@ export const WorldCard = memo(function WorldCard({ w, showProject }: { w: World;
   const events = cardIndex(a).eventsPerWorld.get(String(w.id)) || 0;
   return (
     <article className="card world-card click" style={{ ['--hue' as string]: hueOf(w.id) }} {...press(() => openRecord('worlds', w.id))} data-world={w.id} data-feel="orbit" data-flip={'worlds:' + w.id}>
+      <Fx on={'worlds:' + w.id} as="world" />
       <Planet w={w} moons={moonsOf(events)} />
       <div className="kind">{showProject ? pname(a, w.project_id) + ' · ' : ''}{w.world_kind || worldGroupKey(w)}</div>
       <div className="title">{w.name}</div>

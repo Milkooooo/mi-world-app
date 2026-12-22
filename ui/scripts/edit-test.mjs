@@ -116,7 +116,7 @@ await test('封面取景：横图竖图、放大多少，每种框里都看得�
   }
 });
 await test('卡片上的名字和摘要', () => {
-  assert.deepEqual(splitName('艾伦·阮 / Alan Nguyen'), ['艾伦·阮', 'Alan Nguyen']);
+  assert.deepEqual(splitName('奥托·白 / Otto Whitely'), ['奥托·白', 'Otto Whitely']);
   assert.deepEqual(splitName('A/B 小队'), ['A/B 小队', '']);
   assert.equal(cardText('[S] 24岁。\n\n[A/B] 左手有伤。[重要] 别动'), '24岁。 左手有伤。[重要] 别动');
 });

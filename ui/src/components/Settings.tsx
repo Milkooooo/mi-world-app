@@ -1,4 +1,5 @@
 // 设置：称呼、阅读主题、正文字号、版本与更新、退出登录。
+import { CELESTIAL } from '../fx/license';
 import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useState } from 'react';
 import { APP_VERSION } from '../data/config';
@@ -15,7 +16,7 @@ type Shell = { version?: string; channel?: 'beta' | 'stable'; checkNow?: () => v
 const shell = () => (window as unknown as { __MI_SHELL__?: Shell }).__MI_SHELL__;
 
 export function Settings({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi(useShallow((s) => ({ session: s.session, archive: s.archive, theme: s.theme, readingSize: s.readingSize, motion: s.motion, setTheme: s.setTheme, setReadingSize: s.setReadingSize, setMotion: s.setMotion, setDisplayName: s.setDisplayName, logout: s.logout })));
+  const { fxOn, setFxOn, session, archive, theme, readingSize, motion, setTheme, setReadingSize, setMotion, setDisplayName, logout } = useMi(useShallow((s) => ({ fxOn: s.fxOn, setFxOn: s.setFxOn, session: s.session, archive: s.archive, theme: s.theme, readingSize: s.readingSize, motion: s.motion, setTheme: s.setTheme, setReadingSize: s.setReadingSize, setMotion: s.setMotion, setDisplayName: s.setDisplayName, logout: s.logout })));
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,6 +73,14 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
         </div>
         <p className="muted small">{MOTION_LEVELS.find((x) => x.id === motion)?.note}</p>
       </div>
+      <div className="dsec" id="miFx">
+        <h4>招牌特效</h4>
+        <div className="seg" role="radiogroup" aria-label="招牌特效">
+          <button role="radio" aria-checked={fxOn} className={fxOn ? 'on' : ''} onClick={() => setFxOn(true)}>开</button>
+          <button role="radio" aria-checked={!fxOn} className={fxOn ? '' : 'on'} onClick={() => setFxOn(false)}>关</button>
+        </div>
+        <p className="muted small">{motion === 'off' && fxOn ? '动效关着，特效也跟着歇了；想看就把上面的动效打开。' : '每个人物、每条世界线都有自己的特效和招式，照着设定来。单独一张想换，去它的档案里点「换特效」。'}</p>
+      </div>
       {canBuzz() && (
         <div className="dsec" id="miHaptic">
           <h4>震动</h4>
@@ -108,6 +117,16 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
           <button onClick={() => s.setChannel?.(s.channel === 'beta' ? 'stable' : 'beta')}>{s.channel === 'beta' ? '切回旧界面' : '试用新界面测试版'}</button>
         </div>
       )}
+      <div className="dsec">
+        <details className="fold" id="miCredits">
+          <summary><span>用到的开源作品</span></summary>
+          <div className="fold-body small muted">
+            <p>动效和画面用到了 React、Motion、anime.js、Konva、two.js、Zustand，都是 MIT 许可；骨架屏的流光参考了 affectUI（MIT）。</p>
+            <p>星座的亮星和连线整理自 d3-celestial（BSD-3-Clause），许可原文：</p>
+            <p lang="en" className="license">{CELESTIAL}</p>
+          </div>
+        </details>
+      </div>
       <div className="dsec">
         <h4>账号</h4>
         <p className="muted small">{session?.user.email || ''}</p>

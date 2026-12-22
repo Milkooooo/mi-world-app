@@ -2,6 +2,7 @@
 import { useShallow } from 'zustand/react/shallow';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
+import { Fx } from '../components/Fx';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { CardContext } from '../components/Fields';
 import { Icon } from '../components/Icon';
@@ -26,6 +27,7 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
+import { Skills } from './Skills';
 
 export function RecordHost() {
   const { records, archive, closeRecord, favorites, toggleFavorite } = useMi(useShallow((s) => ({ records: s.records, archive: s.archive, closeRecord: s.closeRecord, favorites: s.favorites, toggleFavorite: s.toggleFavorite })));
@@ -107,6 +109,7 @@ export function RecordHost() {
       closeText={deep ? '‹' : '×'} closeLabel={deep ? '返回上一层' : '关闭'}>
       <div ref={body} className="record-body" key={top ? top.table + top.id : 'none'}>
         {top && !row && <p className="muted">这条档案在本机找不到了，可能已被删除或还没同步。</p>}
+        {top && row && postered(top.table) && <Skills table={top.table as 'characters' | 'worlds'} id={top.id} />}
         {waiting.length > 0 && (
           <button className="waiting-note" onClick={() => go('archive', { section: 'changes' })}>
             <Icon name="clock" size={16} />
@@ -152,6 +155,7 @@ function Poster({ a, table, row, src }: { a: Archive; table: string; row: Row; s
       <div className={'poster' + (src ? ' pic' : '')} aria-hidden="true" style={{ ['--h' as string]: hue, ['--s' as string]: sat + '%' }}>
         <div className="poster-in">{src ? <img key={src.length} src={src} alt="" draggable={false} style={frameStyle(idx.frame.get(id), 1.42, 0.27)} /> : <i className="poster-glow" />}</div>
       </div>
+      <Fx on={table + ':' + id} as="poster" />
       {who && <button type="button" className={'poster-swap' + (src ? ' on-pic' : '')} data-feel="ink" onClick={() => openCover({ id })}><Icon name="photo" size={14} />换封面</button>}
     </>
   );

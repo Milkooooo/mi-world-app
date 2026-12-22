@@ -123,6 +123,11 @@ function aim(h: Hold, x: number, y: number) {
   const k = Math.min(1, 210 / h.w);
   l.ry.to = (l.fx - 0.5) * 2 * ax * k; l.rx.to = (0.5 - l.fy) * 2 * ay;
 }
+let pressed: ((el: HTMLElement, x: number, y: number) => void) | null = null;
+/** 按稳了一张卡的时候叫一声（特效那边要跟着动） */
+export const onPress = (f: typeof pressed) => { pressed = f; };
+/** 手指还按在这张卡上吗 */
+export const holding = (el: HTMLElement) => hold?.el === el && hold.mode === 'press';
 function pressIn(h: Hold) {
   if (hold !== h || h.mode !== 'wait' || !moving()) return;
   h.mode = 'press';
@@ -130,6 +135,7 @@ function pressIn(h: Hold) {
   l.held = true; l.on.to = 1;
   aim(h, h.x0, h.y0);
   START[l.kind]?.(h.el);
+  pressed?.(h.el, h.x0, h.y0);
 }
 function letDown(l: Live) { l.held = false; l.rx.to = l.ry.to = l.on.to = 0; }
 

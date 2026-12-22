@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { RootBoundary } from './components/RootBoundary';
+import { launch } from './motion/launch';
 import './styles/app.css';
 import './styles/cards.css';
 import './styles/shelves.css';
@@ -8,6 +9,7 @@ import './styles/scene.css';
 import './styles/unfold.css';
 import './styles/pack.css';
 import './styles/touches.css';
+import './styles/fx.css';
 
 function mount() {
   let el = document.getElementById('miApp');
@@ -17,6 +19,7 @@ function mount() {
     document.body.appendChild(el);
   }
   el.classList.add('app');
+  launch();
   createRoot(el).render(<RootBoundary><App /></RootBoundary>);
 }
 

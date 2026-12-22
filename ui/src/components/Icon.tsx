@@ -26,6 +26,7 @@ const PATHS: Record<string, React.ReactNode> = {
   layers: <path d="m12 4 8.5 4.5L12 13 3.5 8.5zM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5" />,
   pack: (<><path d="M4 8.5 12 4.5l8 4v8.5l-8 4-8-4z" /><path d="m4 8.5 8 4 8-4M12 12.5V21M8 6.5l8 4" /></>),
   down: <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />,
+  play: <path d="M8 5.6v12.8L18.4 12Z" />,
   pause: <path d="M9 5.5v13M15 5.5v13" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   book: <path d="M5 4.5h10.5A2.5 2.5 0 0 1 18 7v13H7.5A2.5 2.5 0 0 1 5 17.5zM5 17.5A2.5 2.5 0 0 1 7.5 15H18" />,

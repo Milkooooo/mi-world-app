@@ -9,7 +9,7 @@ import { byStoryOrder, eventsOfCharacter, pname, relationsForCharacter, relation
 import { moving } from '../motion/level';
 import { useMi } from '../store';
 import { RecordChip, RecordRow } from './RecordLink';
-import { TiesStage } from './TiesStage';
+import { TieRoad } from './TieRoad';
 import { catOf } from '../lib/graph';
 
 /** 屏幕底下还看不见的那几节：等档案翻开了再摆，翻开的那一下就轻快 */
@@ -214,7 +214,7 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
       <div className="tags lead-tags">{r.relation_kind && <span>{r.relation_kind}</span>}<span>{wname(a, r.world_id)}</span></div>
       {(members.length > 0 || names.length > 0) && (
         <Section title="关系成员">
-          {members.length > 1 && members.length < 5 ? <TiesStage people={members} cat={catOf(String(r.relation_kind || ''))} /> : <div className="chips">
+          {members.length > 1 && members.length < 5 ? <TieRoad people={members} cat={catOf(String(r.relation_kind || ''))} rows={stages} /> : <div className="chips">
             {members.map((c) => <RecordChip key={c.id} table="characters" row={c} mono />)}
             {names.map((n) => <span key={n} className="rchip static">{n}</span>)}
           </div>}
@@ -227,7 +227,7 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
         <Section title="关系历程" count={stages.length}>
           <ol className="stage-line">
             {stages.map((h) => (
-              <li key={String(h.id)}>
+              <li key={String(h.id)} data-step={String(h.id)}>
                 <details className="fold">
                   <summary><span>{String(h.stage_name || '关系变化')}</span>{h.active ? <Pill tone="ok">当前</Pill> : null}</summary>
                   <div className="fold-body"><Card table="relationship_stage_history" row={h}><FieldList edit obj={{ stage_detail: h.stage_detail, emotional_change: h.emotional_change, permanent_writeback: h.permanent_writeback }} /></Card></div>

@@ -6,6 +6,7 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
 import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
+import { loadFxOn, loadFxPicks, saveFxOn, saveFxPick, type FxPick } from './lib/aura';
 import { saveCoverPick, type CoverPick } from './lib/covers';
 import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
@@ -93,6 +94,16 @@ type State = {
   openCover: (c: { id: string; image?: string } | null) => void;
   /** 封面用哪张图、怎么取景（只存在这台手机上）；传 null = 交还给自动挑 */
   setCover: (characterId: string, pick: CoverPick | null) => boolean;
+  /** 招牌特效：总开关、自己给谁换过哪一样（只存在这台手机上）、正在给谁挑 */
+  fxOn: boolean;
+  fx: Record<string, FxPick>;
+  dressing: RecordRef | null;
+  setFxOn: (v: boolean) => void;
+  setFx: (id: string, pick: FxPick | null) => boolean;
+  openDress: (r: RecordRef | null) => void;
+  /** 整屏放一招；n：第几次（同一招连着放也算新的一次） */
+  casting: (RecordRef & { move: string; name: string; n: number }) | null;
+  cast: (c: (RecordRef & { move: string; name: string }) | null) => void;
   setDisplayName: (name: string) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   /** 换掉档案里的某几类，并在空闲时存进本机 */
@@ -112,7 +123,7 @@ type State = {
 };
 
 let syncRun: Promise<void> | null = null;
-let toastSeq = 0;
+let toastSeq = 0, castSeq = 0;
 let syncSeq = 0;
 let photoRun: Promise<unknown> = Promise.resolve();
 /** 同一个列表连着拖几次：排着队存，只有最后一次算数 */
@@ -177,6 +188,10 @@ export const useMi = create<State>((set, get) => {
     editing: null,
     deck: null,
     covering: null,
+    fxOn: loadFxOn(),
+    fx: {},
+    dressing: null,
+    casting: null,
     overview: null,
     toasts: [],
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
@@ -186,7 +201,7 @@ export const useMi = create<State>((set, get) => {
       const s = get().session;
       if (!s) { set({ syncText: '登录后会自动同步。' }); return; }
       const owner = s.user.id;
-      set({ recent: loadShelf(owner, 'recent'), favorites: loadShelf(owner, 'favorites') });
+      set({ recent: loadShelf(owner, 'recent'), favorites: loadShelf(owner, 'favorites'), fx: loadFxPicks(owner) });
       let cached = await readArchive(owner);
       if (!cached) {
         const legacy = legacyLocalArchive<Archive>();
@@ -212,7 +227,7 @@ export const useMi = create<State>((set, get) => {
       bindSession(null);
       feedPack(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, covering: null, overview: null, toasts: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, covering: null, dressing: null, casting: null, fx: {}, overview: null, toasts: [], syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -341,6 +356,17 @@ export const useMi = create<State>((set, get) => {
       set((s) => ({ photoRev: s.photoRev + 1 }));
       return ok;
     },
+    setFxOn(fxOn) { set({ fxOn }); saveFxOn(fxOn); },
+    setFx(id, pick) {
+      const owner = get().session?.user.id;
+      if (!owner) return false;
+      const ok = saveFxPick(owner, id, pick), fx = { ...get().fx };
+      if (pick) fx[id] = pick; else delete fx[id];
+      set({ fx });
+      return ok;
+    },
+    openDress(dressing) { set({ dressing }); },
+    cast(c) { set({ casting: c && { ...c, n: ++castSeq } }); },
     async setDisplayName(name) {
       await updateUserMeta({ display_name: name.trim() });
       lastName.set(name.trim());

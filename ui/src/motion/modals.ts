@@ -18,6 +18,9 @@ export function toastSeat(): HTMLDivElement {
   return seat;
 }
 
+/** 现在最上面的那个弹层 */
+export const topModal = (): HTMLElement | null => stack[stack.length - 1] || null;
+
 /** 坐到最上面那一层，并排到所有弹层前面；没有提示就收起来。
     有弹层时坐在屏幕顶上那条空处：弹层的按钮都在下半截，坐老地方正好压住 */
 export function raiseToasts() {

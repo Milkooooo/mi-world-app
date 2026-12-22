@@ -3,6 +3,7 @@
 // · 点一下翻到背面：身边的人、经历过多少、说过的一句话。
 // · 往左右甩出去就换下一位；「随机抽一张」会先洗牌再翻开。
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fx } from '../components/Fx';
 import { Icon } from '../components/Icon';
 import { hueOf } from '../components/Monogram';
 import { Portrait } from '../components/Portrait';
@@ -16,6 +17,8 @@ import { quotesOf, talesOf, tiesOf } from '../lib/people';
 import { CARD, frameStyle, useCover } from '../lib/covers';
 import { hasOriginal, sharpUrl } from '../lib/pack';
 import type { Photo } from '../lib/photos';
+import { CATALOG } from '../fx/catalog';
+import { charge } from '../fx/live';
 import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { markBusy } from '../motion/busy';
@@ -24,6 +27,7 @@ import { moving } from '../motion/level';
 import { clamp, rubber, Spring } from '../motion/spring';
 import { openFrom } from '../motion/unfold';
 import { useMi } from '../store';
+import { useCast } from './Skills';
 
 export function CardStage() {
   const deck = useMi((s) => s.deck);
@@ -95,6 +99,27 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   }, [s, kick]);
 
   /* 手指 */
+  const ult = useCast('characters', ids[i]), fire = useRef(ult?.fire);
+  fire.current = ult?.fire;
+  /** 按住不动：蓄力。攒满了松手就放招；手一挪就算了 */
+  const power = useRef({ v: 0, raf: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined, full: false, tick: 0 }).current;
+  const glow = useCallback((v: number) => { const t = table.current; if (!t) return; t.style.setProperty('--pow', v.toFixed(3)); t.toggleAttribute('data-full', v >= 1); for (const el of t.querySelectorAll<HTMLElement>('.fx')) charge(el, v); }, []);
+  const ease0 = useCallback(() => { clearTimeout(power.timer); cancelAnimationFrame(power.raf); power.full = false; if (power.v) { power.v = 0; glow(0); } }, [power, glow]);
+  const windUp = useCallback(() => {
+    if (!fire.current || !moving()) return;
+    let t0 = 0; power.tick = 0;
+    const step = (now: number) => {
+      t0 ||= now; power.v = clamp((now - t0) / 780, 0.01, 1);
+      glow(power.v);
+      if (Math.floor(power.v * 6) > power.tick) { power.tick = Math.floor(power.v * 6); buzz(power.v >= 1 ? 'thud' : 'tick'); }
+      if (power.v < 1) { power.raf = requestAnimationFrame(step); return; }
+      power.full = true;
+      const r = hand.current?.getBoundingClientRect();
+      if (r && ult) burstAt(hand.current, { bits: CATALOG[ult.aura.main].bits, hue: ult.aura.hue, n: 22, power: 300, size: 8, spread: r.width * 0.7 });
+    };
+    power.raf = requestAnimationFrame(step);
+  }, [power, glow, ult]);
+  useEffect(() => ease0, [ease0]);
   const g = useRef<{ id: number; x: number; y: number; t: number; px: number; vx: number; pt: number; r: DOMRect; moved: boolean } | null>(null);
   const spent = useRef(false); // 这一下已经用来翻面了：随后补来的点击别再落到背面的头像上，不然会跳去别人那张
   const down = (e: React.PointerEvent) => {
@@ -106,6 +131,8 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     s.held = true; s.on.to = 1;
     lean(e.clientX, e.clientY);
     kick();
+    ease0();
+    power.timer = setTimeout(windUp, 340);
   };
   const lean = (x: number, y: number) => {
     const r = g.current!.r;
@@ -117,7 +144,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     if (!h || e.pointerId !== h.id) return;
     const dx = e.clientX - h.x, dy = e.clientY - h.y, dt = Math.max(1, e.timeStamp - h.pt);
     h.vx = h.vx * 0.6 + ((e.clientX - h.px) / dt) * 0.4; h.px = e.clientX; h.pt = e.timeStamp;
-    if (Math.hypot(dx, dy) > 8) h.moved = true;
+    if (Math.hypot(dx, dy) > 8) { h.moved = true; if (Math.hypot(dx, dy) > 18 || !power.v) ease0(); }
     lean(e.clientX, e.clientY);
     const edge = (dx < 0 && i >= ids.length - 1) || (dx > 0 && i <= 0);
     s.x.x = s.x.to = edge ? rubber(dx, 90) : dx; s.x.v = 0;
@@ -128,8 +155,10 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     if (!h || e.pointerId !== h.id) return;
     g.current = null;
     s.held = false;
-    const dx = e.clientX - h.x;
+    const dx = e.clientX - h.x, full = power.full;
+    ease0();
     s.x.to = s.y.to = s.rx.to = s.ry.to = 0; s.on.to = 0.2;
+    if (full && e.type === 'pointerup') { spent.current = true; kick(); return fire.current?.(); }
     if (!h.moved && e.type === 'pointerup' && e.timeStamp - h.t < 500) { spent.current = true; return flip(); }
     const go = Math.abs(dx) > h.r.width * 0.32 || (Math.abs(h.vx) > 0.5 && Math.abs(dx) > 24 && Math.sign(h.vx) === Math.sign(dx)) ? -Math.sign(dx) : 0;
     if (go && e.type === 'pointerup' && ids[i + go]) toss(go); else kick();
@@ -222,7 +251,8 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   };
   return (
     <>
-      <div ref={table} className="cs-table" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={(e) => { if (spent.current) { spent.current = false; e.stopPropagation(); } }}>
+      <div ref={table} className="cs-table" style={{ ['--aura' as string]: ult?.aura.hue ?? 44 }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={(e) => { if (spent.current) { spent.current = false; e.stopPropagation(); } }}>
+        {c && <Fx on={'characters:' + c.id} as="deck" busy />}
         {[2, 1].map((k) => ids[i + k] && <div key={k} className="cs-under" style={{ ['--k' as string]: k }} aria-hidden="true"><i className="blankback" /></div>)}
         <div className="cs-slot"><div ref={hand} className="cs-hand">{c && <Face key={c.id} a={a} c={c} no={i + 1} onOpen={open} onWho={(id) => { const to = ids.indexOf(id); if (to >= 0) jump(to); }} />}</div></div>
       </div>
@@ -231,8 +261,11 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
         <button className="cs-draw" disabled={dealing || ids.length < 2} onClick={() => void draw1()}><Icon name="spark" size={16} />随机抽一张</button>
         <button className="icon" aria-label="下一位" disabled={i >= ids.length - 1 || dealing} onClick={() => toss(1)}>›</button>
       </div>
-      <button className="cs-cover" disabled={dealing} onClick={() => openCover({ id: ids[i] })}><Icon name="photo" size={15} />换封面</button>
-      <p className="cs-tip">{i + 1} / {ids.length} · 点一下翻面，左右甩换人</p>
+      <div className="cs-tools">
+        <button className="cs-cover" disabled={dealing} onClick={() => openCover({ id: ids[i] })}><Icon name="photo" size={15} />换封面</button>
+        {ult && <button className="cs-cast" disabled={dealing} style={{ ['--h' as string]: ult.aura.hue }} onClick={ult.fire}><Icon name="spark" size={15} />放招</button>}
+      </div>
+      <p className="cs-tip">{i + 1} / {ids.length} · 点一下翻面，{ult ? '按住蓄力放招，' : ''}左右甩换人</p>
     </>
   );
 }
@@ -267,6 +300,7 @@ const Face = memo(function Face({ a, c, no, onOpen, onWho }: { a: Archive; c: Ch
         <span className="cs-art"><b>{monogram(name)}</b>{small && <img key={cover} src={small} alt="" draggable={false} style={look} />}{big && <img src={big} alt="" draggable={false} style={look} />}</span>
         <i className={'cs-foil f' + (hue % 4)} data-pic={small ? 1 : 0}><i /></i><i className="cs-glare"><i /></i>
         <span className="cs-frame" aria-hidden="true"><i /><i /><i /><i /></span>
+        <Fx on={'characters:' + c.id} as="face" busy />
         <span className="cs-no">No.{String(no).padStart(3, '0')}</span>
         {camp && <span className="cs-camp">{camp.label}</span>}
         <div className="cs-name"><h2>{name}</h2>{also && <small>{also}</small>}<p>{c.role_label || '人物档案'}</p></div>

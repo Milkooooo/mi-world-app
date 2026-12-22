@@ -28,6 +28,8 @@ import { warmPress } from './scene/press';
 import { CardStage } from './views/CardStage';
 import { CoverHost } from './views/CoverPicker';
 import { EditorHost } from './views/Editor';
+import { CastHost, DressHost } from './views/Skills';
+import { lab, startFx } from './fx/live';
 import { RecordHost } from './views/RecordHost';
 import { useMi, type Route } from './store';
 
@@ -59,6 +61,7 @@ export function App() {
     watchText();
     startFeel();
     startBuzz();
+    startFx();
     (window as unknown as { __MI_UI__: unknown }).__MI_UI__ = {
       version: APP_VERSION,
       /** 外壳的返回键先问界面：界面自己能退一步就返回 true */
@@ -68,7 +71,7 @@ export function App() {
   }, []);
 
   const authed = !!session;
-  useEffect(() => { if (!authed) return; const t = setTimeout(() => { warmSkins(); setTimeout(warmPress, 1200); }, 2500); return () => clearTimeout(t); }, [authed]);
+  useEffect(() => { if (!authed) return; const t = setTimeout(() => { warmSkins(); setTimeout(warmPress, 1200); if (useMi.getState().fxOn) lab(); }, 2500); return () => clearTimeout(t); }, [authed]);
   useEffect(() => {
     document.documentElement.classList.toggle('mi-auth-state', !authed);
   }, [authed]);
@@ -90,6 +93,8 @@ export function App() {
         {authed && <CardStage />}
         {authed && <CoverHost />}
         {authed && <EditorHost />}
+        {authed && <DressHost />}
+        {authed && <CastHost />}
         <ToastHost />
       </MotionConfig>
     </LazyMotion>

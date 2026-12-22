@@ -3,6 +3,7 @@
 // 这里只管外面这一圈：标题、切换、信息卡、返回；画面都在各自的场景文件里。
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { Fx } from '../components/Fx';
 import { Icon } from '../components/Icon';
 import { Portrait } from '../components/Portrait';
 import type { Archive, Character, Project, Row, TimelineEvent, World } from '../data/types';
@@ -17,6 +18,7 @@ import { buzz } from '../motion/haptic';
 import { motionLevel } from '../motion/level';
 import { forget, openFrom, type Hand } from '../motion/unfold';
 import { sceneBack, useMi, type View } from '../store';
+import { useCast } from '../views/Skills';
 import { galaxy } from './galaxy';
 import { hsl } from './gl';
 import { CASES, library } from './library';
@@ -147,6 +149,7 @@ function Space({ view }: { view: View }) {
   return (
     <section ref={space} className={'space space-' + view.kind} aria-label={'纵览 · ' + name} data-scene={view.kind}>
       <canvas ref={canvas} aria-hidden="true" onPointerDown={() => setTouched(true)} />
+      {pick && (pick.table === 'characters' || (pick.table === 'worlds' && view.kind === 'worlds')) && <Aura key={pick.id} x={pick} stage={stage} away={covered} />}
       <div className="sc-tags" ref={tags} aria-hidden="true" />
       <div className="sc-hold" aria-hidden="true"><i /><i /><i /><b>{SETTING[view.kind]}</b></div>
       <header className="sc-head">
@@ -173,6 +176,29 @@ function Space({ view }: { view: View }) {
         step={(d) => stage.current?.scene?.step?.(d)} jump={(k) => stage.current?.scene?.jump?.(k)} close={() => choose(null)} go={go} choose={(id) => { buzz('tap'); choose({ table: pick.table, id }); }} read={read} />}
     </section>
   );
+}
+
+/** 手里这件东西身后的特效：等它飞到面前停稳了，量好位置再亮起来 */
+function Aura({ x, stage, away }: { x: Item; stage: React.RefObject<Stage | null>; away: boolean }) {
+  const [at, setAt] = useState('');
+  useEffect(() => {
+    let last = '', n = 0;
+    const t = setInterval(() => {
+      const h = stage.current?.scene?.held?.(x.id);
+      if (!h) { n = 0; return; }
+      const now = [h.x, h.y, h.w, h.h, x.table === 'worlds' ? h.w / 2 : h.round ?? 14].map((v) => Math.round(v)), was = last.split(',').map(Number);
+      last = now.join(',');
+      if (was.length < 5 || now.some((v, i) => Math.abs(v - was[i]) > 7)) { n = 0; return; }
+      if (++n >= 2) { clearInterval(t); setAt(last); }
+    }, 90);
+    return () => clearInterval(t);
+  }, [x, stage]);
+  return at ? <Fx on={x.table + ':' + x.id} as="held" at={at} away={away} /> : null;
+}
+/** 放一招 */
+function CastBtn({ table, id }: { table: string; id: string }) {
+  const c = useCast(table, id);
+  return c && <button className="sc-cast" style={{ ['--h' as string]: c.aura.hue }} aria-label={'放一招：' + c.aura.skills[0]?.name} onClick={c.fire}><Icon name="spark" size={19} /></button>;
 }
 
 function useCenter(on: string | number) {
@@ -249,7 +275,7 @@ function Info({ a, x, at, kind, step, jump, close, go, choose, read: open }: Inf
     const w = row as World, n = cardIndex(a).eventsPerWorld.get(w.id) || 0, from = w.parent_world_id ? rowBy(a, 'worlds', w.parent_world_id) : null;
     return (
       <Card close={close} kind={[w.world_kind || worldGroupKey(w), n + ' 个节点', from ? '从「' + splitName(titleOf(from))[0] + '」分出来' : ''].filter(Boolean).join(' · ')} title={name} also={also} text={cardText(w.description, 110)}>
-        {read}{n > 0 && <button className="sc-side" onClick={() => go('timeline', pid, w.id)}>进时间线</button>}{turn}
+        {read}{n > 0 && <button className="sc-side" onClick={() => go('timeline', pid, w.id)}>进时间线</button>}<CastBtn table="worlds" id={w.id} />{turn}
       </Card>
     );
   }
@@ -258,7 +284,7 @@ function Info({ a, x, at, kind, step, jump, close, go, choose, read: open }: Inf
     return (
       <Card close={close} kind={c.role_label || '人物档案'} title={name} also={also} text={`${n.events} 段剧情 · ${n.worlds} 条世界线 · ${n.memories} 份记载`}
         more={kin.length > 0 && <div className="kin" role="group" aria-label="和 TA 有关的人">{kin.map((k) => <button key={k.who.id} data-kin={k.who.id} style={{ ['--c' as string]: `hsl(${CATS[k.cat].hue} ${CATS[k.cat].sat}% 70%)` }} onClick={() => choose(k.who.id)} aria-label={`${CATS[k.cat].label}：${titleOf(k.who)}`}><Portrait id={k.who.id} name={titleOf(k.who)} size="s" /><small>{splitName(titleOf(k.who))[0]}</small><i>{CATS[k.cat].label}</i></button>)}</div>}>
-        {read}<button className="sc-side" onClick={() => openDeck({ ids: deckOf(a, pid), at: c.id })}>拿起来看</button>{turn}
+        {read}<button className="sc-side" onClick={() => openDeck({ ids: deckOf(a, pid), at: c.id })}>拿起来看</button><CastBtn table="characters" id={c.id} />{turn}
       </Card>
     );
   }
