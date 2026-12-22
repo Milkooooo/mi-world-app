@@ -175,7 +175,7 @@ dialog.record.has-pic.deep .rhead { padding-left: 0; }
 :root[data-mi-motion="full"] .theme-mark { animation: mi-rise .6s cubic-bezier(.2, 1.3, .4, 1); }
 @keyframes mi-rise { from { transform: translateY(15px) rotate(-120deg) scale(.4); opacity: 0; } }
 /* 新颜色从手指点的地方漫开；换的那一下别的过渡都先停住，不然会糊成一片 */
-:root.theming *, :root.theming *::before, :root.theming *::after { transition: none !important; }
+:root.theming, :root.theming *, :root.theming *::before, :root.theming *::after { transition: none !important; }
 :root.theming::view-transition-old(root), :root.theming::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 :root.theming::view-transition-new(root) { z-index: 2; }
 

@@ -425,6 +425,18 @@
     window.__MI_SHELL__.bars = { color: hex, light };
     if (Plugins.MiShell) Plugins.MiShell.setBarsColor({ color: hex, light }).catch(() => {});
   }
+  /* 换日夜主题时网页里有一圈光漫开。这两条在网页外面，把圆心和大小告诉原生，让它画同一个圆接上。
+   * x、y、r 按网页宽高的几分之几给；接下了就返回 true（没接：界面自己让颜色慢慢过渡）。 */
+  function washBars(o) {
+    const rgb = hexToRgb(o && o.color);
+    if (!rgb || !Plugins.MiShell) return false;
+    const hex = '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+    const light = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) > 150;
+    syncBars.last = hex;
+    window.__MI_SHELL__.bars = { color: hex, light };
+    Plugins.MiShell.setBarsColor({ color: hex, light, wash: { x: +o.x || 0, y: +o.y || 0, r: +o.r || 2, ms: +o.ms || 620 } }).catch(() => {});
+    return true;
+  }
   function watchTheme() {
     syncBars(true);
     const mo = new MutationObserver(() => syncBars(false));
@@ -463,6 +475,7 @@
 
   // 震动反馈：界面调 __MI_SHELL__.haptic('tick' | 'tap' | 'thud' | 'done' | 'nope')。没有这个函数 = 这个外壳不会震，界面就不显示开关
   if (isNative && Plugins.MiShell) window.__MI_SHELL__.haptic = kind => { Promise.resolve(Plugins.MiShell.haptic({ kind })).catch(() => {}); };
+  if (isNative && Plugins.MiShell) window.__MI_SHELL__.washBars = washBars;
 
   if (isNative && Plugins.App) {
     Plugins.App.addListener('backButton', handleBack);

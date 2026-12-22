@@ -1073,8 +1073,11 @@ check('弹层收了，提示不会跟着一起没', await page.evaluate(() => { 
 await page.click('.toast-in'); await page.evaluate(() => { window.__slow = false; });
 
 /* 日夜切换、震动开关 */
+// 漫开那一下：圈里从第一帧起就是新颜色（不是半路上的灰），网页外面那两条由外壳接着画同一个圆
+await page.evaluate(() => { window.__wash = []; window.__MI_SHELL__ = { ...window.__MI_SHELL__, washBars: (o) => { window.__wash.push(o); return true; } }; const A = Element.prototype.animate; Element.prototype.animate = function (k, o) { const a = A.call(this, k, o); if (o?.pseudoElement) { const css = getComputedStyle(document.documentElement); window.__mid = { bg: css.backgroundColor, theming: document.documentElement.classList.contains('theming') }; } return a; }; });
 await page.click('#miThemeBtn');
 check('切到星夜，颜色从按钮那里漫开', (await until(() => document.documentElement.dataset.miTheme === 'night')) && (await until(() => !document.documentElement.classList.contains('theming'))));
+check('光圈里一开始就是夜色，上下那两条也接上了', await page.evaluate(() => { const w = window.__wash[0]; return window.__mid?.theming && window.__mid.bg === 'rgb(23, 22, 33)' && window.__wash.length === 1 && w.color === '#171621' && w.x > 0 && w.x < 1 && w.r * innerWidth > innerHeight && document.querySelector('meta[name="theme-color"]').content === '#171621'; }), JSON.stringify(await page.evaluate(() => [window.__mid, window.__wash])));
 await page.click('#miSettingsBtn'); await page.waitForSelector('#miHaptic'); await settle(400);
 await page.click('#miHaptic button:last-child'); await settle(80); await buzzed();
 await page.click('#miMotion button:nth-child(2)'); await settle(120);

@@ -240,6 +240,15 @@ await page.evaluate(() => localStorage.setItem('t_native', '1'));
 await page.reload(); await settle(1500);
 check('装在手机里能震，震不了也不出错', await page.evaluate(async () => { window.__MI_SHELL__.haptic('done'); window.__MI_SHELL__.haptic('tick'); await new Promise(r => setTimeout(r, 100)); return window.__buzz.join() === 'done,tick'; }));
 
+// 换日夜主题的光圈：网页外面那两条由原生画同一个圆，之后再来的“颜色变了”不许把它打断
+check('在手机里：系统栏跟着光圈一起漫开', await page.evaluate(async () => {
+  const n = window.__barsCalls.length, m = document.querySelector('meta[name="theme-color"]');
+  const ok = window.__MI_SHELL__.washBars({ color: '#171621', x: 0.9, y: 0.05, r: 2.4, ms: 620 });
+  m.content = '#171621'; await new Promise(r => setTimeout(r, 100));
+  const got = window.__barsCalls.slice(n);
+  return ok === true && got.length === 1 && got[0].color === '#171621' && got[0].light === false && got[0].wash.x === 0.9 && got[0].wash.r === 2.4 && got[0].wash.ms === 620;
+}));
+
 const unexpected = errors.filter(e => !/故意弄坏的(界面|测试版)/.test(e));
 check('没有意外脚本错误', unexpected.length === 0, unexpected.slice(0, 3).join(' | '));
 await browser.close();

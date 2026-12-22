@@ -16,17 +16,24 @@ export function loadReadingSize(): number {
   try { const n = Number(localStorage.getItem(SIZE_KEY)); return READING_SIZES.some((s) => s.px === n) ? n : 16; } catch { return 16; }
 }
 
-export function applyTheme(theme: Theme, size: number) {
-  const root = document.documentElement;
-  root.dataset.miTheme = theme;
-  root.style.setProperty('--reading-size', size + 'px');
+/** 手机最上面、最下面那两条（状态栏、手势条）在网页外面，外壳照着这个颜色给它们上色 */
+export function barColor(color?: string): string {
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!meta) {
     meta = document.createElement('meta');
     meta.name = 'theme-color';
     document.head.appendChild(meta);
   }
-  meta.content = THEME_COLOR[theme];
+  if (color) meta.content = color;
+  return meta.content;
+}
+
+export function applyTheme(theme: Theme, size: number) {
+  const root = document.documentElement;
+  root.dataset.miTheme = theme;
+  root.style.setProperty('--reading-size', size + 'px');
+  // 光圈正在漫开：那两条由 reveal 跟着光圈一起换，这里不抢先
+  if (!root.classList.contains('theming')) barColor(THEME_COLOR[theme]);
   try {
     localStorage.setItem(THEME_KEY, theme);
     localStorage.setItem(SIZE_KEY, String(size));

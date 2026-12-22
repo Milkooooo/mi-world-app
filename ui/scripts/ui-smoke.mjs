@@ -193,9 +193,9 @@ await page.fill('.filter input', '星海');
 check('筛选世界项目', (await text('.project-card .title')).join('|') === '星海旅人', (await text('.project-card .title')).join('|'));
 await page.fill('.filter input', '');
 
-/* 5 主题切换：页面、theme-color、系统栏一起变 */
+/* 5 主题切换：页面、theme-color、系统栏一起变（上下那两条跟着光圈走，漫完才算到） */
 await page.click('#miThemeBtn');
-await page.waitForFunction(() => getComputedStyle(document.documentElement).backgroundColor === 'rgb(23, 22, 33)', null, { timeout: 3000 }).catch(() => {});
+await page.waitForFunction(() => document.documentElement.dataset.miTheme === 'night' && !document.documentElement.classList.contains('theming')); await settle(80);
 const th = await page.evaluate(() => ({ t: document.documentElement.dataset.miTheme, c: document.querySelector('meta[name="theme-color"]')?.content, bars: window.__barsCalls.slice(-1)[0], bg: getComputedStyle(document.documentElement).backgroundColor, saved: localStorage.getItem('mi_theme_v12') }));
 check('切到星夜主题', th.t === 'night' && th.c === '#171621' && th.saved === 'night' && th.bg === 'rgb(23, 22, 33)', JSON.stringify(th));
 check('系统栏颜色跟着变', th.bars?.color === '#171621' && th.bars?.light === false, JSON.stringify(th.bars));

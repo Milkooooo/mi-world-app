@@ -1,11 +1,19 @@
 package com.miworld.archive;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.net.Uri;
 import android.os.Build;
@@ -16,6 +24,7 @@ import android.os.VibratorManager;
 import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
+import android.view.animation.PathInterpolator;
 import androidx.core.content.FileProvider;
 import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.ColorUtils;
@@ -45,6 +54,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *
  * 1. 系统栏上色：Android 15 起应用一律全屏绘制，状态栏插件的“设背景色”不再生效；
  *    Capacitor 的 SystemBars 会把网页让到系统栏之外，让出来的两条显示的是窗口根视图的底色，所以直接给根视图上色。
+ *    换日夜主题时网页里有一圈光漫开，这两条在网页外面，由这里画同一个圆接上，看着才是整块屏幕在变。
  * 2. 安装包更新：下载新安装包 → 校验 SHA-256、包名、版本号、签名 → 调起系统安装界面。
  *    签名必须和手机上这个一样，否则直接拦下（系统本身也会拒绝，这里提前拦并给出看得懂的提示）。
  * 3. 震动反馈：界面说一声要哪种手感，用系统调校好的效果去震。
@@ -57,6 +67,7 @@ public class MiShellPlugin extends Plugin {
 
     private Integer barColor = null;
     private boolean lightBars = false;
+    private ValueAnimator wash = null;
     private final AtomicBoolean busy = new AtomicBoolean(false);
 
     @Override
@@ -91,16 +102,106 @@ public class MiShellPlugin extends Plugin {
             return;
         }
         Boolean light = call.getBoolean("light", null);
-        barColor = color;
-        lightBars = light != null ? light : ColorUtils.calculateLuminance(color) > 0.5;
+        final boolean lit = light != null ? light : ColorUtils.calculateLuminance(color) > 0.5;
+        // 从哪儿漫开：都按网页宽高的几分之几给，这边再换算成屏幕上的像素
+        final JSObject from = call.getObject("wash", null);
         getBridge().executeOnMainThread(() -> {
-            applyBars();
+            Integer was = barColor;
+            barColor = color;
+            lightBars = lit;
+            if (from == null || was == null || was == color || !washBars(was, color, from)) applyBars();
             call.resolve();
         });
     }
 
+    /** 新颜色从手指点的地方漫开，圆心、大小、快慢都和网页里那一圈一样 */
+    private boolean washBars(int was, int color, JSObject from) {
+        View web = getBridge().getWebView();
+        if (getActivity() == null || web == null || web.getWidth() == 0) return false;
+        final Window window = getActivity().getWindow();
+        final View decor = window.getDecorView();
+        final int[] at = new int[2];
+        web.getLocationInWindow(at);
+        final float x = at[0] + (float) from.optDouble("x", 0.5) * web.getWidth();
+        final float y = at[1] + (float) from.optDouble("y", 0) * web.getHeight();
+        final float full = (float) from.optDouble("r", 2) * web.getWidth();
+        final long ms = Math.max(0, Math.min(2000, from.optLong("ms", 620)));
+        // 圆漫过状态栏（手势条）一多半时，上面的图标才跟着换深浅
+        final float top = (float) Math.hypot(x - decor.getWidth() / 2f, y - at[1] / 2f);
+        final float foot = (float) Math.hypot(x - decor.getWidth() / 2f, y - decor.getHeight());
+        final WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decor);
+        if (wash != null) wash.cancel();
+        final Wash paint = new Wash(was, color, x, y);
+        decor.setBackground(paint);
+        final ValueAnimator a = ValueAnimator.ofFloat(0, full);
+        a.setDuration(ms);
+        a.setInterpolator(new PathInterpolator(.45f, .05f, .3f, 1f));
+        a.addUpdateListener(v -> {
+            float r = (float) v.getAnimatedValue();
+            paint.grow(r);
+            if (r >= top) controller.setAppearanceLightStatusBars(lightBars);
+            if (r >= foot) controller.setAppearanceLightNavigationBars(lightBars);
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (wash != a) return;
+                wash = null;
+                applyBars();
+            }
+        });
+        wash = a;
+        a.start();
+        return true;
+    }
+
+    /** 底下是旧颜色，上面一个越来越大的圆是新颜色 */
+    private static final class Wash extends Drawable {
+
+        private final Paint old = new Paint();
+        private final Paint fresh = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float x;
+        private final float y;
+        private float r = 0;
+
+        Wash(int from, int to, float x, float y) {
+            old.setColor(from);
+            fresh.setColor(to);
+            this.x = x;
+            this.y = y;
+        }
+
+        void grow(float radius) {
+            r = radius;
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            canvas.drawPaint(old);
+            if (r > 0) canvas.drawCircle(x, y, r, fresh);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter filter) {}
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return PixelFormat.OPAQUE;
+        }
+    }
+
     private void applyBars() {
         if (barColor == null || getActivity() == null) return;
+        if (wash != null) {
+            ValueAnimator a = wash;
+            wash = null;
+            a.cancel();
+        }
         Window window = getActivity().getWindow();
         View decor = window.getDecorView();
         decor.setBackgroundColor(barColor);

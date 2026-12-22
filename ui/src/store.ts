@@ -306,7 +306,7 @@ export const useMi = create<State>((set, get) => {
 
     setTheme(theme, at) {
       if (theme === get().theme) return;
-      reveal(() => { set({ theme }); applyTheme(theme, get().readingSize); }, get().overview ? undefined : at);
+      reveal(() => { set({ theme }); applyTheme(theme, get().readingSize); }, theme, get().overview ? undefined : at);
     },
     setReadingSize(readingSize) {
       set({ readingSize });
