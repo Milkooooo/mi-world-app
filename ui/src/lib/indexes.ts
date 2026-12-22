@@ -1,17 +1,16 @@
 // 卡片列表要用的“汇总数”：每份档案快照只算一次（WeakMap 缓存），列表里每张卡直接查表，
 // 不用每张卡都把整张关系表、状态表从头翻一遍。
-import type { Archive, Character, Relationship, Row, World } from '../data/types';
-import { isMainWorld, rowsOf } from './lookup';
+import type { Archive, Character, Relationship } from '../data/types';
+import { loadCoverPicks, pickCovers } from './covers';
+import { rowsOf } from './lookup';
 
 export type CardIndex = {
-  /** 人物 → 各世界里“当前有效”的状态 */
-  presence: Map<string, Row[]>;
   /** 人物 → 关系条数（成员表或成员名单里有他） */
   relCount: Map<string, number>;
   /** 人物 → 参考图张数 */
   photos: Map<string, number>;
-  /** 项目 → 正史主世界 */
-  mainWorld: Map<string, World>;
+  /** 人物 → 拿哪张参考图当头像 */
+  cover: Map<string, string>;
   /** 世界线 → 剧情节点数 */
   eventsPerWorld: Map<string, number>;
 };
@@ -19,28 +18,25 @@ export type CardIndex = {
 const cache = new WeakMap<Archive, CardIndex>();
 const bump = (m: Map<string, number>, k: unknown) => { const key = String(k); m.set(key, (m.get(key) || 0) + 1); };
 
-/** 参考图增减了：只重数图片张数 */
+function countPhotos(a: Archive, idx: CardIndex) {
+  const images = rowsOf(a, 'character_reference_images');
+  idx.photos = new Map();
+  for (const img of images) bump(idx.photos, img.character_id);
+  idx.cover = pickCovers(images, loadCoverPicks(a.ownerId));
+}
+/** 参考图增减了、或者换了卡面：只重算图片这一块 */
 export function recountPhotos(a: Archive) {
   const idx = cache.get(a);
-  if (!idx) return;
-  idx.photos = new Map();
-  for (const img of rowsOf(a, 'character_reference_images')) bump(idx.photos, img.character_id);
+  if (idx) countPhotos(a, idx);
 }
 
 export function cardIndex(a: Archive | null): CardIndex {
-  const empty: CardIndex = { presence: new Map(), relCount: new Map(), photos: new Map(), mainWorld: new Map(), eventsPerWorld: new Map() };
+  const empty: CardIndex = { relCount: new Map(), photos: new Map(), cover: new Map(), eventsPerWorld: new Map() };
   if (!a) return empty;
   const hit = cache.get(a);
   if (hit) return hit;
   const idx = empty;
-  for (const p of rowsOf(a, 'character_world_presence')) {
-    if (!p.active) continue;
-    const k = String(p.character_id);
-    const list = idx.presence.get(k);
-    if (list) list.push(p); else idx.presence.set(k, [p]);
-  }
-  for (const img of rowsOf(a, 'character_reference_images')) bump(idx.photos, img.character_id);
-  for (const w of rowsOf<World>(a, 'worlds')) if (isMainWorld(w) && !idx.mainWorld.has(String(w.project_id))) idx.mainWorld.set(String(w.project_id), w);
+  countPhotos(a, idx);
   for (const e of rowsOf(a, 'timeline_events')) if (e.world_id) bump(idx.eventsPerWorld, e.world_id);
 
   // 关系条数：和 relationsForCharacter 同一套规则（成员表里有，或成员名单里写了名字）

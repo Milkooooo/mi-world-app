@@ -27,6 +27,20 @@ export function withUserOrder<T extends Row>(rows: T[], prefs: SortPref[] | unde
 
 export const projectLabel = (p: Project) => p.short_name || p.name;
 
+/** 项目的先后：默认跟着书房里排的顺序；key 是另外单独排过的那一份（比如人物页） */
+export function projectsInOrder(a: Archive | null, key = 'home'): Project[] {
+  const own = key !== 'home' && (a?.sortPrefs || []).some((p) => p.scope_type === 'projects' && p.scope_key === key);
+  const home = withUserOrder((a?.projects || []) as Project[], a?.sortPrefs, 'projects', 'home', projectLabel);
+  if (!own) return home;
+  const at = new Map(home.map((p, i) => [p.id, i]));
+  return withUserOrder(home, a?.sortPrefs, 'projects', key, (p) => at.get(p.id)!);
+}
+/** 项目 → 排第几（拼在名字前面当排序用的字） */
+export function projectRank(a: Archive | null): (id: unknown) => string {
+  const at = new Map(projectsInOrder(a).map((p, i) => [String(p.id), String(i).padStart(4, '0') + '/']));
+  return (id) => at.get(String(id)) || '9999/';
+}
+
 export function projectCounts(a: Archive | null, projectId: string) {
   const by = (rows: Row[] | undefined) => (rows || []).filter((r) => r.project_id === projectId).length;
   return { worlds: by(a?.worlds), events: by(a?.events), people: by(a?.characters), cp: by(a?.relations) };

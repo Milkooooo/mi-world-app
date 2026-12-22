@@ -52,6 +52,15 @@ export function preview(v: unknown, max = 150): string {
   return t.length > max ? t.slice(0, max) + '…' : t;
 }
 
+/** 卡片上用的摘要：去掉正文里标来源等级的记号（“[S]”“[A/B]”这种），细看时原文里都还在 */
+export const cardText = (v: unknown, max = 120) => preview(plain(v).replace(/\[[SABC](?:[/→][^\]]{0,8})?\]\s*/g, ''), max);
+
+/** “中文名 / English Name” 拆成两截：卡片上大字只放前一截，后一截小字跟在下面 */
+export function splitName(name: string): [string, string] {
+  const [main, ...rest] = name.split(/\s+[/／|｜]\s+/);
+  return [main || name, rest.join(' / ')];
+}
+
 export function titleOf(r: Row | null | undefined): string {
   if (!r) return '档案';
   for (const k of ['display_name', 'canonical_name', 'name', 'title', 'patch_title', 'term', 'target_label', 'stage_name', 'state_kind', 'summary', 'source_locator', 'heading_path']) {

@@ -72,6 +72,8 @@ main { position: absolute; inset: 0; }
 .stack { display: grid; gap: 9px; }
 .grid, .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .click { cursor: pointer; }
+/* 卡片、按钮长按是要拖、要点，不是要选字（正文里照样能选） */
+.click, button, .nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .empty { padding: 23px; border: 1px dashed var(--l); border-radius: 18px; color: var(--m); text-align: center; font-size: 12px; grid-column: 1 / -1; }
 .kind { font-size: 10px; color: var(--a); margin-bottom: 5px; letter-spacing: .04em; }
 .title { font-weight: 700; font-size: 14px; }
@@ -280,24 +282,72 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px;
 .mono-m { width: 44px; height: 44px; font-size: 20px; }
 .mono-l { width: 54px; height: 54px; font-size: 25px; }
 
-/* 人物卡 */
-.identity-card { display: flex; flex-direction: column; gap: 2px; transition: transform .2s ease; }
-.identity-card:active, .world-card:active, .cp-card:active, .event-card:active { transform: scale(.985); }
-.identity-top { display: flex; gap: 11px; align-items: center; }
-.identity-top h3 { margin: 1px 0 0; font: 700 17px/1.3 var(--serif); }
-.identity-top small { font-size: 11px; }
-.identity-state { margin-top: 10px; padding: 9px 10px; border-radius: 12px; background: var(--soft); }
-.identity-state b { font-size: 11px; color: var(--a); }
-.identity-state p { margin: 3px 0 0; font-size: 12px; line-height: 1.6; color: var(--m); }
+/* 头像：有参考图就是图，没有就是首字；底色由编号算出来，收在蓝 → 紫 → 玫瑰这一段里，一墙人放在一起才协调 */
+.face {
+  --hue: 140; --h: calc(205 + var(--hue) * .42); position: relative; display: grid; place-items: center; flex: none; overflow: hidden; isolation: isolate; border-radius: 12px; color: hsl(var(--h) 34% 42%);
+  background: radial-gradient(110% 80% at 22% 0, hsl(var(--h) 70% 95%), transparent 65%), linear-gradient(165deg, hsl(var(--h) 46% 89%), hsl(calc(var(--h) + 34) 38% 81%));
+}
+:root[data-mi-theme="night"] .face { color: hsl(var(--h) 58% 87%); background: radial-gradient(110% 80% at 22% 0, hsl(var(--h) 34% 42%), transparent 65%), linear-gradient(165deg, hsl(var(--h) 30% 32%), hsl(calc(var(--h) + 34) 30% 19%)); }
+.face b { font: 700 20px/1 var(--serif); }
+/* 没有图的时候，加一圈细框和几颗小星星，像一张卡背 */
+.face::before { content: ""; position: absolute; inset: 4px; border: 1px solid currentColor; border-radius: 9px; opacity: .2; }
+/* 星星用一张小图：用渐变画的话，一墙卡片滚起来会掉帧 */
+.face::after { content: ""; position: absolute; inset: 0; opacity: .6; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 80' preserveAspectRatio='none' fill='%238b6f9e'%3E%3Ccircle cx='14' cy='13' r='.6'/%3E%3Ccircle cx='47' cy='20' r='.9'/%3E%3Ccircle cx='40' cy='9' r='.5'/%3E%3Ccircle cx='10' cy='56' r='.8'/%3E%3Ccircle cx='50' cy='64' r='.55'/%3E%3C/svg%3E") 0 0 / 100% 100%; }
+:root[data-mi-theme="night"] .face::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 80' preserveAspectRatio='none' fill='%23efe4f6'%3E%3Ccircle cx='14' cy='13' r='.6'/%3E%3Ccircle cx='47' cy='20' r='.9'/%3E%3Ccircle cx='40' cy='9' r='.5'/%3E%3Ccircle cx='10' cy='56' r='.8'/%3E%3Ccircle cx='50' cy='64' r='.55'/%3E%3C/svg%3E"); }
+.face img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; pointer-events: none; animation: mi-fade-in .35s ease; }
+.face-s { width: 28px; height: 28px; border-radius: 9px; }
+.face-s b { font-size: 14px; }
+.face-s::before, .face-s::after { display: none; }
+.face-m { width: 46px; height: 60px; border-radius: 11px; }
+.face-l { width: 66px; height: 88px; }
+.face-l b { font-size: 30px; }
+.face-full { position: absolute; inset: 0; border-radius: 0; }
+.face-full b { font-size: 48px; translate: 0 -14px; }
+.face-full::before { inset: 5px; border-radius: 10px; }
+
+/* 人物卡。横版：一屏能看五六张；小卡牌：一排三张。高度都固定，翻起来稳 */
+.identity-grid { display: grid; gap: 9px; }
+.identity-grid.tile { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ic-text { min-width: 0; flex: 1; }
+.identity-card h3, .cp-card h3 { margin: 0; min-width: 0; font: 700 17px/1.35 var(--serif); overflow-wrap: anywhere; }
+.identity-card .kind { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.identity-card.flat { display: flex; align-items: center; gap: 12px; height: 108px; padding: 9px 13px 9px 9px; }
+.flat .ic-top { display: flex; align-items: baseline; gap: 8px; }
+.flat h3, .ic-also { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flat h3 { flex: 1; }
+.flat .kind { font-size: 11px; line-height: 1.6; }
+.flat .desc { margin: 2px 0 0; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.flat .desc.one { -webkit-line-clamp: 1; }
+.ic-also { display: block; font-size: 11px; line-height: 1.4; color: var(--m); }
+.ic-marks { flex: none; display: inline-flex; gap: 8px; font-size: 11px; color: var(--m); }
+.ic-marks span { display: inline-flex; align-items: center; gap: 3px; }
+.identity-card.tile { display: flex; align-items: end; aspect-ratio: 3 / 4.2; padding: 0; overflow: hidden; border-radius: 16px; isolation: isolate; }
+.tile .ic-text { position: relative; z-index: 2; padding: 30px 9px 9px; color: #fff; background: linear-gradient(transparent, #1d182ab8 48%, #171222e6); }
+.tile h3 { font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 1px 4px #0006; }
+.tile .kind { color: #ffffffc4; }
+@media (min-width: 720px) { .identity-grid.flat, .cp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .identity-grid.tile { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+
+/* 看全部人物时，一个项目一段；项目名贴在顶栏下面，点一下收起来 */
+.pgroup + .pgroup { margin-top: 14px; }
+.pgroup-head { position: sticky; top: -12px; z-index: 6; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 -15px; padding: 3px 17px 5px 11px; background: var(--bg); }
+.pgroup-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 8px 0; border: 0; background: none; text-align: left; }
+.pgroup-fold:disabled { opacity: 1; }
+.pgroup-fold b { font: 700 16px/1.3 var(--serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pgroup-fold small { color: var(--m); font-size: 12px; }
+.pgroup-fold svg { flex: none; color: var(--a); transition: transform .2s ease; }
+.pgroup-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.viewpick { flex: none; display: inline-flex; margin-left: auto; padding: 2px; border: 1px solid var(--l); border-radius: 12px; background: var(--p); }
+.viewpick button { display: grid; place-items: center; width: 38px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--m); }
+.viewpick button.on { background: var(--as); color: var(--a); }
 
 /* 世界卡 */
 .worldgroup { margin: 4px 0 20px; }
 .worldgroup h3 { margin: 0 2px 10px; font: 700 15px/1.3 var(--serif); color: var(--a); }
 .worldgroup h3 small { color: var(--m); font-family: var(--sans); font-weight: 400; }
-.world-card { overflow: hidden; isolation: isolate; min-height: 150px; }
+.world-card { overflow: hidden; isolation: isolate; min-height: 130px; }
 .world-orbit { position: absolute; right: -36px; top: -36px; width: 110px; height: 110px; border-radius: 50%; z-index: -1;
   border: 1px solid hsl(var(--hue) 45% 60% / .22); box-shadow: 0 0 0 16px hsl(var(--hue) 45% 60% / .05); }
-.world-card .title { font: 700 16px/1.4 var(--serif); margin-top: 2px; }
+.world-card .title { font: 700 16px/1.4 var(--serif); margin-top: 2px; overflow-wrap: anywhere; }
 
 /* 时间线 */
 .lane { margin: 0 0 22px; }
@@ -311,12 +361,16 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px;
 .event-card .desc { margin-top: 4px; }
 .more { margin-top: 10px; background: var(--soft); color: var(--a); }
 
-/* CP 卡 */
-.cp-card { display: flex; flex-direction: column; }
-.cp-portraits { display: flex; margin-bottom: 9px; }
-.cp-portraits .mono + .mono { margin-left: -7px; box-shadow: 0 0 0 2px var(--p); }
-.cp-card h3 { margin: 0; font: 700 16px/1.4 var(--serif); }
-.cp-stage { margin: 6px 0 0; font-size: 12px; color: var(--a); font-weight: 600; }
+/* CP 卡：头像叠在左边，文字在右边 */
+.cp-grid { display: grid; gap: 9px; }
+.cp-card { display: flex; align-items: center; gap: 13px; padding: 11px 13px 11px 11px; }
+.cp-portraits { display: flex; flex: none; }
+.cp-portraits .face + .face { margin-left: -15px; box-shadow: 0 0 0 2px var(--p); }
+.cp-card h3 { font-size: 16px; }
+.cp-card .kind { margin: 0 0 1px; }
+.cp-stage { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--a); font-weight: 600; }
+.cp-card .desc { margin: 3px 0 0; line-height: 1.55; }
+.cp-stage, .cp-card .desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
 
 /* 项目主页 */
 .project-hero {
@@ -443,6 +497,10 @@ dialog.record:has(.close.back) .rhead { padding-left: 30px; }
 .page .card, .page .event-card, .page .lane, .page .worldgroup, .page .rrow { content-visibility: auto; contain-intrinsic-size: auto 190px; }
 .page .event-card { contain-intrinsic-size: auto 130px; overflow-clip-margin: 26px; } /* 左边线上的圆点在卡片外面，留出来别被裁掉 */
 .page .rrow { contain-intrinsic-size: auto 60px; }
+.page .identity-card.flat { contain-intrinsic-size: auto 108px; }
+.page .identity-card.tile { contain-intrinsic-size: auto 168px; }
+.page .identity-card.laid { content-visibility: visible; contain: layout paint style; } /* 空闲时已经排好的，见 useWarm */
+.page .cp-card { contain-intrinsic-size: auto 112px; }
 
 .sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
@@ -758,9 +816,12 @@ dialog.cmdk { padding-top: 18px; }
 .sortable > * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .sort-ghost { position: fixed; inset: 0 auto auto 0; margin: 0; padding: 0; border: 0; background: none; color: var(--t); overflow: visible; pointer-events: none; z-index: 80; will-change: transform; }
 .sort-ghost > * { width: 100%; height: 100%; margin: 0; background-color: var(--p) !important; content-visibility: visible !important; box-shadow: 0 18px 40px -12px #0007, 0 0 0 1.5px var(--a) !important; animation: mi-lift .2s ease; }
+.sort-ghost .face img { animation: none; }
+.sort-ghost[data-badge]::after { content: attr(data-badge); position: absolute; right: 12px; top: -11px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--p); background: var(--a); }
 @keyframes mi-lift { from { box-shadow: 0 2px 6px #0002, 0 0 0 0 var(--a); } }
 .sort-hole { background: var(--as) !important; border: 1.5px dashed color-mix(in srgb, var(--a) 55%, var(--l)) !important; box-shadow: none !important; }
 .sort-hole > *, .sort-hole::before, .sort-hole::after { visibility: hidden; }
+.sortbar > .muted { flex: 1; min-width: 0; }
 .sortbar, .group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 36px; margin: 0 2px 6px; }
 .group-head h3 { margin: 0; }
 .group-head { margin-bottom: 8px; }
@@ -778,6 +839,18 @@ dialog.cmdk { padding-top: 18px; }
 .sort-name small { font-size: 11px; }
 .sort-row .textbtn { flex: none; font-size: 12px; padding: 9px 6px; }
 .sort-row .textbtn:disabled { opacity: .3; }
+.sort-row { cursor: pointer; transition: background-color .18s, border-color .18s, opacity .18s; }
+.sort-row.picked { background: var(--as); border-color: color-mix(in srgb, var(--a) 60%, var(--l)); }
+.sorting .sort-row.picked:not(.sort-hole) { opacity: .4; }
+/* 选中：头像翻过去，变成一个勾 */
+.sort-face { position: relative; flex: none; perspective: 200px; }
+.sort-face .face { display: grid; transition: transform .13s ease-out .13s; }
+.sort-tick { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 9px; color: var(--p); background: var(--a); transform: rotateY(-90deg); transition: transform .13s ease-in; }
+.picked .sort-face .face { transform: rotateY(90deg); transition: transform .13s ease-in; }
+.picked .sort-tick { transform: none; transition: transform .13s ease-out .13s; }
+.bunches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 12px; }
+.bunches .chip { padding: 7px 12px; font-size: 12px; }
+.sheet-foot .foot-clear { flex: 0 1 auto; background: none; border-color: transparent; color: var(--m); font-size: 12.5px; padding-inline: 4px; }
 .sort-handle { flex: none; display: grid; place-items: center; width: 44px; height: 40px; color: var(--m); touch-action: none; cursor: grab; }
 .sheet-foot { position: sticky; bottom: -22px; margin: 14px -20px -22px; padding: 11px 20px 14px; background: var(--p); border-top: 1px solid var(--l); }
 .sheet-foot button { flex: 1; min-height: 44px; }

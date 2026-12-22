@@ -1,15 +1,15 @@
 // 往云端写东西的那几样：提修改 / 撤回、长按拖动排序、参考图。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|photo]   （不写就三段一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// 三段互不相干，各开一个浏览器同时跑
+// 几段互不相干，各开一个浏览器同时跑
 const PART = process.argv[2];
 if (!PART) {
-  const runs = await Promise.all(['edit', 'sort', 'photo'].map((part) => new Promise((ok) => {
+  const runs = await Promise.all(['edit', 'sort', 'group', 'photo'].map((part) => new Promise((ok) => {
     let out = '';
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
     c.stdout.on('data', (x) => { out += x; });
@@ -35,11 +35,13 @@ const chars = Array.from({ length: 16 }, (_, i) => ({
   id: 'c' + String(i + 1).padStart(2, '0'), project_id: 'p1', canonical_name: '角色' + String(i + 1).padStart(2, '0'), display_name: '角色' + String(i + 1).padStart(2, '0'), aliases: i ? [] : ['阿一', '守灯的'], role_label: '身份 ' + (i + 1),
   base_profile: i ? '测试资料。' : '在灯塔值夜的人，左手有一道旧伤，说话很轻。\n第二段：喜欢把旧信按潮汐排好。', personality_core: '安静', appearance: '灰眼睛', abilities: null, hard_rules: null, status: null, profile_facets: i ? {} : { 小档案: { 口头禅: '再等一下' } },
 }));
+// 另一个项目里的几个人：两拨，用来试“一键选中一伙”和“整个项目一起挪”
+const others = ['北山学院·一年级', '港口巡逻队队长', '北山学院·二年级', '港口巡逻队·夜班', '北山学院·三年级', '港口巡逻队·见习'].map((role_label, i) => ({ ...chars[1], id: 'd' + (i + 1), project_id: 'p2', canonical_name: '客人' + (i + 1), display_name: i ? '客人' + (i + 1) : '艾伦·阮 / Alan Nguyen Something', role_label }));
 const DB = {
   projects: ['p1', 'p2', 'p3'].map((id, i) => ({ id, code: id, name: ['星海旅人', '雾港茶馆', '长夜列车'][i], short_name: null, description: '测试简介', current_checkpoint: null })),
   worlds: [1, 2, 3].map((i) => ({ id: 'w' + i, project_id: 'p1', name: '世界线 ' + i, world_kind: '独立IF', description: '说明 ' + i, status: 'active' })),
   timeline_events: [1, 2, 3, 4, 5].map((i) => ({ id: 'e' + i, project_id: 'p1', world_id: 'w1', title: '节点 ' + i, story_order: i, summary: '节点 ' + i + ' 的摘要' })),
-  characters: chars,
+  characters: [...chars, ...others],
   relationships: [1, 2, 3].map((i) => ({ id: 'r' + i, project_id: 'p1', world_id: 'w1', name: '关系 ' + i, relation_kind: 'cp', current_stage: '试探', member_names: [] })),
   character_reference_images: [], character_reference_previews: [], ui_sort_preferences: [], change_log: [], change_sets: [], change_items: [],
 };
@@ -267,7 +269,7 @@ check('撤回后不再等核对', (await toast(/撤回了/)) && (await until(() 
 /* ---------- 2 长按拖动 ---------- */
 async sort() {
 await page.click('.bottom .nav[data-go="peoplePage"]');
-await until(() => document.querySelectorAll('.page.active .identity-card').length === 16 || document.querySelectorAll('.page.active .identity-card').length > 5);
+await until(() => document.querySelectorAll('.page.active .identity-card').length === 22);
 await page.selectOption('.page.active select', 'p1');
 await settle(500);
 const IDS = () => order('.page.active .identity-card', 'char');
@@ -355,7 +357,78 @@ await shot('m4-8-lane');
 
 },
 
-/* ---------- 3 参考图 ---------- */
+/* ---------- 3 看全部人物：分段、整个项目一起挪、多选、小卡牌 ---------- */
+async group() {
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await until(() => document.querySelectorAll('.page.active .identity-card').length === 22);
+await settle(400);
+const GROUPS = () => order('.page.active .pgroup', 'group');
+const IN = (g) => order(`.page.active [data-group="${g}"] .identity-card`, 'char');
+const lastOrder = () => bodies.filter(([n]) => n === 'save_ui_sort_preferences').pop()?.[1] || {};
+const g1 = await GROUPS();
+check('全部人物按项目分段', g1.length === 2, g1.join());
+const wide = await page.evaluate(() => { const c = document.querySelector('[data-char="d1"]'), h = c.querySelector('h3'); return { over: c.scrollWidth - c.clientWidth, name: h.textContent, also: c.querySelector('.ic-also')?.textContent, h: c.offsetHeight }; });
+check('中英文长名字分两行，不撑破卡片', wide.over <= 0 && wide.name === '艾伦·阮' && wide.also === 'Alan Nguyen Something' && wide.h <= 112, JSON.stringify(wide));
+await page.evaluate(() => { const p = document.querySelector('.page.active'); p.scrollTop += document.querySelector('[data-group="p1"]').getBoundingClientRect().top - 150; });
+await settle(250);
+await drag(await center('.page.active [data-char="c01"]'), await center('.page.active [data-char="c03"]').then((c) => ({ x: c.x, y: c.y + 20 })), { drop: false });
+check('在全部里长按：浮起来，不会选中文字', (await page.$$('.sort-ghost')).length === 1 && (await page.evaluate(() => getSelection().toString())) === '');
+await touch('touchEnd');
+await settle(400);
+check('在全部里拖，存的是那个项目自己的顺序', (await IN('p1')).slice(0, 3).join() === 'c02,c03,c01' && lastOrder().p_scope_key === 'p1' && lastOrder().p_scope_type === 'characters' && lastOrder().p_item_ids.length === 16, JSON.stringify(lastOrder()));
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 0; });
+await page.click('.page.active .sortbar .sort-open');
+await page.waitForSelector('dialog.sort-sheet[open] .sort-row');
+await settle(420);
+await page.click(`.sort-row[data-id="${g1[1]}"] .textbtn`);
+await until((id) => document.querySelector('.sort-row')?.dataset.id === id, g1[1]);
+await page.click('.sheet-foot .primary');
+await until(() => !document.querySelector('dialog[open]'));
+check('整个项目的人一次挪到最前面，不动书房', (await GROUPS()).join() === [g1[1], g1[0]].join() && DB.ui_sort_preferences.filter((x) => x.scope_type === 'projects').every((x) => x.scope_key === 'people'), (await GROUPS()).join());
+/* 多选：一键选中一伙、拖一个带一串 */
+await page.click('.page.active [data-group="p2"] .sort-open');
+await page.waitForSelector('dialog.sort-sheet[open] .bunches');
+await settle(420);
+const ROWS = () => order('.sort-sheet[open] .sort-row', 'id');
+await page.click('.bunches .chip:has-text("港口巡逻队")');
+check('一键选中一伙人', (await order('.sort-sheet[open] .sort-row.picked', 'id')).sort().join() === 'd2,d4,d6', (await texts('.bunches')).join());
+await settle(350);
+await shot('m5-1-picked');
+await page.click('.sheet-foot .primary');
+check('一起排到最前，各自先后不变', await until(() => [...document.querySelectorAll('.sort-sheet[open] .sort-row')].slice(0, 3).map((e) => e.dataset.id).join() === 'd2,d4,d6'), (await ROWS()).join());
+await settle(400);
+const r0 = await ROWS();
+for (const i of [0, 2]) await page.click(`.sort-row[data-id="${r0[i]}"] .sort-name`);
+const g0 = await center(`.sort-row[data-id="${r0[0]}"] .sort-handle`), g4 = await center(`.sort-row[data-id="${r0[4]}"]`);
+await drag(g0, { x: g0.x, y: g4.y + 12 }, { hold: 0, drop: false });
+check('拖着选中的一个，角上写着共几个', (await page.evaluate(() => document.querySelector('.sort-ghost')?.dataset.badge)) === '共 2 个');
+await touch('touchEnd');
+await settle(500);
+check('放下以后，选中的都跟过来', (await ROWS()).join() === [r0[1], r0[3], r0[4], r0[0], r0[2], r0[5]].join(), (await ROWS()).join());
+await page.click('.sheet-foot .foot-clear');
+await page.click('.sheet-foot .primary');
+await until(() => !document.querySelector('dialog[open]'));
+/* 收起一段、换小卡牌，下次打开还记得 */
+await page.click('.page.active [data-group="p2"] .pgroup-fold');
+check('点项目名收起这一段', (await IN('p2')).length === 0 && (await IN('p1')).length > 0);
+await page.click('[data-view="tile"]');
+await settle(350);
+const tile = await page.evaluate(() => { const [a, , c] = document.querySelectorAll('.page.active .identity-card.tile'); return { row: a.offsetTop === c.offsetTop, w: a.offsetWidth }; });
+check('小卡牌一排三张', tile.row && tile.w < 135, JSON.stringify(tile));
+await shot('m5-2-tile');
+await page.reload();
+await page.waitForSelector('.bottom .nav[data-go="peoplePage"]');
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await until(() => document.querySelectorAll('.page.active .identity-card.tile').length === 16);
+check('重新打开还是小卡牌、那一段还收着', (await IN('p2')).length === 0 && (await IN('p1')).length === 16);
+await settle(500);
+const was0 = await IN('p1'), t0 = await center(`.page.active [data-char="${was0[0]}"]`), t4 = await center(`.page.active [data-char="${was0[4]}"]`);
+await drag(t0, { x: t4.x + 10, y: t4.y + 10 });
+check('小卡牌也能长按拖', (await IN('p1'))[4] === was0[0], (await IN('p1')).slice(0, 6).join());
+
+},
+
+/* ---------- 4 参考图 ---------- */
 async photo() {
 const jpg = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const g = c.getContext('2d'); const d = g.createLinearGradient(0, 0, 900, 1200); d.addColorStop(0, '#6a5acd'); d.addColorStop(1, '#f0c27b'); g.fillStyle = d; g.fillRect(0, 0, 900, 1200); g.fillStyle = '#fff8'; g.beginPath(); g.arc(450, 480, 190, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.8).split(',')[1]; });
 const JPG = Buffer.from(jpg, 'base64');
@@ -466,6 +539,12 @@ await page.evaluate(() => document.querySelector('.album').scrollIntoView({ bloc
 await shot('m4-14-undo');
 await page.click('.undo-bar .textbtn');
 check('放回来', (await until(() => document.querySelectorAll('.photo-tile').length === 2)) && !(await page.$('.undo-bar')) && objects.size === 3);
+await page.click('.photo-tile:nth-child(2) .photo-frame');
+await page.waitForSelector('.lightbox-tools');
+const pick = page.locator('.lightbox-tools button', { hasText: /当卡面|卡面是它/ });
+if (await pick.isDisabled()) await page.click('.lightbox-nav button:last-child');
+await pick.click();
+check('挑一张当卡面，人物卡头像马上换', (await toast(/人物卡上就用这张/)) && (await pick.isDisabled()) && (await page.evaluate(() => !!document.querySelector('[data-char="c01"] .face img'))));
 
 },
 };
@@ -475,5 +554,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', photo: '参考图' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

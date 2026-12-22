@@ -14,12 +14,12 @@ const lib = (f) => JSON.stringify(path.join(root, 'src/lib', f));
 const bundle = await rolldown({
   input: entry,
   platform: 'node',
-  plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${lib('editing.ts')}; export { slotAt, nextSlot } from ${lib('sortable.ts')}; export { sniff } from ${lib('photos.ts')}; export { leafChanges } from ${lib('diff.ts')};` : null) }],
+  plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${lib('editing.ts')}; export { slotAt, nextSlot, gather, moveAll } from ${lib('sortable.ts')}; export { sniff } from ${lib('photos.ts')}; export { leafChanges } from ${lib('diff.ts')}; export { pickCovers } from ${lib('covers.ts')}; export { splitName, cardText } from ${lib('format.ts')}; export { projectsInOrder } from ${lib('derive.ts')};` : null) }],
   transform: { define: { __MI_UI_VERSION__: '"test"' } },
 });
 const file = path.join(tmp, 'edit.mjs');
 await bundle.write({ file, format: 'esm' });
-const { fieldsOf, proposalOf, changedFields, pendingValue, impactOf, EDITABLE, slotAt, nextSlot, sniff, leafChanges } = await import(pathToFileURL(file).href);
+const { fieldsOf, proposalOf, changedFields, pendingValue, impactOf, EDITABLE, slotAt, nextSlot, sniff, leafChanges, gather, moveAll, pickCovers, splitName, cardText, projectsInOrder } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -78,6 +78,35 @@ await test('已经提过的栏能认出来', () => {
   assert.equal(pendingValue(patch, at('profile_facets.小档案.口头禅')), '提过');
   assert.equal(pendingValue(patch, at('profile_facets.小档案.身高')), undefined);
   assert.equal(pendingValue(patch, at('role_label')), undefined);
+});
+await test('一次挪好几个：跟着手里那个落位，各自先后不变', () => {
+  const base = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const picked = new Set(['a', 'c', 'f']);
+  // 把 c 拖到 e 后面：a、c、f 一起过去，还是 a 在 c 前面
+  assert.deepEqual(gather(['a', 'b', 'd', 'e', 'c', 'f'], 'c', picked, base), ['b', 'd', 'e', 'a', 'c', 'f']);
+  // 拖着没选中的那个，就只动它自己
+  assert.deepEqual(gather(['b', 'a', 'c', 'd', 'e', 'f'], 'b', picked, base), ['b', 'a', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(moveAll(base, picked, 'top'), ['a', 'c', 'f', 'b', 'd', 'e']);
+  assert.deepEqual(moveAll(base, picked, 'end'), ['b', 'd', 'e', 'a', 'c', 'f']);
+});
+await test('卡面：指定的优先，不然挑正脸；武器图、细节图轮不到', () => {
+  const img = (id, angle, extra = {}) => ({ id, character_id: 'c1', angle, is_primary: true, world_id: null, created_at: '2026-01-0' + id.slice(1), ...extra });
+  const rows = [img('i1', '全身'), img('i2', '正脸'), img('i3', '正脸'), img('i4', '其他'), img('i5', '细节'), img('i6', '正脸', { world_id: 'w1' }), img('i7', '正脸', { archived: true })];
+  assert.equal(pickCovers(rows, {}).get('c1'), 'i3');
+  assert.equal(pickCovers(rows, { c1: 'i1' }).get('c1'), 'i1');
+  assert.equal(pickCovers(rows, { c1: '早就没有的' }).get('c1'), 'i3');
+});
+await test('卡片上的名字和摘要', () => {
+  assert.deepEqual(splitName('艾伦·阮 / Alan Nguyen'), ['艾伦·阮', 'Alan Nguyen']);
+  assert.deepEqual(splitName('A/B 小队'), ['A/B 小队', '']);
+  assert.equal(cardText('[S] 24岁。\n\n[A/B] 左手有伤。[重要] 别动'), '24岁。 左手有伤。[重要] 别动');
+});
+await test('人物页的项目先后：没单独排过就跟着书房', () => {
+  const pref = (scope_key, ids) => ids.map((item_id, position) => ({ scope_type: 'projects', scope_key, item_id, position }));
+  const projects = ['a', 'b', 'c'].map((id) => ({ id, name: id }));
+  const ids = (sortPrefs, key) => projectsInOrder({ projects, sortPrefs }, key).map((p) => p.id).join('');
+  assert.equal(ids(pref('home', ['c', 'a', 'b']), 'people'), 'cab');
+  assert.equal(ids([...pref('home', ['c', 'a', 'b']), ...pref('people', ['b'])], 'people'), 'bca');
 });
 await test('核对时只列一大块资料里真的变了的几项', () => {
   const b = structuredClone(hero.profile_facets);

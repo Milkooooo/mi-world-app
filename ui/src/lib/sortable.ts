@@ -13,6 +13,8 @@ export type SortHooks = {
   /** 手指移到了新位置：按这个顺序重排界面（引擎随后补让位动画） */
   move: (ids: string[]) => void;
   start: (id: string) => void;
+  /** 浮起来的卡片角上挂个小字（一次拖好几个时写“共 5 个”） */
+  badge?: (id: string) => string;
   /** 松手；changed：顺序真的变了。cancelled：要放回原样 */
   end: (ids: string[], changed: boolean, cancelled: boolean) => void;
 };
@@ -56,6 +58,19 @@ export function nextSlot(slots: Slot[], from: number, x: number, y: number, trai
   return { to, trail: near };
 }
 
+/** 一次挪好几个：以手里拖着的那个（lead）落的位置为准，其余选中的跟过来排在一起；base：它们原来的先后 */
+export function gather(order: string[], lead: string, picked: Set<string>, base: string[]): string[] {
+  if (!picked.has(lead) || picked.size < 2) return order;
+  const at = order.slice(0, order.indexOf(lead)).filter((id) => !picked.has(id)).length;
+  const rest = order.filter((id) => !picked.has(id)), here = new Set(order);
+  return [...rest.slice(0, at), ...base.filter((id) => picked.has(id) && here.has(id)), ...rest.slice(at)];
+}
+/** 选中的一起挪到最前 / 最后，各自的先后不变 */
+export function moveAll(order: string[], picked: Set<string>, where: 'top' | 'end'): string[] {
+  const mine = order.filter((id) => picked.has(id)), rest = order.filter((id) => !picked.has(id));
+  return where === 'top' ? [...mine, ...rest] : [...rest, ...mine];
+}
+
 export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let press: { x: number; y: number; id: number; el: HTMLElement; handle: boolean } | null = null;
@@ -86,6 +101,8 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     for (const x of [copy, ...copy.querySelectorAll<HTMLElement>('[id]')]) x.removeAttribute('id');
     copy.style.transform = 'none';
     ghost.append(copy);
+    const badge = hooks.badge?.(id);
+    if (badge) ghost.dataset.badge = badge;
     ghost.style.width = w + 'px';
     ghost.style.height = h + 'px';
     document.body.append(ghost);

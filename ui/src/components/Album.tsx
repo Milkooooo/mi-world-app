@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rest, signedUrl } from '../data/api';
 import type { Character, World } from '../data/types';
+import { cardIndex } from '../lib/indexes';
 import { rowsOf, wname } from '../lib/lookup';
 import { ANGLES, BUCKET, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
 import { useMi } from '../store';
@@ -167,7 +168,10 @@ function Thumb({ r, owner, offline }: { r: Img; owner: string; offline: boolean 
 type ViewProps = { rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
 function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
   const archive = useMi((s) => s.archive);
+  const setCover = useMi((s) => s.setCover), notify = useMi((s) => s.notify);
+  useMi((s) => s.photoRev);
   const r = index === null ? null : rows[index];
+  const isCover = !!r && cardIndex(archive).cover.get(r.character_id) === r.id;
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -195,6 +199,7 @@ function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: 
           <div className="row lightbox-tools">
             <button onClick={() => onEdit(r)}><Icon name="edit" size={15} />改说明</button>
             <button className={'toggle' + (r.is_primary ? ' on' : '')} aria-pressed={!!r.is_primary} disabled={busy} onClick={act(onPrimary)}><Icon name="star" size={15} />{r.is_primary ? '取消重点' : '设为重点'}</button>
+            <button className={'toggle' + (isCover ? ' on' : '')} aria-pressed={isCover} disabled={isCover} onClick={() => { setCover(r.character_id, r.id); notify('以后人物卡上就用这张'); }}><Icon name="people" size={15} />{isCover ? '卡面是它' : '当卡面'}</button>
             <button className="danger" disabled={busy} onClick={act(onRemove)}><Icon name="trash" size={15} />移出相册</button>
           </div>
           {rows.length > 1 && (

@@ -6,7 +6,8 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
 import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
-import { loadShelf, saveShelf, type ShelfItem } from './lib/personal';
+import { saveCoverPick } from './lib/covers';
+import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
 import { recountPhotos } from './lib/indexes';
 import { forgetIndex, rowBy } from './lib/lookup';
@@ -36,6 +37,7 @@ type State = {
   theme: Theme;
   readingSize: number;
   motion: MotionLevel;
+  peopleView: PeopleView;
   /** 打开的档案弹层（可以一层层点进去，返回键一层层退） */
   records: RecordRef[];
   recent: ShelfItem[];
@@ -67,6 +69,9 @@ type State = {
   setTheme: (t: Theme) => void;
   setReadingSize: (n: number) => void;
   setMotion: (m: MotionLevel) => void;
+  setPeopleView: (v: PeopleView) => void;
+  /** 拿这张参考图当人物卡的头像（只存在这台手机上） */
+  setCover: (characterId: string, imageId: string) => void;
   setDisplayName: (name: string) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   /** 换掉档案里的某几类，并在空闲时存进本机 */
@@ -121,6 +126,7 @@ export const useMi = create<State>((set, get) => {
     theme: loadTheme(),
     readingSize: loadReadingSize(),
     motion: loadMotion(),
+    peopleView: loadPeopleView(),
     records: [],
     recent: [],
     favorites: [],
@@ -276,6 +282,14 @@ export const useMi = create<State>((set, get) => {
     setMotion(motion) {
       set({ motion });
       applyMotion(motion);
+    },
+    setPeopleView(peopleView) { set({ peopleView }); savePeopleView(peopleView); },
+    setCover(characterId, imageId) {
+      const a = get().archive;
+      if (!a) return;
+      saveCoverPick(a.ownerId, characterId, imageId);
+      recountPhotos(a);
+      set((s) => ({ photoRev: s.photoRev + 1 }));
     },
     async setDisplayName(name) {
       await updateUserMeta({ display_name: name.trim() });
