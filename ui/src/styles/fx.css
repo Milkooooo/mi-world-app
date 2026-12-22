@@ -23,22 +23,31 @@
 .entrance[data-on] { opacity: 1; }
 .entrance > canvas { width: 100%; height: 100%; display: block; }
 .poster-tip { position: absolute; z-index: 5; left: 0; right: 0; top: 74px; width: max-content; max-width: 90%; margin: 0 auto; padding: 6px 14px; border-radius: 999px; font-size: 12.5px; line-height: 1.45; color: #fff; background: #1a1424b0; box-shadow: inset 0 0 0 1px #ffffff30, 0 6px 20px #0005; pointer-events: none; animation: fx-tip 3.4s ease both; }
+.record:not(.has-pic) .poster-tip { left: 12px; right: auto; top: 18px; max-width: 58%; margin: 0; }
 @keyframes fx-tip { 0% { opacity: 0; transform: translateY(-8px); } 12%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
 /* 拎起来的卡：光在它身后 */
 .sort-ghost > .fx-lift { position: absolute; width: auto; height: auto; background: none !important; box-shadow: none !important; animation: none; border-radius: 0; z-index: -1; }
 
 /* 一排招式 */
-.skills { display: flex; gap: 8px; margin: 2px -16px 12px; padding: 4px 16px 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
-.skills::-webkit-scrollbar { display: none; }
+.skills { display: flex; align-items: center; gap: 4px; margin: 2px 0 12px; }
+.skill-row { flex: 1; min-width: 0; display: flex; gap: 8px; margin-left: -16px; padding: 4px 18px 6px 16px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
+.skill-row::-webkit-scrollbar { display: none; }
 .skill, .skill-swap { flex: none; position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 13px 6px 10px; border-radius: 999px; font-size: 13px; line-height: 1.35; white-space: nowrap; overflow: hidden; }
 .skill { color: hsl(var(--h) calc(var(--s) * .72) 30%); border: 1px solid hsl(var(--h) var(--s) 48% / .42); background: linear-gradient(120deg, hsl(var(--h) var(--s) 56% / .2), hsl(var(--h) var(--s) 56% / .06)); }
 .skill b { font-weight: 600; }
+.skill small { margin-right: -4px; padding: 1px 6px; border-radius: 99px; font-size: 10px; line-height: 1.5; font-weight: 600; background: hsl(var(--h) var(--s) 50% / .2); }
 .skill i { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 36% 32%, #fff, hsl(var(--h) var(--s) 62%) 46%, hsl(var(--h) var(--s) 44%)); box-shadow: 0 0 9px hsl(var(--h) var(--s) 56% / .9); }
 :root[data-mi-theme="night"] .skill { color: hsl(var(--h) calc(var(--s) * .8 + 12%) 84%); border-color: hsl(var(--h) var(--s) 66% / .4); background: linear-gradient(120deg, hsl(var(--h) var(--s) 58% / .26), hsl(var(--h) var(--s) 58% / .07)); }
 :root[data-mi-motion="full"] .skill.first i { animation: fx-beat 2.2s ease-in-out infinite; }
 @keyframes fx-beat { 50% { transform: scale(1.45); box-shadow: 0 0 16px hsl(var(--h) var(--s) 60%); } }
 .skill:active { transform: scale(.96); }
-.skill-swap { position: sticky; right: 0; margin-left: auto; color: var(--a); border: 1px dashed color-mix(in srgb, var(--a) 40%, transparent); background: var(--p); box-shadow: -10px 0 14px -4px var(--p); }
+.skill-swap { color: var(--a); border: 1px dashed color-mix(in srgb, var(--a) 40%, transparent); background: var(--p); }
+.skill-ask { display: grid; margin-top: -12px; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s cubic-bezier(.2, .8, .2, 1), opacity .22s; }
+.skill-ask > div { min-height: 0; overflow: hidden; }
+.skill-ask[data-on] { grid-template-rows: 1fr; opacity: 1; }
+.skill-ask button { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin: 12px 0 0; padding: 9px 14px; border-radius: 14px; font-size: 13px; line-height: 1.4; font-weight: 600; color: var(--a); background: var(--as); border: 1px solid color-mix(in srgb, var(--a) 34%, transparent); }
+.skill-ask button svg { flex: none; }
+.skill-ask button span { min-width: 0; overflow-wrap: anywhere; }
 
 /* 整屏放招：不管白天黑夜，这一刻都是黑的 */
 .cast-all { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: #fff; background: radial-gradient(120% 80% at 50% 40%, hsl(var(--h) 46% 12% / .975), #06040dfa 72%); z-index: 90; opacity: 0; user-select: none; touch-action: none; }
@@ -71,7 +80,14 @@
 :root[data-mi-motion="soft"] .cast-all { transition: opacity .3s; }
 
 /* 换特效 */
-.dress-top { display: grid; gap: 8px; margin: 10px 0 4px; }
+.dress-slots { display: grid; margin-top: 10px; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; border-radius: 18px; background: var(--soft); }
+.dress-slots button { min-width: 0; display: grid; gap: 1px; padding: 8px 12px; border: 0; border-radius: 14px; text-align: left; background: transparent; }
+.dress-slots small { font-size: 11px; line-height: 1.4; color: var(--m); }
+.dress-slots b { font-size: 14px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dress-slots .on { background: var(--p); box-shadow: 0 0 0 1.5px var(--a), 0 3px 12px #00000018; }
+.dress-slots .on small { color: var(--a); }
+.dress-slots button:disabled { opacity: .45; }
+.dress-top { display: grid; gap: 8px; margin: 14px 0 4px; }
 .dress-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 15px; text-align: left; background: var(--p); border: 1px solid var(--l); }
 .dress-row svg { flex: none; color: var(--a); }
 .dress-row span { min-width: 0; display: grid; gap: 1px; }
@@ -83,8 +99,10 @@
 .fxcell { position: relative; aspect-ratio: 1 / 1.12; padding: 0 4px 7px; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; isolation: isolate; border-radius: 14px; border: 0; color: #fff; background: radial-gradient(110% 90% at 50% 34%, #2a2145, #110d1f 78%); box-shadow: inset 0 0 0 1px #ffffff1c; }
 .fxcell b { position: relative; z-index: 1; font-size: 12px; line-height: 1.35; font-weight: 600; text-shadow: 0 1px 4px #000, 0 0 10px #000; }
 .fxcell.on { box-shadow: inset 0 0 0 2px #ffdf94, 0 0 16px #e8b95c70; }
+.fxcell em { position: absolute; z-index: 1; right: 6px; top: 6px; padding: 1px 7px; border-radius: 99px; font: 600 10px/1.6 var(--sans); color: #3a2c12; background: #ffdf94; }
 .fxcell:active { transform: scale(.97); }
 .dress-foot { position: sticky; bottom: -22px; z-index: 3; display: grid; margin: 14px -20px -22px; padding: 11px 20px 14px; background: var(--p); border-top: 1px solid var(--l); box-shadow: 0 30px 0 var(--p); }
+.dress-foot small { font-size: 11px; line-height: 1.4; text-align: center; color: var(--m); margin-bottom: 7px; }
 .dress-foot .primary { display: inline-flex; justify-content: center; align-items: center; gap: 7px; }
 
 /* 卡牌鉴赏：卡背后的气场、卡面上的星座，按住就越攒越亮 */

@@ -25,10 +25,10 @@ globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.he
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-aura-')), entry = '\0aura-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, platform: 'node', plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')};` : null) }] });
+const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')};` : null) }] });
 const file = path.join(tmp, 'aura.mjs');
 await bundle.write({ file, format: 'esm' });
-const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf } = await import(pathToFileURL(file).href);
+const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -104,6 +104,30 @@ await test('自己换的算数：换一种、不要、恢复', () => {
   assert.equal(x.main, 'sea'); assert.ok(x.sub.includes('ice')); assert.ok(x.skills.length);
   assert.equal(wornBy(db, 'characters', c.id, { [c.id]: 'none' }), null);
   assert.equal(wornBy(db, 'characters', '没有这个人', {}), null);
+});
+await test('封面特效和角上那个小的：各选各的，选中的那一招排最前', () => {
+  for (const s of ['none', 'sea', 'sea#潮声', 'sea+radar', 'sea#潮声+none', '+radar', '+none']) assert.equal(writePick(readPick(s)), s);
+  for (const s of ['', null, 'nosuch', '+nosuch', 'nosuch#x']) assert.equal(writePick(readPick(s)), null, String(s));
+  const x = { main: 'ice', sub: ['radar'], hue: 200, skills: [{ name: '霜环', move: 'ice' }, { name: '冰墙', move: 'ice' }, { name: '洞察', move: 'radar' }] };
+  assert.equal(dress(x, null), x); assert.equal(dress(x, 'none'), null);
+  assert.deepEqual(dress(x, 'ice#冰墙').skills.map((s) => s.name), ['冰墙', '霜环', '洞察'], '同一种特效也分得清是哪一招');
+  const y = dress(x, 'radar'); assert.equal(y.main, 'radar'); assert.deepEqual(y.sub, ['ice']); assert.equal(y.skills[0].name, '洞察'); assert.equal(y.skills.length, 3);
+  assert.deepEqual(dress(x, '+none').sub, []); assert.equal(dress(x, '+none').main, 'ice');
+  assert.deepEqual(dress(x, 'sea+fire').sub.slice(0, 1), ['fire']); assert.equal(dress(x, 'sea+fire').main, 'sea');
+  assert.equal(x.skills[0].name, '霜环', '不动原来那份');
+});
+await test('同一个人认得出，不是同一个人不乱认', () => {
+  assert.equal(bareName('守门人（长夜）'), '守门人'); assert.equal(bareName('守（一）门人'), '守（一）门人');
+  assert.ok(alike('艾德利安', '艾德里安')); assert.ok(!alike('守门人父亲', '守门人母亲')); assert.ok(!alike('角色01', '角色02')); assert.ok(!alike('小利', '小里'));
+});
+await test('通用的人设图一起用：自己的优先，写明世界的不借，可以关掉', () => {
+  const p = (id, canonical_name, project_id) => ({ id, canonical_name, project_id }), img = (id, character_id, more = {}) => ({ id, character_id, angle: '正脸', world_id: null, archived: false, created_at: '2026-01-0' + id.slice(1), ...more });
+  const a = { ownerId: 'u', projects: [], worlds: [], events: [], characters: [p('a', '守门人', 'p1'), p('b', '守门人', 'p2'), p('c', '守门人（长夜）', 'p3'), p('d', '别人', 'p2')], characterReferences: [], tables: {} };
+  a.referenceImages = [img('i1', 'a', { is_primary: true }), img('i2', 'a', { world_id: 'w1' }), img('i3', 'a', { archived: true }), img('i4', 'c')];
+  const ids = (id, alone) => sharedPhotos(a, id, alone).map((r) => r.id).sort().join();
+  assert.deepEqual(kinOf(a, 'b').sort(), ['a', 'c']); assert.deepEqual(kinOf(a, 'd'), []);
+  assert.equal(ids('b', new Set()), 'i1,i4'); assert.equal(ids('c', new Set()), 'i1'); assert.equal(ids('d', new Set()), ''); assert.equal(ids('b', new Set(['b'])), '');
+  assert.equal(idx.autoCover(a, 'b').id, 'i1', '跟着本尊摆'); assert.equal(idx.autoCover(a, 'c').id, 'i4', '自己有就用自己的'); assert.equal(idx.autoCover(a, 'd'), null);
 });
 await test('关系走到哪一步：越亲越近，闹翻就远', () => {
   const at = (stage_name, base = 'love', emotional_change = '') => moodOf({ stage_name, emotional_change }, base);

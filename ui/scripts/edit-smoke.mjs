@@ -11,7 +11,7 @@ import { bundleText } from './textzoom.mjs';
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
 const HEAVY = ['big', 'space', 'unfold', 'gl'];
-const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl'].includes(PART); // 这几段共用一套假数据
+const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -22,7 +22,7 @@ if (!PART) {
     c.on('close', (code) => ok({ code, out }));
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
-  await all(['shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
+  await all(['shelf', 'cards', 'things', 'cover', 'kin', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
   await all([...HEAVY], 1);
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
@@ -69,6 +69,9 @@ if (PART === 'cards' || PART === 'things' || NEWER) {
   DB.character_world_presence = [{ id: 'p1', character_id: 'c01', world_id: 'w1', project_id: 'p1' }];
   DB.event_characters = [{ event_id: 'e1', character_id: 'c01' }, { event_id: 'e2', character_id: 'c01' }];
   DB.quotes = [{ id: 'q1', project_id: 'p1', speaker: '角色01', quote_text: '灯还亮着，我就还在。' }];
+}
+if (PART === 'kin') { // 同一个人在另外两个故事里也有卡：一张一模一样的名字，一张名字后面带着“（某某世界）”
+  DB.characters.push({ ...DB.characters[0], id: 'k1', project_id: 'p2', role_label: '联动客人' }, { ...DB.characters[0], id: 'k2', project_id: 'p3', canonical_name: '角色01（长夜）', display_name: '角色01（长夜）', role_label: '另一个世界' });
 }
 if (PART === 'fx' || PART === 'gl') { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
   Object.assign(DB.characters[0], { role_label: '天蝎座守门人', abilities: '绝技：赤潮一击（Red Tide）、霜环（Frost Ring）。用毒针刺中要害。' });
@@ -283,6 +286,7 @@ if (NEWER) { // 换封面要有图可换：画几张假的人像，脸都在上�
     DB.character_reference_images.push({ id, character_id: who, owner_id: USER.id, storage_path, angle: ['正脸', '侧脸', '服装', '全身', '正脸'][i], title: ['初登场', '回头', '夜航礼服', '甲板上', '合照'][i], is_primary: i === 0, archived: false, world_id: null, created_at: `2026-01-0${i + 1}T00:00:00Z` });
     DB.character_reference_previews.push({ image_id: id, preview_data_uri: PART === 'pack' ? x.small : x.full });
   });
+  if (PART === 'kin') { DB.character_reference_images.find((x) => x.id === 'im3').world_id = 'w1'; Object.assign(DB.character_reference_images.find((x) => x.id === 'im5'), { character_id: 'k2' }); } // 礼服那张只属于世界线 1；另一个世界的 TA 自己有一张
 }
 if (PART === 'gl') { // 一张假的武器图：白底上一把长柄剑
   const full = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 500; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 500, 900); g.fillStyle = '#6b4a2c'; g.fillRect(238, 260, 24, 600); g.fillStyle = '#8fa3b8'; g.beginPath(); g.moveTo(250, 40); g.lineTo(300, 230); g.lineTo(250, 290); g.lineTo(200, 230); g.fill(); g.fillStyle = '#b3282d'; g.fillRect(214, 286, 72, 30); return c.toDataURL('image/png'); });
@@ -1461,6 +1465,60 @@ await page.evaluate(() => document.querySelector('#miPack').scrollIntoView({ blo
 await shot('m12-6-cleared');
 };
 
+/* ---------- 同一个人在别的世界的卡：通用的人设图一起用 ---------- */
+PARTS.kin = async () => {
+const card = (id) => `.page.active [data-char="${id}"]`, face = (id) => page.evaluate((s) => document.querySelector(s + ' .face img')?.getAttribute('src')?.slice(-400), card(id));
+const store = (k) => page.evaluate((k) => localStorage.getItem(k), `mi12_${USER.id}_${k}`);
+const show = async (p) => { await page.selectOption('.page.active select', p); await settle(200); };
+const open = async (id) => { await page.click(card(id)); await page.waitForSelector('dialog.record[open] .photo-grid, dialog.record[open] .album'); await calm(); await settle(400); };
+const shut = async () => { await back(); await until(() => !document.querySelector('dialog[open]')); await calm(); };
+const lent = () => page.$$eval('dialog.record .lent .photo-tile', (x) => x.map((e) => e.dataset.photo));
+await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); localStorage.setItem('mi_flip_hint', '1'); });
+
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await show('p1'); await until((s) => document.querySelector(s + ' .face img'), card('c01')); const home = await face('c01');
+await show('p2');
+check('联动卡自己没有图，也有脸了，和本尊同一张', (await until((s) => document.querySelector(s + ' .face img'), card('k1'))) && (await face('k1')) === home);
+check('名字不一样的人不会被认成一个', !(await page.$(card('d2') + ' .face img')));
+await shot('m15-1-people');
+await open('k1');
+check('海报也用上了', !!(await page.$('dialog.record .poster img')));
+check('相册里分开写着是共用的，来自两个世界', /和别的世界的 TA 共用/.test((await texts('.lent-head'))[0] || '') && /4 张/.test((await texts('.lent-head'))[0]), (await texts('.lent-head')).join());
+check('只共用“通用外观”，写明了属于某个世界的不拿过来', (await lent()).sort().join() === 'im1,im2,im4,im5', (await lent()).join());
+await shot('m15-2-album');
+
+/* 点开借来的图 */
+await page.click('.lent [data-photo="im1"] .photo-frame'); await page.waitForSelector('dialog[open] .lightbox'); await settle(300);
+const light = (await texts('.lightbox'))[0];
+check('借来的图不能在这里改，能当封面、能去看原来那张卡', /来自《星海旅人》/.test(light) && /封面/.test(light) && /去看那张卡/.test(light) && !/移出相册|改说明/.test(light), light.slice(0, 160));
+await page.click('dialog[open]:has(.lightbox) button:has-text("下一张")'); await settle(250);
+await page.click('dialog[open]:has(.lightbox) button:has-text("当封面")'); await page.waitForSelector('dialog.cover-pick[open]'); await settle(400);
+await page.click('.cv-foot .primary'); await toast(/封面换好了/);
+check('给联动卡单独挑封面，不会动到本尊', await until((k) => { const v = JSON.parse(localStorage.getItem(k) || '{}'); return v.k1?.id && v.k1.id !== 'im1' && !v.c01; }, `mi12_${USER.id}_covers`), await store('covers'));
+await until(() => !document.querySelector('dialog.cover-pick[open]')); while ((await dialogs()) > 1) { await back(); await settle(250); }
+
+/* 不想共用 */
+await page.click('.lent-head button');
+check('点“不共用”就都收走，只记在手机里', (await until(() => !document.querySelector('dialog.record .lent') && !document.querySelector('dialog.record .poster img'))) && (await store('alone')) === '["k1"]', await store('alone'));
+await shot('m15-3-alone');
+await page.click('.lent-on'); await settle(300); check('随时能再打开', (await until(() => document.querySelectorAll('dialog.record .lent .photo-tile').length === 4)) && (await store('alone')) === '[]');
+await page.click('.lent [data-photo="im1"] .photo-frame'); await page.waitForSelector('dialog[open] .lightbox'); await page.click('dialog[open]:has(.lightbox) button:has-text("去看那张卡")');
+check('去看原来那张卡', await until(() => { const d = [...document.querySelectorAll('dialog.record[open]')].at(-1); return d && !document.querySelector('dialog[open] .lightbox') && d.querySelectorAll('.photo-tile').length >= 4; }));
+while (await dialogs()) { await back(); await settle(300); }
+await calm();
+
+/* 自己有图的那张：先用自己的，别人的排后面 */
+await show('p3'); await until((s) => document.querySelector(s + ' .face img'), card('k2'));
+check('自己有图就先用自己的', (await face('k2')) !== home);
+await open('k2');
+check('带着“（某某世界）”尾巴的名字也认得，别人的图排在自己的后面', (await lent()).sort().join() === 'im1,im2,im4' && (await page.evaluate(() => { const all = [...document.querySelectorAll('dialog.record .photo-tile')].map((e) => e.dataset.photo); return all[0]; })) === 'im5', (await lent()).join());
+await page.click('.poster-swap'); await page.waitForSelector('dialog.cover-pick[open]'); await settle(300);
+check('换封面时，共用的图也能挑', (await page.$$('.cv-thumb[data-image]')).length === 4);
+await back(); await until(() => !document.querySelector('dialog.cover-pick[open]')); await shut();
+check('云端一个字也没改', !calls.some((c) => /^(PATCH|DELETE|POST) character/.test(c)) && !bodies.length, calls.filter((c) => !/^GET/.test(c)).slice(0, 4).join());
+};
+
+
 /* ---------- 招牌特效 ---------- */
 PARTS.fx = async () => {
 await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); localStorage.setItem('mi_flip_hint', '1'); });
@@ -1493,6 +1551,24 @@ const poster = () => page.evaluate(() => { const d = document.querySelector('dia
 const castAt = async () => { const [x, y] = await poster(); await page.touchscreen.tap(x, y); await until(() => document.querySelector('.cast-all.go')); const m = (await texts('.cast-say strong'))[0]; await settle(320); await back(); await over(); return m; };
 const one = await castAt(), two = await castAt();
 check('点一下海报就放招，再点换下一招', !!one && !!two && one !== two, one + ' → ' + two);
+
+/* 有好几招的人：自己挑哪一招当封面 */
+const chips = () => texts('dialog.record .skill'), picked = () => page.evaluate(() => { const k = Object.keys(localStorage).find((k) => /_fx$/.test(k) && k.startsWith('mi12_')); return k ? JSON.parse(localStorage[k]).c01 : undefined; });
+const were = await chips(), nd = were[1];
+check('现在哪一招是封面，写在上面', /封面/.test(were[0]) && !were.slice(1).some((x) => /封面/.test(x)), were.join('、'));
+await page.click('dialog.record .skill >> nth=1'); await until(() => document.querySelector('.cast-all.go')); await settle(320); await back(); await over();
+check('放完问要不要设成封面特效', await until((n) => document.querySelector('.skill-ask[data-on] button')?.textContent.includes(n), nd), (await texts('.skill-ask')).join());
+await shot('m15-4-ask');
+await page.click('.skill-ask button');
+check('点一下，它就排到最前面当封面', (await toast(/封面特效/)) && (await until((n) => { const x = document.querySelector('dialog.record .skill')?.textContent || ''; return x.includes(n) && x.includes('封面'); }, nd)) && String(await picked()).includes(nd), (await chips()).join('、') + ' ' + (await picked()));
+await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .dress-slots');
+check('面板里先摆TA自己的招，封面和角上那个小的分开选', (await page.$$('.dress-slots button')).length === 2 && (await texts('.dress'))[0].includes('TA 自己的招') && (await texts('.dress-slots button'))[0].includes(nd), (await texts('.dress-slots')).join());
+await page.click('.dress-slots button >> nth=1'); await page.click('.dress .dress-row >> nth=1');
+check('角上那个小的可以不要，封面不受影响', (await until(() => /不要|没有/.test(document.querySelectorAll('.dress-slots button')[1].textContent))) && /\+none$/.test(await picked()) && String(await picked()).includes(nd), String(await picked()));
+await shot('m15-5-slots');
+await page.click('.dress .dress-row >> nth=0'); await page.click('.dress-slots button >> nth=0'); await page.click('.dress .dress-row >> nth=0');
+check('都点“照着设定来”，就跟没换过一样', (await until(() => true)) && (await picked()) === undefined, String(await picked()));
+await back(); await until(() => !document.querySelector('dialog.dress[open]'));
 
 /* 换特效 */
 await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .fxcell[data-move="sea"]');
@@ -1617,7 +1693,12 @@ for (let i = 0; i < 24 && !fine(); i++) {
 check('大招铺满整屏，一直在变', fine(), JSON.stringify(best));
 await shot('m14-4-cast');
 check('放完自己收场', (await until(() => !document.querySelector('.cast-all'), null, 9000)) && (await dialogs()) === 1);
-await back(); await until(() => !document.querySelector('dialog[open]'));
+await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
+for (const n of ['马上再点开', '第三次点开']) {
+  await page.click('.page.active [data-char="c02"]'); await page.waitForSelector('dialog.record[open] .entrance');
+  check(n + '，开场招式照样放', await until(() => document.querySelector('dialog.record .entrance')?.hasAttribute('data-on'), null, 15000));
+  await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
+}
 
 /* 安静点：特效还在，但不自己放 */
 await page.click('.top [aria-label*="设置"]'); await page.waitForSelector('#miFx'); await page.click('#miFx button >> nth=1'); await back(); await until(() => !document.querySelector('dialog[open]'));
@@ -1630,5 +1711,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ gl: '显卡特效', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

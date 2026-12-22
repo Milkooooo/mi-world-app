@@ -5,7 +5,8 @@ import { rest } from '../data/api';
 import type { Character, World } from '../data/types';
 import { useThumb } from '../lib/covers';
 import { cardIndex } from '../lib/indexes';
-import { rowsOf, wname } from '../lib/lookup';
+import { couldShare, sharedPhotos } from '../lib/kin';
+import { pname, rowBy, rowsOf, wname } from '../lib/lookup';
 import { hasOriginal, localOriginal, originalUrl, sharpUrl } from '../lib/pack';
 import { ANGLES, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
 import { attachPinch } from '../lib/pinch';
@@ -17,7 +18,7 @@ import { Icon } from './Icon';
 import { Rice } from './Rice';
 import { ACCEPT, PhotoEdit, PhotoUpload } from './PhotoForm';
 
-const PAGE = 9;
+const PAGE = 9, LENT = 6;
 /** 一个人物多久去云端核对一次相册（毫秒） */
 const FRESH = 90_000;
 const looked = new Map<string, number>();
@@ -58,6 +59,13 @@ export function Album({ c }: { c: Character }) {
   }, [archive, c.id, over, rev]);
   const fit = useMemo(() => mine.filter((r) => (angle === 'all' || r.angle === angle) && (world === 'all' || (world === 'general' ? !r.world_id : r.world_id === world)) && (!primary || r.is_primary)), [mine, angle, world, primary]);
   const rows = useMemo(() => fit.slice(0, shown), [fit, shown]);
+  // 别的世界的 TA 有通用外观的图：接在自己的后面一起用
+  const setAlone = useMi((s) => s.setAlone), [wide, setWide] = useState(false);
+  const lent = useMemo(() => sharedPhotos(archive, c.id).filter((r) => (angle === 'all' || r.angle === angle) && (world === 'all' || world === 'general') && (!primary || r.is_primary)).sort(order), [archive, c.id, angle, world, primary, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const could = useMemo(() => couldShare(archive, c.id), [archive, c.id, rev]), sharing = useMemo(() => sharedPhotos(archive, c.id).length > 0, [archive, c.id, rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lentRows = useMemo(() => (wide ? lent : lent.slice(0, LENT)), [lent, wide]), every = useMemo(() => [...rows, ...lentRows], [rows, lentRows]);
+  /** 这些图是从哪几个世界借来的 */
+  const homes = useMemo(() => [...new Set(sharedPhotos(archive, c.id).map((r) => pname(archive, rowBy<Character>(archive, 'characters', r.character_id)?.project_id)))], [archive, c.id, rev]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setShown(PAGE), [c.id, angle, world, primary]);
 
   /** 去云端核对一眼：别的设备加过图、改过说明，这里也跟上 */
@@ -102,7 +110,7 @@ export function Album({ c }: { c: Character }) {
     try { const after = await patchPhoto(r.id, { archived: false }); setGone(null); settle([[r.id, { ...r, ...after }]]); } catch (e) { notify(`没放回来：${plain(e)}`, 'bad'); }
   }
 
-  const status = state === 'asking' ? '正在看云端有没有新的…' : state === 'offline' && !mine.length ? '现在连不上云端，联网后点刷新再看。' : rows.length ? `${filtered ? '挑出' : '一共'} ${fit.length} 张${rows.length < fit.length ? `，先摆出 ${rows.length} 张` : ''} · 点图放大` : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图，点上面的「加图」放第一张进来。';
+  const status = state === 'asking' ? '正在看云端有没有新的…' : state === 'offline' && !mine.length ? '现在连不上云端，联网后点刷新再看。' : rows.length ? `${filtered ? '挑出' : '一共'} ${fit.length} 张${rows.length < fit.length ? `，先摆出 ${rows.length} 张` : ''} · 点图放大` : lent.length ? '' : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图，点上面的「加图」放第一张进来。';
 
   return (
     <section className="dsec album" aria-label={`${c.display_name || c.canonical_name}的图片参考`}>
@@ -110,7 +118,7 @@ export function Album({ c }: { c: Character }) {
         <div>
           <h4><Icon name="photo" size={15} />图片参考</h4>
         </div>
-        <span className="muted small">{mine.length ? `已存 ${mine.length} 张` : '角色专属相册'}</span>
+        <span className="muted small">{mine.length ? `已存 ${mine.length} 张` : sharing ? `借来 ${lent.length} 张` : '角色专属相册'}</span>
         <button className="album-add" onClick={() => picker.current?.click()}><Icon name="plus" size={15} />加图</button>
         <input ref={picker} type="file" accept={ACCEPT} multiple hidden data-up-first onChange={(e) => { const xs = [...(e.target.files || [])]; e.target.value = ''; if (xs.length) setFiles(xs); }} />
       </div>
@@ -127,29 +135,43 @@ export function Album({ c }: { c: Character }) {
         <button className={'toggle' + (primary ? ' on' : '')} aria-pressed={primary} onClick={() => setPrimary(!primary)}><Icon name="star" size={15} />重点</button>
         <button className="icon small-icon" aria-label="刷新参考图" onClick={() => void check(true)}><Icon name="sync" size={16} /></button>
       </div>
-      <p className="muted small album-status" role="status">{status}</p>
+      {status && <p className="muted small album-status" role="status">{status}</p>}
       {gone && <p className="notice small undo-bar"><span>「{photoTitle(gone)}」移出相册了，原图还在云端。</span><button className="textbtn" onClick={() => putBack(gone)}><Icon name="undo" size={14} />放回来</button></p>}
-      {!rows.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
-      <div className="photo-grid" role="list">
-        {rows.map((r, i) => (
-          <article key={r.id} className="photo-tile" role="listitem" style={{ ['--i' as string]: i % PAGE }}>
-            <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; setViewer(i); }}>
-              <Thumb r={r} owner={owner} />
-              {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}
-              {cover === r.id && <span className="photo-cover"><Icon name="cards" size={12} />封面</span>}
-            </button>
-            <div className="photo-caption">
-              <b>{photoTitle(r)}</b>
-              <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span></div>
-            </div>
-          </article>
-        ))}
-      </div>
+      {!rows.length && !lent.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
+      {rows.length > 0 && <div className="photo-grid" role="list">{rows.map((r, i) => <Tile key={r.id} r={r} i={i} owner={owner} archive={archive} cover={cover === r.id} from={from} onOpen={setViewer} />)}</div>}
       {rows.length < fit.length && <button className="wide more" onClick={() => setShown(shown + PAGE)}>再展开一些</button>}
-      <Lightbox from={from} rows={rows} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
+      {could > 0 && (sharing ? lent.length > 0 && (
+        <div className="lent">
+          <div className="lent-head">
+            <Icon name="link" size={15} />
+            <p><b>和{homes.length > 1 ? '别的世界' : `《${homes[0]}》`}的 TA 共用</b><small>{lent.length} 张通用外观{mine.length ? '' : '，封面也先跟着摆'}</small></p>
+            <button className="textbtn" onClick={() => { setAlone(c.id, true); notify('这张卡不共用了，随时能再打开'); }}>不共用</button>
+          </div>
+          <div className="photo-grid" role="list">{lentRows.map((r, i) => <Tile key={r.id} r={r} i={i} owner={owner} archive={archive} cover={cover === r.id} from={from} onOpen={(k) => setViewer(rows.length + k)} />)}</div>
+          {lentRows.length < lent.length && <button className="wide more" onClick={() => setWide(true)}>再展开 {lent.length - lentRows.length} 张</button>}
+        </div>
+      ) : <button className="lent-on" onClick={() => setAlone(c.id, false)}><Icon name="link" size={15} /><span>别的世界的 TA 有 {could} 张通用外观的图，点这里拿来一起用</span></button>)}
+      <Lightbox who={c.id} from={from} rows={every} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
       <PhotoEdit c={c} r={editing} onClose={() => setEditing(null)} onSaved={(before, after) => settle(before.id === after.id ? [[after.id, { ...before, ...after }]] : [[before.id, null], [after.id, after]])} />
       <PhotoUpload c={c} files={files} start={{ angle: angle === 'all' ? '其他' : angle, world_id: world === 'all' || world === 'general' ? null : world }} onClose={() => setFiles(null)} onSaved={(added) => settle(added.map((x) => [x.id, x]))} />
     </section>
+  );
+}
+
+type TileProps = { r: Img; i: number; owner: string; archive: ReturnType<typeof useMi.getState>['archive']; cover: boolean; from: React.RefObject<PhotoFrom | null>; onOpen: (i: number) => void };
+function Tile({ r, i, owner, archive, cover, from, onOpen }: TileProps) {
+  return (
+    <article className="photo-tile" role="listitem" data-photo={r.id} style={{ ['--i' as string]: i % PAGE }}>
+      <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; onOpen(i); }}>
+        <Thumb r={r} owner={owner} />
+        {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}
+        {cover && <span className="photo-cover"><Icon name="cards" size={12} />封面</span>}
+      </button>
+      <div className="photo-caption">
+        <b>{photoTitle(r)}</b>
+        <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span></div>
+      </div>
+    </article>
   );
 }
 
@@ -175,13 +197,15 @@ function Thumb({ r, owner }: { r: Img; owner: string }) {
   );
 }
 
-type ViewProps = { from: React.RefObject<PhotoFrom | null>; rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
-function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
+type ViewProps = { /** 在谁的相册里看 */ who: string; from: React.RefObject<PhotoFrom | null>; rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
+function Lightbox({ who, from, rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
   const archive = useMi((s) => s.archive);
   const openCover = useMi((s) => s.openCover);
   useMi((s) => s.photoRev);
   const r = index === null ? null : rows[index];
-  const isCover = !!r && cardIndex(archive).cover.get(r.character_id) === r.id;
+  const isCover = !!r && cardIndex(archive).cover.get(who) === r.id, openRecord = useMi((s) => s.openRecord);
+  /** 借来的图：说明、重点都归本尊那张卡管 */
+  const home = r && r.character_id !== who ? rowBy<Character>(archive, 'characters', r.character_id) : null;
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState('');
   /** 原图下到几成了 */
@@ -230,13 +254,13 @@ function Lightbox({ from, rows, index, owner, onIndex, onEdit, onPrimary, onRemo
             {src ? <img key={r.id} src={src} alt={photoTitle(r)} draggable={false} /> : <span className="photo-placeholder"><Icon name="photo" size={32} /><small>{err || '正在打开原图…'}</small></span>}
             {src && (err ? <span className="photo-got bad">原图没拿到（{err}），先看小图</span> : got < 1 && <span className="photo-got" style={{ ['--k' as string]: got }}>原图 {Math.round(got * 100)}%</span>)}
           </div>
-          <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span>{r.is_primary && <span>重点参考</span>}</div>
+          <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span>{r.is_primary && <span>重点参考</span>}{home && <span>来自《{pname(archive, home.project_id)}》</span>}</div>
           {r.note && <p className="small">{r.note}</p>}
           <div className="row lightbox-tools">
-            <button onClick={() => onEdit(r)}><Icon name="edit" size={15} />改说明</button>
-            <button className={'toggle' + (r.is_primary ? ' on' : '')} aria-pressed={!!r.is_primary} disabled={busy} onClick={act(onPrimary)}><Icon name="star" size={15} />{r.is_primary ? '取消重点' : '设为重点'}</button>
-            <button className={'toggle' + (isCover ? ' on' : '')} onClick={() => openCover({ id: r.character_id, image: r.id })}><Icon name="cards" size={15} />{isCover ? '调封面' : '当封面'}</button>
-            <button className="danger" disabled={busy} onClick={act(onRemove)}><Icon name="trash" size={15} />移出相册</button>
+            {!home && <button onClick={() => onEdit(r)}><Icon name="edit" size={15} />改说明</button>}
+            {!home && <button className={'toggle' + (r.is_primary ? ' on' : '')} aria-pressed={!!r.is_primary} disabled={busy} onClick={act(onPrimary)}><Icon name="star" size={15} />{r.is_primary ? '取消重点' : '设为重点'}</button>}
+            <button className={'toggle' + (isCover ? ' on' : '')} onClick={() => openCover({ id: who, image: r.id })}><Icon name="cards" size={15} />{isCover ? '调封面' : '当封面'}</button>
+            {home ? <button onClick={() => { onIndex(null); openRecord('characters', home.id); }}><Icon name="people" size={15} />去看那张卡</button> : <button className="danger" disabled={busy} onClick={act(onRemove)}><Icon name="trash" size={15} />移出相册</button>}
           </div>
           {rows.length > 1 && (
             <div className="row lightbox-nav">

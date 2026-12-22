@@ -6,9 +6,11 @@ import { Icon } from '../components/Icon';
 import { hueOf } from '../components/Monogram';
 import { ACCEPT, PhotoUpload } from '../components/PhotoForm';
 import type { Character } from '../data/types';
-import { CARD, EYE, fit, frameOf, frameStyle, loadCoverPicks, pickCovers, useCover, ZOOM_MAX, type Frame } from '../lib/covers';
+import { CARD, EYE, fit, frameOf, frameStyle, loadCoverPicks, useCover, ZOOM_MAX, type Frame } from '../lib/covers';
 import { monogram } from '../lib/derive';
 import { splitName, titleOf } from '../lib/format';
+import { autoCover } from '../lib/indexes';
+import { sharedPhotos } from '../lib/kin';
 import { rowBy, rowsOf } from '../lib/lookup';
 import { hasOriginal, sharpUrl } from '../lib/pack';
 import { photoTitle, type Photo } from '../lib/photos';
@@ -36,9 +38,11 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
   const archive = useMi((s) => s.archive)!, owner = archive.ownerId;
   const setCover = useMi((s) => s.setCover), notify = useMi((s) => s.notify), photosChanged = useMi((s) => s.photosChanged);
   const [name] = splitName(titleOf(c));
-  const photos = rowsOf<Photo>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived).sort((a, b) => Number(!!b.is_primary) - Number(!!a.is_primary) || String(b.created_at).localeCompare(String(a.created_at)));
+  const byKey = (a: Photo, b: Photo) => Number(!!b.is_primary) - Number(!!a.is_primary) || String(b.created_at).localeCompare(String(a.created_at));
+  // 自己的在前，别的世界的 TA 那边能共用的接在后面
+  const photos = [...rowsOf<Photo>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived).sort(byKey), ...sharedPhotos(archive, c.id).sort(byKey)];
   /** 没指定过的话会挑哪张 */
-  const auto = useMemo(() => pickCovers(photos, {}).get(c.id), [photos.length, c.id]);
+  const autoPick = useMemo(() => autoCover(archive, c.id), [photos.length, c.id]), auto = autoPick?.id;
   const saved = useMemo(() => loadCoverPicks(owner)[c.id], [owner, c.id]);
   const kept = saved && photos.some((r) => r.id === saved.id) ? saved : undefined;
   const [mode, setMode] = useState<'auto' | 'mine'>(first || kept ? 'mine' : 'auto');
@@ -47,7 +51,7 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
   const [files, setFiles] = useState<File[] | null>(null);
   const [room, setRoom] = useState(true), grip = useRef<((z: number) => void) | null>(null);
   const picker = useRef<HTMLInputElement>(null), strip = useRef<HTMLDivElement>(null);
-  const shown = mode === 'auto' ? auto : id, r = photos.find((x) => x.id === shown), f = mode === 'auto' ? null : frame;
+  const shown = mode === 'auto' ? auto : id, r = photos.find((x) => x.id === shown), f = mode === 'auto' ? autoPick?.frame || null : frame;
   const small = useCover(owner, shown);
   const [big, setBig] = useState<{ id: string; src: string } | null>(null);
   // 停在这张上才去拿清楚的原图
@@ -91,7 +95,7 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
           <input type="range" min={1} max={ZOOM_MAX} step={0.01} value={f?.z ?? 1} aria-label="放大封面" style={{ ['--at' as string]: ((f?.z ?? 1) - 1) / (ZOOM_MAX - 1) }}
             onChange={(e) => grip.current?.(Number(e.target.value))} />
           <Icon name="photo" size={20} />
-          <button type="button" className="textbtn" disabled={!touched} onClick={() => setFrame(null)}>摆回去</button>
+          <button type="button" className="textbtn" disabled={!touched} onClick={() => { if (mode === 'auto') { setMode('mine'); setId(shown); } setFrame(null); }}>摆回去</button>
         </div>
       )}
       <p className="muted small cv-tip" role="status">{r ? (room ? '在卡上拖一拖、双指放大，决定露出哪一块' : '这张刚好铺满，放大一点就能挪了') : '还没有参考图，先加一张吧'}</p>
@@ -101,7 +105,7 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
             <Icon name="spark" size={20} /><small>自动挑</small>
           </button>
         )}
-        {photos.map((x) => <Thumb key={x.id} r={x} owner={owner} on={mode === 'mine' && id === x.id} onPick={() => choose(x.id)} />)}
+        {photos.map((x) => <Thumb key={x.id} r={x} lent={x.character_id !== c.id} owner={owner} on={mode === 'mine' && id === x.id} onPick={() => choose(x.id)} />)}
         <button type="button" className="cv-thumb add" onClick={() => picker.current?.click()}><Icon name="plus" size={20} /><small>加图</small></button>
         <input ref={picker} type="file" accept={ACCEPT} multiple hidden data-up-cover onChange={(e) => { const xs = [...(e.target.files || [])]; e.target.value = ''; if (xs.length) setFiles(xs); }} />
       </div>
@@ -120,12 +124,12 @@ function Picker({ c, first, onClose }: { c: Character; first?: string; onClose: 
   );
 }
 
-function Thumb({ r, owner, on, onPick }: { r: Photo; owner: string; on: boolean; onPick: () => void }) {
+function Thumb({ r, lent, owner, on, onPick }: { r: Photo; lent: boolean; owner: string; on: boolean; onPick: () => void }) {
   const src = useCover(owner, r.id);
   return (
     <button type="button" role="radio" aria-checked={on} aria-label={photoTitle(r)} data-image={r.id} className={'cv-thumb' + (on ? ' on' : '')} onClick={onPick}>
       {src ? <img src={src} alt="" draggable={false} loading="lazy" decoding="async" /> : <Icon name="photo" size={20} />}
-      <small>{r.angle || '其他'}</small>
+      <small>{lent ? '共用' : r.angle || '其他'}</small>
     </button>
   );
 }

@@ -9,9 +9,10 @@ import { Portrait } from '../components/Portrait';
 import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
 import { castOn, onGpu, pokePoster } from '../fx/live';
-import { auraOf, auraOfWorld, ringOf, wornBy, type FxPick } from '../lib/aura';
+import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy } from '../lib/lookup';
+import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { motionLevel, moving } from '../motion/level';
 import { topModal } from '../motion/modals';
@@ -30,44 +31,62 @@ export function useCast(table: string, id: string) {
 
 /* ---------- 档案里那一排 ---------- */
 export function Skills({ table, id }: { table: 'characters' | 'worlds'; id: string }) {
-  const aura = useAura(table, id), on = useMi((s) => s.fxOn), cast = useMi((s) => s.cast), dress = useMi((s) => s.openDress);
+  const aura = useAura(table, id), on = useMi((s) => s.fxOn), cast = useMi((s) => s.cast), openDress = useMi((s) => s.openDress), pick = useMi((s) => s.fx[id]);
+  const setFx = useMi((s) => s.setFx), notify = useMi((s) => s.notify), playing = useMi((s) => (s.casting?.id === id ? s.casting : null)), row = useRef<HTMLDivElement>(null);
+  /** 刚放过的那一招：看着顺眼，就地设成封面 */
+  const [last, setLast] = useState<{ move: MoveId; name: string } | null>(null);
+  useEffect(() => { if (playing?.name) setLast({ move: playing.move, name: playing.name }); }, [playing]);
   if (!on) return null;
+  const top = aura?.skills[0], ask = !playing && last && !(top && last.move === top.move && last.name === top.name) ? last : null;
+  const put = (e: React.MouseEvent) => {
+    if (!ask) return;
+    const ok = setFx(id, writePick({ ...readPick(pick), main: ask.move, name: ask.name }));
+    buzz(ok ? 'done' : 'tap');
+    if (ok) burstAt(e.currentTarget, { bits: CATALOG[ask.move].bits, hue: CATALOG[ask.move].hue, n: 22, power: 260 });
+    notify(ok ? `封面特效换成「${ask.name}」了` : '手机空间不够，没记住', ok ? 'ok' : 'bad');
+    setLast(null);
+    row.current?.scrollTo({ left: 0, behavior: moving() ? 'smooth' : 'auto' });
+  };
   return (
-    <div className="skills" role="group" aria-label={table === 'worlds' ? '奇景' : '招式'}>
-      {aura?.skills.map((s, i) => (
-        <button key={s.name + i} type="button" className={'skill' + (i ? '' : ' first')} data-skill={s.move} data-feel="ink" style={{ ['--h' as string]: s.move === aura.main ? aura.hue : CATALOG[s.move].hue, ['--s' as string]: (CATALOG[s.move].sat ?? 80) + '%' }} aria-label={'放一招：' + s.name} onClick={() => cast({ table, id, move: s.move, name: s.name })}>
-          <i aria-hidden="true" /><b>{s.name}</b>
-        </button>
-      ))}
-      <button type="button" className="skill-swap" data-feel="ink" onClick={() => dress({ table, id })}><Icon name="spark" size={14} />{aura ? '换特效' : '加个特效'}</button>
-    </div>
+    <>
+      <div className="skills" role="group" aria-label={table === 'worlds' ? '奇景' : '招式'}>
+        <div ref={row} className="skill-row">
+          {aura?.skills.map((s, i) => (
+            <button key={s.name + s.move} type="button" className={'skill' + (i ? '' : ' first')} data-skill={s.move} data-feel="ink" style={{ ['--h' as string]: s.move === aura.main ? aura.hue : CATALOG[s.move].hue, ['--s' as string]: (CATALOG[s.move].sat ?? 80) + '%' }} aria-label={'放一招：' + s.name + (i ? '' : '（封面特效）')} onClick={() => cast({ table, id, move: s.move, name: s.name })}>
+              <i aria-hidden="true" /><b>{s.name}</b>{!i && aura.skills.length > 1 && <small aria-hidden="true">封面</small>}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="skill-swap" data-feel="ink" onClick={() => openDress({ table, id })}><Icon name="spark" size={14} />{aura ? '选特效' : '加个特效'}</button>
+      </div>
+      <div className="skill-ask" data-on={ask ? '' : undefined}><div>{ask && <button type="button" onClick={put}><Icon name="cards" size={15} /><span>把「{ask.name}」设成封面特效</span></button>}</div></div>
+    </>
   );
 }
 
 /* ---------- 翻开档案：先亮一招 ---------- */
-/** 刚看过的人，再翻回来就不重复放了 */
-const met = new Map<string, number>(), AGAIN = 60_000, LITE = 1900, TIP = 'mi_fx_tip';
-/** 盖在档案上半截的一层光：不挡手、不挡读；手一动它就让开。放完提示一次“点海报能放招” */
+const LITE = 1900, TIP = 'mi_fx_tip';
+/** 盖在档案上半截的一层光：每次翻开都亮一招（就是封面那一招）。不挡手、不挡读；手一动它就让开。放完提示一次“点海报能放招” */
 export function Entrance({ table, id, turned }: { table: string; id: string; turned: boolean }) {
   const aura = useAura(table, id), full = useMi((s) => s.fxLevel === 'full'), box = useRef<HTMLElement>(null), on = !!aura && full, [tip, setTip] = useState(false);
   useEffect(() => {
     const el = box.current, d = el?.closest('dialog');
     if (!on || !el || !d || !moving()) return;
-    const key = table + id, fresh = performance.now() - (met.get(key) ?? -1e9) > AGAIN;
-    met.set(key, performance.now());
     let stop: (() => void) | null = null, bye: Animation | null = null;
     const end = () => { stop?.(); stop = null; el.replaceChildren(); delete el.dataset.on; };
     // 手一动：光很快淡掉，把档案让出来
     const away = () => { if (!stop || bye) return; bye = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); bye.finished.then(() => { end(); bye?.cancel(); }, () => undefined); };
     const timer = setTimeout(() => {
       if (useMi.getState().casting || d.scrollTop > 30) return;
-      if (!fresh || !onGpu()) return pokePoster(d);
+      if (!onGpu()) return pokePoster(d);
       const cv = document.createElement('canvas'), w = el.offsetWidth, h = el.offsetHeight, move = aura.skills[0]?.move || aura.main;
       if (w < 50 || h < 50) return;
       el.replaceChildren(cv);
+      let went = false;
       stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura, move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(170, h * 0.36), Math.min(w * 0.33, 150)] }, false, (m) => {
-        if (m === 'go') { el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
+        if (m === 'go') { went = true; el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
         end();
+        if (!went) return pokePoster(d); // 颜料实在没调好：至少让海报自己亮一下
         try { const n = Number(localStorage.getItem(TIP) || 0); if (n < 3 && d.open) { localStorage.setItem(TIP, String(n + 1)); setTip(true); } } catch { /* 不提示也行 */ }
       });
     }, turned ? 300 : 210);
@@ -135,37 +154,55 @@ function Cast({ x }: { x: Casting }) {
   );
 }
 
-/* ---------- 换特效 ---------- */
+/* ---------- 选封面特效 ---------- */
 export function DressHost() {
   const x = useMi((s) => s.dressing), close = useMi((s) => s.openDress), a = useMi((s) => s.archive);
   const [was, setWas] = useState(x);
   if (x && x !== was) setWas(x);
   const at = x || was, row = at && a ? rowBy(a, at.table, at.id) : null;
-  return <Dialog open={!!x} onClose={() => close(null)} title={row ? `给${splitName(titleOf(row))[0]}换特效` : '换特效'} wide className="dress" onGone={() => setWas(null)}>{at && row && <Dress key={at.id} table={at.table} id={at.id} row={row as Character | World} />}</Dialog>;
+  return <Dialog open={!!x} onClose={() => close(null)} title={row ? `给${splitName(titleOf(row))[0]}选封面特效` : '选封面特效'} wide className="dress" onGone={() => setWas(null)}>{at && row && <Dress key={at.id} table={at.table} id={at.id} row={row as Character | World} />}</Dialog>;
 }
+/** 封面上有两个位置：正中间的大特效，和角上那个小的。先点位置，再点想要的那一样 */
 function Dress({ table, id, row }: { table: string; id: string; row: Character | World }) {
   const a = useMi((s) => s.archive), pick = useMi((s) => s.fx[id]), setFx = useMi((s) => s.setFx), cast = useMi((s) => s.cast), notify = useMi((s) => s.notify);
-  const auto = table === 'worlds' ? auraOfWorld(row as World) : auraOf(a, row as Character), list = useRef<HTMLDivElement>(null);
-  const [late, setLate] = useState(!moving());
+  const auto = table === 'worlds' ? auraOfWorld(row as World) : auraOf(a, row as Character), list = useRef<HTMLDivElement>(null), w = readPick(pick), now = dress(auto, pick);
+  const [slot, setSlot] = useState<'main' | 'side'>('main'), [late, setLate] = useState(!moving());
   useEffect(() => { if (late) return; const t = setTimeout(() => setLate(true), 320); return () => clearTimeout(t); }, [late]);
-  useEffect(() => { if (late && pick && pick !== 'none') list.current?.querySelector('.on')?.scrollIntoView({ block: 'center' }); }, [late]); // eslint-disable-line react-hooks/exhaustive-deps
-  const put = (p: FxPick | null) => { buzz('tap'); if (!setFx(id, p)) notify('手机空间不够，没记住', 'bad'); };
-  const now: MoveId | null = pick === 'none' ? null : pick || auto.main;
-  const mine = [auto.main, ...auto.sub];
-  const cell = (m: MoveId) => <button key={m} type="button" role="radio" aria-checked={now === m} className={'fxcell' + (now === m ? ' on' : '')} data-move={m} onClick={() => put(m === auto.main ? null : m)}><Fx on={'move:' + m} as="cell" /><b>{CATALOG[m].label}</b></button>;
+  useEffect(() => { if (late && w.main && w.main !== 'none') list.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [late]); // eslint-disable-line react-hooks/exhaustive-deps
+  const put = (next: Worn) => { buzz('tap'); if (!setFx(id, writePick(next))) notify('手机空间不够，没记住', 'bad'); };
+  const first = now?.skills[0], small = now?.sub[0], big = slot === 'main';
+  // TA 自己会的：每一招都摆出来，名字是设定里写的那个；角上那个小的只看样子，同一种不重复
+  const own = auto.skills.slice(), had = new Set<MoveId>(own.map((s) => s.move));
+  for (const m of [auto.main, ...auto.sub]) if (!had.has(m)) { had.add(m); own.push({ name: CATALOG[m].label, move: m }); }
+  const mine = big ? own : own.filter((s, i) => own.findIndex((o) => o.move === s.move) === i && s.move !== now?.main);
+  const isOn = (m: MoveId, name?: string) => (big ? !!first && now!.main === m && (!name || first.name === name || !own.some((s) => s.name === first.name)) : small === m);
+  const wear = (m: MoveId, name?: string) => {
+    if (!big) return put({ ...w, side: m === auto.sub[0] && now?.main === auto.main ? undefined : m });
+    const same = m === auto.main && (!name || name === auto.skills[0]?.name);
+    put({ main: same ? undefined : m, name: same ? undefined : name, side: w.side === m ? undefined : w.side });
+  };
+  const cell = (m: MoveId, name?: string) => <button key={m + (name || '')} type="button" role="radio" aria-checked={isOn(m, name)} className={'fxcell' + (isOn(m, name) ? ' on' : '')} data-move={m} onClick={() => wear(m, name)}><Fx on={'move:' + m} as="cell" /><b>{name || CATALOG[m].label}</b>{isOn(m, name) && <em aria-hidden="true">{big ? '封面' : '小的'}</em>}</button>;
+  const line = (on: boolean, icon: 'spark' | 'close', title: string, note: string, f: () => void) => <button type="button" role="radio" aria-checked={on} className={'dress-row' + (on ? ' on' : '')} onClick={f}><Icon name={icon} size={18} /><span><b>{title}</b><small>{note}</small></span></button>;
   return (
     <>
-      <p className="muted small">点一个就换上，只记在这台手机里。</p>
-      <div className="dress-top" role="radiogroup" aria-label="特效">
-        <button type="button" role="radio" aria-checked={!pick} className={'dress-row' + (pick ? '' : ' on')} onClick={() => put(null)}><Icon name="spark" size={18} /><span><b>照着设定来</b><small>{[...mine.map((m) => CATALOG[m].label), auto.sky ? '星座' : '', auto.beast ? '星兽' : '', auto.weapon ? '兵器' : ''].filter(Boolean).join(' · ')}</small></span></button>
-        <button type="button" role="radio" aria-checked={pick === 'none'} className={'dress-row' + (pick === 'none' ? ' on' : '')} onClick={() => put('none')}><Icon name="close" size={18} /><span><b>不要特效</b><small>就这一张素着</small></span></button>
+      <div className="dress-slots" role="tablist" aria-label="换哪个位置的特效">
+        <button type="button" role="tab" aria-selected={big} className={big ? 'on' : ''} onClick={() => { buzz('tick'); setSlot('main'); }}><small>封面特效</small><b>{first?.name || '不要'}</b></button>
+        <button type="button" role="tab" aria-selected={!big} className={big ? '' : 'on'} disabled={!now} onClick={() => { buzz('tick'); setSlot('side'); }}><small>角上那个小的</small><b>{small ? CATALOG[small].label : '没有'}</b></button>
       </div>
-      <div ref={list}>
-        <h4 className="dress-h">和设定最搭</h4>
-        <div className="fxgrid">{mine.map(cell)}</div>
-        {late ? GROUPS.map(([g, all]) => { const rest = all.filter((m) => !mine.includes(m)); return rest.length > 0 && <div key={g}><h4 className="dress-h">{g}</h4><div className="fxgrid">{rest.map(cell)}</div></div>; }) : <div className="rest-gap" aria-hidden="true" />}
+      <div ref={list} role="radiogroup" aria-label={big ? '封面特效' : '角上那个小的'}>
+        {mine.length > 0 && <><h4 className="dress-h">{table === 'worlds' ? '和这个世界最搭' : 'TA 自己的招'}</h4><div className="fxgrid">{mine.map((s) => cell(s.move, big ? s.name : undefined))}</div></>}
+        <div className="dress-top">
+          {big ? <>
+            {line(!w.main, 'spark', '照着设定来', `「${auto.skills[0]?.name || CATALOG[auto.main].label}」当封面`, () => put({ side: w.side }))}
+            {line(w.main === 'none', 'close', '不要特效', '就这一张素着', () => put({ main: 'none' }))}
+          </> : <>
+            {line(!w.side, 'spark', '照着设定来', '自己配一个', () => put({ ...w, side: undefined }))}
+            {line(w.side === 'none', 'close', '不要小的', '只留封面那一个，更清爽', () => put({ ...w, side: 'none' }))}
+          </>}
+        </div>
+        {late ? GROUPS.map(([g, all]) => { const rest = all.filter((m) => !had.has(m) && (big || m !== now?.main)); return rest.length > 0 && <div key={g}><h4 className="dress-h">{g}</h4><div className="fxgrid">{rest.map((m) => cell(m))}</div></div>; }) : <div className="rest-gap" aria-hidden="true" />}
       </div>
-      <div className="dress-foot"><button type="button" className="primary" disabled={!now} onClick={() => now && cast({ table, id, move: now, name: CATALOG[now].label })}><Icon name="spark" size={16} />放一招看看</button></div>
+      <div className="dress-foot"><small>只记在这台手机里</small><button type="button" className="primary" disabled={!now} onClick={() => first && cast({ table, id, move: big || !small ? first.move : small, name: big || !small ? first.name : CATALOG[small].label })}><Icon name="spark" size={16} />放一招看看</button></div>
     </>
   );
 }

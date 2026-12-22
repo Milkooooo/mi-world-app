@@ -42,6 +42,8 @@ export function saveCoverPick(owner: string, characterId: string, pick: CoverPic
   try { localStorage.setItem(pickKey(owner), JSON.stringify(all)); return true; } catch { return false; }
 }
 
+/** 从几张图里挑最合适当封面的 */
+export const bestPhoto = <T extends Row>(images: T[]): T | undefined => images.reduce<T | undefined>((b, r) => (!b || rank(r) > rank(b) || (rank(r) === rank(b) && String(r.created_at || '') > String(b.created_at || '')) ? r : b), undefined);
 /** 每个人物的封面：自己指定的优先；没指定就挑正脸、重点、通用外观、最新的 */
 export function pickCovers(images: Row[], picks: Record<string, CoverPick>): Map<string, string> {
   const best = new Map<string, { id: string; v: number; at: string }>();

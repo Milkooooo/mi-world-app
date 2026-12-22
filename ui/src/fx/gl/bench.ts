@@ -121,7 +121,7 @@ export class Bench {
       if (lab.lost) { off = true; return on('end'); }
       const now = performance.now();
       if (!t0) {
-        if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : o.lite ? 700 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 入场招来晚了就不放了
+        if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : o.lite ? 2600 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 实在等不到：入场招就算了
         t0 = now; on('go');
         if (still) { show(0.46, 3); return; }
       } else {

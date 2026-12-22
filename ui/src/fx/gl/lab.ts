@@ -1,6 +1,6 @@
 // 显卡画特效的工作台：一块看不见的画布，所有卡片和整屏放招都在它上面画，画完再分发出去。
 // 手机一般只让同时开几块显卡画布，所以不能一张卡开一块。
-import { brewed, makeProg, type Prog } from '../../scene/gl';
+import { brewed, guard, makeProg, type Prog } from '../../scene/gl';
 import { BEAST } from '../figures';
 import { BAND_FS, BAND_VS, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Thing } from './arms';
 import { BITS_FS, BITS_VS, drawGlyphs, drawSprites, noiseBytes } from './bits';
@@ -46,7 +46,7 @@ export class Lab {
     let p = this.progs.get(key);
     if (!p) {
       const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
-      this.progs.set(key, p = makeProg(this.gl, vs, fs, this.soft));
+      this.progs.set(key, p = makeProg(this.gl, vs, guard(fs), this.soft));
     }
     return p;
   }

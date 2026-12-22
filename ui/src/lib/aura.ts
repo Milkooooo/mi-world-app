@@ -4,6 +4,7 @@ import type { Archive, Character, Row, World } from '../data/types';
 import { hueOf } from '../components/Monogram';
 import { BEASTS, CATALOG as MOVES, WEAPONS, type Aura, type MoveId } from '../fx/catalog';
 import { SKY_NAMES } from '../fx/stars';
+import { alike } from './kin';
 import { rowBy, rowsOf } from './lookup';
 
 type Rule = [RegExp, MoveId, number];
@@ -70,8 +71,6 @@ const word = (v: unknown) => (typeof v === 'string' ? v : '');
 /** 同名同姓的本尊：把“（某某世界）”这样的尾巴去掉再比 */
 const plain = (s: unknown) => String(s || '').replace(/[（(·・].*$/, '').trim();
 
-/** 同一个人名的不同译法（四个字以上只差一个字）也算同名 */
-const alike = (x: string, y: string) => x === y || (x.length > 3 && x.length === y.length && [...x].filter((ch, i) => ch !== y[i]).length === 1);
 
 function tally(parts: [string, number][], rules: Rule[]) {
   const sum = new Map<MoveId, number>();
@@ -117,18 +116,30 @@ function read(c: Character): Read {
   return { main, sub, sky, beast: beastWord ? pick(beastWord, BEASTS) : undefined, weapon: pick(armWord || (/狙击|射手|步枪|机枪|榴弹/.test(role + able) && !sky ? role + able : ''), WEAPONS), skills, ...colour(c.id, main, sky), sure: !!top && top[1] >= 3, power: top?.[1] || 0, arm: armWord.split(/[/／、，]/)[0].trim().slice(0, 6) || undefined };
 }
 
-/** 招式表：认出来的名字在前，主招副招补在后面，每一招都不重样 */
+/** 招式表：封面上那一样的招排最前（翻开时先亮的就是它），认出来的名字在前，主招副招补在后面，每一招都不重样 */
 function finish(x: Aura & { arm?: string }): Aura {
   const skills = x.arm ? [{ name: x.arm + '·' + MOVES[x.main].label, move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
   for (const id of [x.main, ...x.sub]) if (!had.has(id)) { had.add(id); skills.push({ name: MOVES[id].label, move: id }); }
-  return { ...x, skills: skills.slice(0, 6) };
+  return { ...x, skills: skills.sort((p, q) => +(q.move === x.main) - +(p.move === x.main)).slice(0, 6) };
 }
 
 /* ---------- 自己换的（只存这台手机） ---------- */
 const key = (owner: string) => `mi12_${owner}_fx`;
-export type FxPick = MoveId | 'none';
+/** 存成一小串字：'none' 整张素着；'needle' 换封面特效；'needle#招名' 连是哪一招也记住；后面跟 '+radar' 换旁边那个小的、'+none' 去掉旁边那个 */
+export type FxPick = string;
+export type Worn = { main?: MoveId | 'none'; name?: string; side?: MoveId | 'none' };
+const isMove = (s: string | undefined): s is MoveId => !!s && Object.hasOwn(MOVES, s);
+export function readPick(p: FxPick | null | undefined): Worn {
+  const [, head = '', side] = /^(.*?)(?:\+([a-z]+))?$/s.exec(p || '') || [], [main, ...name] = head.split('#');
+  return { main: main === 'none' || isMove(main) ? main : undefined, name: isMove(main) && name.length ? name.join('#').slice(0, 24) : undefined, side: side === 'none' || isMove(side) ? side : undefined };
+}
+/** 什么也没换就是 null（交还给自动认） */
+export function writePick(w: Worn): FxPick | null {
+  if (w.main === 'none') return 'none';
+  return (w.main ? w.main + (w.name ? '#' + w.name.replace(/[+#]/g, ' ') : '') : '') + (w.side ? '+' + w.side : '') || null;
+}
 export function loadFxPicks(owner: string): Record<string, FxPick> {
-  try { const v = JSON.parse(localStorage.getItem(key(owner)) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, m]) => m === 'none' || (typeof m === 'string' && MOVES[m]))) as Record<string, FxPick> : {}; } catch { return {}; }
+  try { const v = JSON.parse(localStorage.getItem(key(owner)) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, m]) => typeof m === 'string' && writePick(readPick(m)))) as Record<string, FxPick> : {}; } catch { return {}; }
 }
 /** 总开关：full 全开（自己会放）、calm 安静点（碰它才动）、off 关 */
 export type FxLevel = 'full' | 'calm' | 'off';
@@ -167,11 +178,20 @@ export function auraOfWorld(w: World): Aura {
 }
 /** 编号变成 0…1 之间的一个数，永远不变 */
 export const ringOf = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0) / 4294967296; };
-/** 套上自己换的那一样 */
-export function dress(x: Aura, pick?: FxPick): Aura | null {
-  if (pick === 'none') return null;
-  if (!pick || pick === x.main) return x;
-  return finish({ ...x, main: pick, sub: [x.main, ...x.sub].filter((id) => id !== pick).slice(0, 2), hue: SHARED.has(pick) ? x.own ?? x.hue : MOVES[pick].hue, own: SHARED.has(pick) ? x.own ?? x.hue : undefined });
+/** 套上自己换的：挑中的那一招排到最前面，海报、小卡片、翻开时先亮的都是它 */
+export function dress(x: Aura, pick?: FxPick | null): Aura | null {
+  const w = readPick(pick);
+  if (w.main === 'none') return null;
+  if (!w.main && !w.side) return x;
+  const main = w.main || x.main, skills = x.skills.slice();
+  if (w.main) {
+    let at = w.name ? skills.findIndex((s) => s.move === main && s.name === w.name) : -1;
+    if (at < 0) at = skills.findIndex((s) => s.move === main);
+    skills.unshift(...(at < 0 ? [{ name: MOVES[main].label, move: main }] : skills.splice(at, 1)));
+  }
+  const side = w.side || undefined, sub = side === 'none' ? [] : side ? [side, ...x.sub].filter((id, i, l) => id !== main && l.indexOf(id) === i) : [x.main, ...x.sub].filter((id) => id !== main);
+  const own = SHARED.has(main) ? x.own ?? x.hue : undefined;
+  return { ...x, main, sub: sub.slice(0, 2), skills: skills.slice(0, 6), ...(main !== x.main && { hue: own ?? MOVES[main].hue, own }) };
 }
 /** 这张卡现在该用什么特效：自己换过就用换的，没换过就用认出来的；选了“不要”是 null */
 export function wornBy(a: Archive | null, table: string, id: string, picks: Record<string, FxPick>): Aura | null {

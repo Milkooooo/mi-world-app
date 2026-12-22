@@ -74,6 +74,15 @@ dialog.record.has-pic.deep .rhead { padding-left: 0; }
 
 .album-head h4 { display: inline-flex; align-items: center; gap: 6px; }
 .album-head > .muted { white-space: nowrap; }
+.lent { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--l); }
+.lent-head { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 11px; }
+.lent-head > svg { flex: none; margin-top: 3px; color: var(--a); }
+.lent-head p { flex: 1; min-width: 0; margin: 0; display: grid; gap: 1px; }
+.lent-head b { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.lent-head small { font-size: 12px; line-height: 1.45; color: var(--m); }
+.lent-head .textbtn { flex: none; }
+.lent-on { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 12px; padding: 11px 14px; border-radius: 14px; border: 1px dashed color-mix(in srgb, var(--a) 40%, transparent); background: transparent; color: var(--a); font-size: 13px; line-height: 1.45; text-align: left; }
+.lent-on svg { flex: none; }
 .album-none { display: grid; place-items: center; padding: 4px 0 10px; }
 
 /* ---------- 空页面里的小饭团 ---------- */

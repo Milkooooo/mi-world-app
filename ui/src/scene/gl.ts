@@ -50,6 +50,21 @@ export const seedOf = (t: string) => { let h = 2166136261; for (let i = 0; i < t
 /* ---------- 着色器 ---------- */
 export type Prog = { use(): Prog; f(n: string, v: number): Prog; v2(n: string, a: number, b: number): Prog; v3(n: string, v: V3): Prog; v4(n: string, a: number, b: number, c: number, d: number): Prog; m4(n: string, m: M4): Prog; m3(n: string, m: Float32Array): Prog; i(n: string, v: number): Prog; p: WebGLProgram };
 const HEAD = '#version 300 es\nprecision highp float;\nprecision highp int;\n';
+/** 有的手机显卡很较真：负数开方、0 除以 0 会算成“坏点”，坏点一糊就是一大片空白。这几样换成怎么算都不会坏的写法 */
+const SAFE = `float pow_(float x,float y){return pow(max(x,1e-20),y);}vec2 pow_(vec2 x,vec2 y){return pow(max(x,1e-20),y);}vec3 pow_(vec3 x,vec3 y){return pow(max(x,1e-20),y);}
+float sqrt_(float x){return sqrt(max(x,0.));}vec2 sqrt_(vec2 x){return sqrt(max(x,0.));}vec3 sqrt_(vec3 x){return sqrt(max(x,0.));}
+float exp_(float x){return exp(min(x,60.));}vec2 exp_(vec2 x){return exp(min(x,60.));}vec3 exp_(vec3 x){return exp(min(x,60.));}
+float asin_(float x){return asin(clamp(x,-1.,1.));}float acos_(float x){return acos(clamp(x,-1.,1.));}float log_(float x){return log(max(x,1e-20));}
+float atan_(float y,float x){return atan(y,abs(x)+abs(y)<1e-12?1e-6:x);}float atan_(float x){return atan(x);}
+vec2 normalize_(vec2 v){return v/sqrt(max(dot(v,v),1e-20));}vec3 normalize_(vec3 v){return v/sqrt(max(dot(v,v),1e-20));}
+float smoothstep_(float a,float b,float x){float d=b-a;x=clamp((x-a)/(abs(d)<1e-6?1e-6:d),0.,1.);return x*x*(3.-2.*x);}
+vec2 smoothstep_(vec2 a,vec2 b,vec2 x){return vec2(smoothstep_(a.x,b.x,x.x),smoothstep_(a.y,b.y,x.y));}vec2 smoothstep_(float a,float b,vec2 x){return smoothstep_(vec2(a),vec2(b),x);}
+vec3 smoothstep_(vec3 a,vec3 b,vec3 x){return vec3(smoothstep_(a.x,b.x,x.x),smoothstep_(a.y,b.y,x.y),smoothstep_(a.z,b.z,x.z));}vec3 smoothstep_(float a,float b,vec3 x){return smoothstep_(vec3(a),vec3(b),x);}
+`;
+const safe = (src: string) => HEAD + SAFE + src.replace(/\b(pow|exp|sqrt|asin|acos|log|atan|normalize|smoothstep)\(/g, '$1_(');
+/** 再垫一层：万一还有漏网的坏点，在写进画面之前就当它没亮过；太亮的也封个顶，免得叠爆 */
+export const guard = (fs: string) => fs.replace(/void main\(\)/, 'void main_()') + `
+bool bad_(vec4 v){uvec4 b=floatBitsToUint(v)&0x7f800000u;return b.x==0x7f800000u||b.y==0x7f800000u||b.z==0x7f800000u||b.w==0x7f800000u;}void main(){main_();if(bad_(o))o=vec4(0.);o=clamp(o,0.,64.);}`;
 
 /** 着色器里共用的噪声 */
 export const NOISE = `
@@ -72,7 +87,7 @@ export const brewed = (gl: WebGL2RenderingContext, p: WebGLProgram) => { const x
 export const allBrewed = (gl: WebGL2RenderingContext) => [...crowd(gl)].every((p) => brewed(gl, p));
 /** soft：锦上添花的光效。这台手机不认的话就不画它，别的照常 */
 export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, soft = false): Prog {
-  const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, HEAD + src); gl.compileShader(s); return s; };
+  const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, safe(src)); gl.compileShader(s); return s; };
   const p = gl.createProgram()!, a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs);
   gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p);
   // 编译结果等第一次用到再问：一问就得干等，不问的话几个可以同时编

@@ -11,6 +11,7 @@ import { saveCoverPick, type CoverPick } from './lib/covers';
 import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
 import { recountPhotos } from './lib/indexes';
+import { saveAlone } from './lib/kin';
 import { forgetIndex, rowBy } from './lib/lookup';
 import { buzz } from './motion/haptic';
 import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
@@ -94,6 +95,8 @@ type State = {
   openCover: (c: { id: string; image?: string } | null) => void;
   /** 封面用哪张图、怎么取景（只存在这台手机上）；传 null = 交还给自动挑 */
   setCover: (characterId: string, pick: CoverPick | null) => boolean;
+  /** 这张卡要不要用别的世界的 TA 的通用图 */
+  setAlone: (characterId: string, alone: boolean) => void;
   /** 招牌特效：总开关、自己给谁换过哪一样（只存在这台手机上）、正在给谁挑 */
   /** 招牌特效开几成：full 全开、calm 安静点、off 关 */
   fxLevel: FxLevel;
@@ -358,6 +361,13 @@ export const useMi = create<State>((set, get) => {
       recountPhotos(a);
       set((s) => ({ photoRev: s.photoRev + 1 }));
       return ok;
+    },
+    setAlone(characterId, alone) {
+      const a = get().archive;
+      if (!a) return;
+      saveAlone(a.ownerId, characterId, alone);
+      recountPhotos(a);
+      set((s) => ({ photoRev: s.photoRev + 1 }));
     },
     setFxLevel(fxLevel) { set({ fxLevel, fxOn: fxLevel !== 'off' }); saveFxLevel(fxLevel); },
     setFx(id, pick) {
