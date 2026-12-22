@@ -1,5 +1,15 @@
 // 档案字段的阅读组件：结构化内容逐层展开，技术字段收起来。
+import { createContext, useContext } from 'react';
+import { EDITABLE } from '../lib/editing';
 import { friendly, isEmpty, parseStructured, TECH } from '../lib/format';
+import { EditPencil } from '../views/Editor';
+
+/** 正在看的是哪张卡：有它，栏目标题旁边才出铅笔 */
+export const CardContext = createContext<{ table: string; id: string } | null>(null);
+function Pencil({ field }: { field?: string }) {
+  const card = useContext(CardContext);
+  return card && field && EDITABLE[card.table] ? <EditPencil target={{ ...card, focus: field }} /> : null;
+}
 
 const STRUCT_TECH = new Set(['format', 'id', 'display_order', 'schema_version', 'import_batch_id']);
 
@@ -24,14 +34,17 @@ export function Value({ v, depth = 0 }: { v: unknown; depth?: number }) {
   return <>{String(v)}</>;
 }
 
-export function FieldList({ obj, depth = 0, empty = '暂未单独记录' }: { obj: Record<string, unknown> | null | undefined; depth?: number; empty?: string }) {
+/** edit：这些栏可以改。填前缀（比如 profile_facets）表示它们嵌在那一块里；填 true 就是卡片自己的栏 */
+export function FieldList({ obj, depth = 0, empty = '暂未单独记录', edit }: { obj: Record<string, unknown> | null | undefined; depth?: number; empty?: string; edit?: true | string }) {
+  const card = useContext(CardContext);
+  const field = (k: string, v: unknown) => (edit === true ? (card && EDITABLE[card.table]?.some(([x]) => x === k) && parseStructured(v) === null ? k : undefined) : edit && !(Array.isArray(v) && v.some((x) => typeof x !== 'string')) ? edit + '.' + k : undefined);
   const entries = Object.entries(obj || {}).filter(([k, v]) => !TECH.test(k) && !isEmpty(v));
   if (!entries.length) return <p className="muted small">{empty}</p>;
   return (
     <dl className="field-list">
       {entries.map(([k, v]) => (
         <div key={k}>
-          <dt>{friendly(k)}</dt>
+          <dt>{friendly(k)}<Pencil field={field(k, v)} /></dt>
           <dd><Value v={v} depth={depth} /></dd>
         </div>
       ))}
@@ -39,15 +52,15 @@ export function FieldList({ obj, depth = 0, empty = '暂未单独记录' }: { ob
   );
 }
 
-/** 一组带标题的字段：[标题, 值]；空值自动跳过 */
-export function Fields({ rows }: { rows: [string, unknown][] }) {
+/** 一组带标题的字段：[标题, 值, 能改的话是哪一栏]；空值自动跳过 */
+export function Fields({ rows }: { rows: [string, unknown, string?][] }) {
   const shown = rows.filter(([, v]) => !isEmpty(v));
   if (!shown.length) return null;
   return (
     <dl className="field-list">
-      {shown.map(([k, v]) => (
+      {shown.map(([k, v, field]) => (
         <div key={k}>
-          <dt>{k}</dt>
+          <dt>{k}<Pencil field={field} /></dt>
           <dd><Value v={v} /></dd>
         </div>
       ))}

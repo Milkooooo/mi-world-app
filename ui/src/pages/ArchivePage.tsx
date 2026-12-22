@@ -58,6 +58,7 @@ const itemV: Variants = { hidden: { opacity: 0, y: 14, scale: 0.98 }, show: { op
 
 function Overview() {
   const a = useMi((s) => s.archive);
+  useMi((s) => s.pendingRev);
   const go = useMi((s) => s.go);
   const setSettingsOpen = useMi((s) => s.setSettingsOpen);
   const setSearchOpen = useMi((s) => s.setSearchOpen);
@@ -101,6 +102,7 @@ function Overview() {
 /* ---------- 某一个分区 ---------- */
 function SectionPage({ k, sec }: { k: string; sec: Sec }) {
   const a = useMi((s) => s.archive);
+  useMi((s) => s.pendingRev);
   const back = useMi((s) => s.back);
   const count = sec.count(a);
   return (

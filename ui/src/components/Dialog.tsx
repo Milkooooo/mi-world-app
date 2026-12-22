@@ -50,7 +50,7 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
     <m.dialog ref={ref} className={[wide ? 'wide' : '', className || '', closing ? 'closing' : ''].join(' ').trim() || undefined} aria-label={title}
       style={{ y }} drag="y" dragListener={false} dragControls={drag} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.85 }} dragMomentum={false}
       onDragEnd={onDragEnd}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onCancel={(e) => { if (e.target !== e.currentTarget) return; /* 里面选文件点了取消，不是要关面板 */ e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="grab" aria-hidden="true" onPointerDown={startDrag}><span /></div>
       <button type="button" className={'close' + (closeText === '‹' ? ' back' : '')} aria-label={closeLabel} onClick={onClose}>{closeText}</button>

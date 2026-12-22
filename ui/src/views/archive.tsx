@@ -27,6 +27,7 @@ const when = (iso: unknown) => {
 /* ---------- 待核对修改 ---------- */
 export function ChangeList() {
   const a = useMi((s) => s.archive);
+  useMi((s) => s.pendingRev);
   const edits = (a?.pendingEdits || []) as PendingEdit[];
   if (!edits.length) return <Empty>{a?.complete ? '没有待核对的修改，一切都对得上 ✓' : '…'}</Empty>;
   return (
@@ -69,8 +70,34 @@ function ChangeCard({ e, index, total }: { e: PendingEdit; index: number; total:
         </section>
       )) : <p className="muted small">这条提议没有附带具体字段的改动。</p>}
       {impact ? <div className="review-impact"><b>需要联动核对</b><Value v={impact} /></div> : null}
-      {target && <button className="textbtn" onClick={() => openRecord(String(e.target_table), String(e.target_id))}>打开当前卡片 <Icon name="arrow" size={15} /></button>}
+      <div className="review-foot">
+        {target && <button className="textbtn" onClick={() => openRecord(String(e.target_table), String(e.target_id))}>打开当前卡片 <Icon name="arrow" size={15} /></button>}
+        <Withdraw e={e} />
+      </div>
     </article>
+  );
+}
+
+/** 提错了可以撤回：只是不再等核对，提议本身仍留在云端 */
+function Withdraw({ e }: { e: PendingEdit }) {
+  const withdraw = useMi((s) => s.withdrawEdit);
+  const notify = useMi((s) => s.notify);
+  const [step, setStep] = useState<'idle' | 'ask' | 'busy'>('idle');
+  if (step === 'idle') return <button className="textbtn quiet" onClick={() => setStep('ask')}><Icon name="undo" size={14} />撤回</button>;
+  const go = async () => {
+    setStep('busy');
+    try { await withdraw(e); notify('撤回了，这条不用核对了'); } catch (x) {
+      const m = (x as Error).message || '';
+      notify(/failed to fetch|network|load failed/i.test(m) ? '网络断了，没撤成，等会儿再试' : m || '没撤成，等会儿再试', 'bad');
+      setStep('idle');
+    }
+  };
+  return (
+    <span className="ask" role="group" aria-label="确定撤回吗">
+      <span className="small">不要这条了？</span>
+      <button className="danger" disabled={step === 'busy'} onClick={go}>{step === 'busy' ? '正在撤…' : '撤回'}</button>
+      <button disabled={step === 'busy'} onClick={() => setStep('idle')}>留着</button>
+    </span>
   );
 }
 

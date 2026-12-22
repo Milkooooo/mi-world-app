@@ -256,7 +256,8 @@ restCalls = [];
 await page.reload();
 check('重开后直接进书房', await waitPage('homePage'));
 await waitSynced();
-check('数据版本没变时只问一次版本号', restCalls.every((t) => t === 'app_meta') && restCalls.length >= 1, restCalls.join(','));
+await settle(200);
+check('数据版本没变时不重下档案，只看版本号、待核对和排序', restCalls[0] === 'app_meta' && new Set(restCalls).size === 3 && restCalls.every((t) => ['app_meta', 'v_pending_user_edits', 'ui_sort_preferences'].includes(t)), restCalls.join(','));
 check('提示本机档案已是最新', /已是最新/.test(await syncText()), await syncText());
 
 /* 9 断网重开：用本机档案 */

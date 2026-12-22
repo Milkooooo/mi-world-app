@@ -3,6 +3,7 @@ import { LazyMotion, MotionConfig, domMax } from 'motion/react';
 import { BottomNav } from './components/BottomNav';
 import { PageStack } from './components/PageStack';
 import { Settings } from './components/Settings';
+import { ToastHost } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { APP_VERSION } from './data/config';
 import { applyTheme } from './lib/theme';
@@ -17,6 +18,7 @@ import { PeoplePage } from './pages/PeoplePage';
 import { ProjectPage } from './pages/ProjectPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { WorldsPage } from './pages/WorldsPage';
+import { EditorHost } from './views/Editor';
 import { RecordHost } from './views/RecordHost';
 import { useMi, type Route } from './store';
 
@@ -69,6 +71,8 @@ export function App() {
         {authed && <Settings open={settings} onClose={() => setSettings(false)} />}
         {authed && <SearchPalette />}
         {authed && <RecordHost />}
+        {authed && <EditorHost />}
+        <ToastHost />
       </MotionConfig>
     </LazyMotion>
   );

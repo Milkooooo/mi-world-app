@@ -1,7 +1,7 @@
 // 各类档案的详情内容（在档案弹层里显示）。
 import { useEffect, useState } from 'react';
 import { Album } from '../components/Album';
-import { Fields, FieldList, Pill, Section, Value } from '../components/Fields';
+import { CardContext, Fields, FieldList, Pill, Section, Value } from '../components/Fields';
 import { rest } from '../data/api';
 import type { Archive, Character, Relationship, Row, TimelineEvent, World } from '../data/types';
 import { preview, titleOf } from '../lib/format';
@@ -11,6 +11,9 @@ import { RecordChip, RecordRow } from './RecordLink';
 
 type P<T> = { a: Archive; row: T };
 const facets = (c: Character) => (c.profile_facets && typeof c.profile_facets === 'object' ? (c.profile_facets as Record<string, unknown>) : {});
+
+/** 卡里套着的小卡（某个世界里的状态、某次变化）：铅笔改的是它自己，不是外面那张 */
+const Card = ({ table, row, children }: { table: string; row: Row; children: React.ReactNode }) => <CardContext value={{ table, id: String(row.id) }}>{children}</CardContext>;
 
 /* ---------- 人物 ---------- */
 export function CharacterDetail({ a, row: c }: P<Character>) {
@@ -32,14 +35,14 @@ export function CharacterDetail({ a, row: c }: P<Character>) {
       <Album c={c} />
       <Section title="人物档案">
         {original ? (
-          <Fields rows={[['身份', original.identity], ['行业位置', original.position], ['性格与行动引擎', original.engine], ['能力与专长', original.skills], ['外貌', original.appearance], ['关系位置与边界', original.relation], ['硬性规则', c.hard_rules]]} />
+          <Fields rows={[['身份', original.identity, 'identity'], ['行业位置', original.position, 'position'], ['性格与行动引擎', original.engine, 'engine'], ['能力与专长', original.skills, 'skills'], ['外貌', original.appearance, 'appearance'], ['关系位置与边界', original.relation, 'relation'], ['硬性规则', c.hard_rules, 'hard_rules']]} />
         ) : (
-          <Fields rows={[['基础资料', c.base_profile], ['性格核心', c.personality_core], ['外貌', c.appearance], ['能力机制', c.abilities], ['硬性规则', c.hard_rules], ['状态', c.status]]} />
+          <Fields rows={[['基础资料', c.base_profile, 'base_profile'], ['性格核心', c.personality_core, 'personality_core'], ['外貌', c.appearance, 'appearance'], ['能力机制', c.abilities, 'abilities'], ['硬性规则', c.hard_rules, 'hard_rules'], ['状态', c.status]]} />
         )}
       </Section>
       {Object.keys(rest).length > 0 && (
         <Section title="人物补充设定">
-          <FieldList obj={rest} />
+          <FieldList obj={rest} edit="profile_facets" />
         </Section>
       )}
       {worldIds.length > 0 && (
@@ -55,13 +58,13 @@ export function CharacterDetail({ a, row: c }: P<Character>) {
                   {ps.map((p) => (
                     <article key={String(p.id)} className="state-card">
                       <b>{p.active ? '当前状态' : '历史状态'}</b>
-                      <FieldList obj={Object.fromEntries(['identity_in_world', 'current_state', 'knowledge_state', 'body_state', 'emotional_state', 'current_location', 'alive_status'].map((k) => [k, p[k]]))} />
+                      <Card table="character_world_presence" row={p}><FieldList edit obj={Object.fromEntries(['identity_in_world', 'current_state', 'knowledge_state', 'body_state', 'emotional_state', 'current_location', 'alive_status'].map((k) => [k, p[k]]))} /></Card>
                     </article>
                   ))}
                   {hs.map((h) => (
                     <details key={String(h.id)} className="fold inner">
                       <summary><span>{String(h.state_kind || '状态变化')}</span></summary>
-                      <div className="fold-body"><FieldList obj={{ state_before: h.state_before, state_after: h.state_after, why_changed: h.why_changed }} /></div>
+                      <div className="fold-body"><Card table="character_state_history" row={h}><FieldList edit obj={{ state_before: h.state_before, state_after: h.state_after, why_changed: h.why_changed }} /></Card></div>
                     </details>
                   ))}
                 </div>
@@ -108,7 +111,7 @@ export function WorldDetail({ a, row: w }: P<World>) {
     <>
       <div className="tags lead-tags"><span>{worldGroupKey(w)}</span>{w.world_kind && <span>{w.world_kind}</span>}{w.canon_level && <span>{w.canon_level}</span>}</div>
       <Section title="世界说明">
-        <Fields rows={[['完整说明', w.description], ['分叉状态', w.split_status], ['是否影响父世界', w.affects_parent], ['状态', w.status]]} />
+        <Fields rows={[['完整说明', w.description, 'description'], ['分叉状态', w.split_status, 'split_status'], ['是否影响父世界', w.affects_parent], ['状态', w.status]]} />
         {!w.description && <p className="muted small">还没写说明。</p>}
       </Section>
       <Section title="世界之间">
@@ -151,7 +154,7 @@ export function EventDetail({ a, row: e }: P<TimelineEvent>) {
     <>
       <div className="tags lead-tags"><span>{orderLabel(e)}</span>{e.event_type ? <span>{String(e.event_type)}</span> : null}{e.status ? <span>{String(e.status)}</span> : null}</div>
       <Section title="剧情">
-        <Fields rows={[['剧情摘要', e.summary], ['后续影响', e.consequence], ['故事时间', e.objective_time_label], ['主观时间', e.subjective_time_label], ['地点', e.location_name]]} />
+        <Fields rows={[['剧情摘要', e.summary, 'summary'], ['后续影响', e.consequence, 'consequence'], ['故事时间', e.objective_time_label, 'objective_time_label'], ['主观时间', e.subjective_time_label], ['地点', e.location_name, 'location_name']]} />
       </Section>
       {chars.length > 0 && <Section title="出场人物" count={chars.length}><div className="chips">{chars.map((c) => <RecordChip key={c.id} table="characters" row={c} mono />)}</div></Section>}
       {chapter && (
@@ -164,7 +167,7 @@ export function EventDetail({ a, row: e }: P<TimelineEvent>) {
           {states.map((h) => (
             <details key={String(h.id)} className="fold">
               <summary><span>{titleOf(rowBy(a, 'characters', h.character_id))} · {String(h.state_kind || '状态变化')}</span></summary>
-              <div className="fold-body"><FieldList obj={{ state_before: h.state_before, state_after: h.state_after, why_changed: h.why_changed }} /></div>
+              <div className="fold-body"><Card table="character_state_history" row={h}><FieldList edit obj={{ state_before: h.state_before, state_after: h.state_after, why_changed: h.why_changed }} /></Card></div>
             </details>
           ))}
         </Section>
@@ -174,7 +177,7 @@ export function EventDetail({ a, row: e }: P<TimelineEvent>) {
           {relStates.map((h) => (
             <details key={String(h.id)} className="fold">
               <summary><span>{titleOf(rowBy(a, 'relationships', h.relationship_id))} · {String(h.stage_name || '关系变化')}</span></summary>
-              <div className="fold-body"><FieldList obj={{ stage_detail: h.stage_detail, emotional_change: h.emotional_change, permanent_writeback: h.permanent_writeback }} /></div>
+              <div className="fold-body"><Card table="relationship_stage_history" row={h}><FieldList edit obj={{ stage_detail: h.stage_detail, emotional_change: h.emotional_change, permanent_writeback: h.permanent_writeback }} /></Card></div>
             </details>
           ))}
         </Section>
@@ -204,7 +207,7 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
         </Section>
       )}
       <Section title="关系卡">
-        <Fields rows={[['当前阶段', r.current_stage], ['核心相处方式', r.core_dynamic], ['硬性规则', r.hard_rules], ['状态', r.status]]} />
+        <Fields rows={[['当前阶段', r.current_stage, 'current_stage'], ['核心相处方式', r.core_dynamic, 'core_dynamic'], ['硬性规则', r.hard_rules, 'hard_rules'], ['状态', r.status]]} />
       </Section>
       {stages.length > 0 && (
         <Section title="关系历程" count={stages.length}>
@@ -213,7 +216,7 @@ export function RelationshipDetail({ a, row: r }: P<Relationship>) {
               <li key={String(h.id)}>
                 <details className="fold">
                   <summary><span>{String(h.stage_name || '关系变化')}</span>{h.active ? <Pill tone="ok">当前</Pill> : null}</summary>
-                  <div className="fold-body"><FieldList obj={{ stage_detail: h.stage_detail, emotional_change: h.emotional_change, permanent_writeback: h.permanent_writeback }} /></div>
+                  <div className="fold-body"><Card table="relationship_stage_history" row={h}><FieldList edit obj={{ stage_detail: h.stage_detail, emotional_change: h.emotional_change, permanent_writeback: h.permanent_writeback }} /></Card></div>
                 </details>
               </li>
             ))}
@@ -240,7 +243,7 @@ export function GenericDetail({ a, row }: P<Row>) {
         </div>
       )}
       <Section title="完整内容">
-        <FieldList obj={row} />
+        <FieldList obj={row} edit />
       </Section>
     </>
   );
@@ -259,7 +262,7 @@ export function SourceDetail({ a, row: s }: P<Row>) {
   return (
     <>
       <Section title="来源说明">
-        <Fields rows={[['所属范围', scopeLine(a, 'sources', s)], ['来源类型', s.source_type], ['来源日期', s.source_date], ['证据层级', s.authority_level], ['说明', s.note]]} />
+        <Fields rows={[['所属范围', scopeLine(a, 'sources', s)], ['来源类型', s.source_type], ['来源日期', s.source_date], ['证据层级', s.authority_level], ['说明', s.note, 'note']]} />
       </Section>
       <Section title="原文" count={chunks.length}>
         <p className="muted small">{canonical.length ? `${canonical.length} 块完整重建的原文` : `${all.length} 块原文`}，按原件顺序排。点开一块读全文（要联网）。</p>

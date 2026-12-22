@@ -31,6 +31,20 @@ function lcs(x: string, y: string): Piece[] {
   return out;
 }
 
+export type Leaf = { path: string[]; before: unknown; after: unknown };
+/** 一大块结构化内容里到底改了哪几项：一层层往里找，只列真的变了的 */
+export function leafChanges(a: Record<string, unknown>, b: Record<string, unknown>, path: string[] = []): Leaf[] {
+  const out: Leaf[] = [];
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[k], y = b[k];
+    if (JSON.stringify(x) === JSON.stringify(y)) continue;
+    const o = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (o(x) && o(y)) out.push(...leafChanges(x as Record<string, unknown>, y as Record<string, unknown>, [...path, k]));
+    else out.push({ path: [...path, k], before: x, after: y });
+  }
+  return out;
+}
+
 /** 相邻同类合并；夹在改动中间的一两个相同字也并进去，读起来不碎 */
 function merge(ps: Piece[]): Piece[] {
   const out: Piece[] = [];

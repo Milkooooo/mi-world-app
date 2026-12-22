@@ -7,6 +7,7 @@ import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickT
 import { recentSearches, rememberSearch } from '../lib/recent';
 import { useMi } from '../store';
 import { Shelf } from '../views/Shelf';
+import { SortButton, SortGrid } from '../views/Sortable';
 import { Counter, SplitTitle } from '../motion/anime';
 
 const listV: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.12 } } };
@@ -18,6 +19,8 @@ export function HomePage() {
   const go = useMi((s) => s.go);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
+  const sortRev = useMi((s) => s.sortRev);
+  useMi((s) => s.pendingRev);
   const ready = !!archive?.complete;
   const name = displayNameOf(session?.user);
 
@@ -25,7 +28,9 @@ export function HomePage() {
     const rows = withUserOrder(archive?.projects || [], archive?.sortPrefs, 'projects', 'home', projectLabel);
     const f = filter.trim().toLowerCase();
     return f ? rows.filter((p) => [p.name, p.short_name, p.code, p.description].some((x) => String(x || '').toLowerCase().includes(f))) : rows;
-  }, [archive, filter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [archive, filter, sortRev]);
+  const scope = ready && !filter.trim() ? { type: 'projects', key: 'home' } : null;
 
   const chips = useMemo(() => quickTerms(archive, recentSearches()), [archive]);
   const pending = archive?.pendingEdits || [];
@@ -91,11 +96,13 @@ export function HomePage() {
           <Icon name="search" size={16} />
           <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="找一个世界" aria-label="筛选世界项目" />
         </label>
+        {scope && projects.length > 1 && <SortButton scope={scope} title="我的世界" items={() => projects.map((p) => ({ id: p.id, name: projectLabel(p), sub: p.current_checkpoint || '' }))} />}
       </div>
-      <m.div className="grid" variants={listV} initial="hidden" animate="show" key={ready ? 'ready' : 'wait'}>
-        {projects.map((p) => <ProjectCard key={p.id} p={p} />)}
+      <m.div variants={listV} initial="hidden" animate="show" key={ready ? 'ready' : 'wait'}>
+        <SortGrid scope={scope} rows={projects} className="grid" render={(p) => <ProjectCard key={p.id} p={p} />}>
         {!ready && !projects.length && [0, 1].map((i) => <div key={i} className="card project-card skeleton-card" aria-hidden="true"><span className="shimmer-block w60" /><span className="shimmer-block w90" /><span className="shimmer-block w40" /></div>)}
         {ready && !projects.length && <div className="empty">{filter ? '没有找到这个世界' : '还没有世界项目，从第一个故事开始吧'}</div>}
+        </SortGrid>
       </m.div>
 
       <div className="section">

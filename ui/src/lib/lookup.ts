@@ -25,6 +25,9 @@ function indexOf(a: Archive): Index {
   return idx;
 }
 
+/** 这一类资料刚换过：把它的索引丢掉，下次用到再建 */
+export const forgetIndex = (a: Archive, table: string) => { cache.get(a)?.delete(table); };
+
 export function rowsOf<T extends Row = Row>(a: Archive | null | undefined, table: string): T[] {
   if (!a) return [];
   const v = a[TABLE_KEY[table] || table];

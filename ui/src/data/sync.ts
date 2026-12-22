@@ -5,7 +5,7 @@ import type { AppMeta, Archive, Row } from './types';
 
 const PAGE = 200;
 
-async function allRows(table: string, select = '*', order = 'id.asc'): Promise<Row[]> {
+export async function allRows(table: string, select = '*', order = 'id.asc'): Promise<Row[]> {
   const out: Row[] = [];
   const keys = new Set<string>();
   for (let offset = 0; ; ) {
@@ -54,4 +54,29 @@ export async function pullArchive(owner: string, progress: (done: number, total:
   next.syncedAt = new Date().toISOString();
   next.complete = true;
   return next;
+}
+
+/** 不动版本号的两样：待核对修改、我排的顺序（别的设备、旧界面、或者核对的人改过，这里也要跟上） */
+export async function pullLight(): Promise<Pick<Archive, 'pendingEdits' | 'sortPrefs'>> {
+  const pick = (key: string) => { const s = SYNC_SPECS.find((x) => x[0] === key)!; return allRows(s[1], s[2] || '*', s[3] || 'id.asc'); };
+  const [pendingEdits, sortPrefs] = await Promise.all([pick('pendingEdits'), pick('sortPrefs')]);
+  return { pendingEdits, sortPrefs } as Pick<Archive, 'pendingEdits' | 'sortPrefs'>;
+}
+export const pullPending = () => { const s = SYNC_SPECS.find((x) => x[0] === 'pendingEdits')!; return allRows(s[1], s[2] || '*', s[3] || 'id.asc') as unknown as Promise<NonNullable<Archive['pendingEdits']>>; };
+
+/**
+ * 自己刚改过参考图：只把图片目录补回来，不整份重下。
+ * 如果从本机版本到云端版本之间，动过的只有参考图，就顺便把版本号和修改记录也接上；
+ * 中间还夹着别的改动，版本号就不动，下次同步照常整份更新。
+ */
+export async function absorbPhotos(a: Archive): Promise<Partial<Archive>> {
+  const local = Number(revisionOf(a));
+  const history = SYNC_SPECS.find((x) => x[0] === 'history')!;
+  const meta = (await rest<AppMeta[]>('app_meta?select=*&limit=1')) || [];
+  const referenceImages = await allRows('v_character_reference_index');
+  const remote = Number(meta[0]?.current_revision);
+  if (!Number.isFinite(local) || !Number.isFinite(remote) || remote <= local || remote - local > 200) return { referenceImages };
+  const logs = await rest<Row[]>(`change_log?select=${history[2]}&revision=gt.${local}&order=revision.desc,id.desc&limit=400`);
+  const mine = logs.length > 0 && logs.length < 400 && Number(logs[0].revision) === remote && logs.every((r) => r.table_name === 'character_reference_images');
+  return mine ? { referenceImages, meta, history: [...logs, ...((a.history as Row[]) || [])] } : { referenceImages };
 }

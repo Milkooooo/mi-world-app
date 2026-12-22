@@ -1,19 +1,16 @@
-// 人物参考图相册：按角度 / 世界线 / 重点筛选，小图先用缩略图，点开看原图（左右切换）。
+// 人物参考图相册：按角度 / 世界线 / 重点筛选，小图先用缩略图，点开看原图（左右切换）；
+// 可以加图、改说明、设重点、移出相册（移出只是收起来，原图还在云端，能撤销）。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { rest, signedUrl } from '../data/api';
-import type { Character, Row, World } from '../data/types';
+import type { Character, World } from '../data/types';
 import { rowsOf, wname } from '../lib/lookup';
+import { ANGLES, BUCKET, patchPhoto, photoTitle, plain, previews, type Photo as Img } from '../lib/photos';
 import { useMi } from '../store';
 import { Dialog } from './Dialog';
 import { Icon } from './Icon';
+import { ACCEPT, PhotoEdit, PhotoUpload } from './PhotoForm';
 
-const BUCKET = 'character-references';
 const PAGE = 6;
-export const ANGLES = ['正脸', '侧脸', '背面', '全身', '服饰', '细节', '表情', '其他'];
-const previews = new Map<string, string>();
-
-type Img = Row & { id: string; character_id: string; world_id: string | null; title: string | null; note: string | null; angle: string | null; is_primary: boolean | null; storage_path: string; original_filename?: string | null };
-const photoTitle = (r: Img) => r.title || r.original_filename || '参考图';
 
 function filterOf(cid: string, angle: string, world: string, primary: boolean) {
   let f = 'character_id=eq.' + encodeURIComponent(cid) + '&archived=eq.false';
@@ -27,6 +24,9 @@ export function Album({ c }: { c: Character }) {
   const archive = useMi((s) => s.archive);
   const session = useMi((s) => s.session);
   const owner = session?.user.id || '';
+  useMi((s) => s.photoRev);
+  const photosChanged = useMi((s) => s.photosChanged);
+  const notify = useMi((s) => s.notify);
   const worlds = rowsOf<World>(archive, 'worlds').filter((w) => w.project_id === c.project_id);
   const cached = rowsOf<Img>(archive, 'character_reference_images').filter((r) => r.character_id === c.id && !r.archived);
   const [angle, setAngle] = useState('all');
@@ -36,6 +36,11 @@ export function Album({ c }: { c: Character }) {
   const [more, setMore] = useState(false);
   const [state, setState] = useState<'loading' | 'ready' | 'offline'>('loading');
   const [viewer, setViewer] = useState<number | null>(null);
+  const [files, setFiles] = useState<File[] | null>(null);
+  const [editing, setEditing] = useState<Img | null>(null);
+  /** 刚移出相册的那张：给一次后悔的机会 */
+  const [gone, setGone] = useState<Img | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const req = useRef(0);
   const filtered = angle !== 'all' || world !== 'all' || primary;
 
@@ -67,7 +72,30 @@ export function Album({ c }: { c: Character }) {
 
   useEffect(() => { load(0); }, [load]);
 
-  const status = state === 'loading' ? '正在打开相册…' : state === 'offline' ? '现在连不上云端，先列出本机记得的图片；联网后点刷新就能看图。' : rows.length ? `已展开 ${rows.length} 张 · 点图放大` : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图。';
+  // 重新读一遍这一页，顺便让人物卡上的张数、版本号跟上
+  const refresh = () => { void load(0); void photosChanged(); };
+  async function togglePrimary(r: Img) {
+    try {
+      const after = await patchPhoto(r.id, { is_primary: !r.is_primary });
+      setRows((xs) => xs.map((x) => (x.id === r.id ? { ...x, ...after } : x)));
+      notify(after.is_primary ? '设成重点了，会排在最前面' : '不再是重点了');
+      void photosChanged();
+    } catch (e) { notify(`没改成：${plain(e)}`, 'bad'); }
+  }
+  async function takeOut(r: Img) {
+    try {
+      await patchPhoto(r.id, { archived: true });
+      setViewer(null);
+      setRows((xs) => xs.filter((x) => x.id !== r.id));
+      setGone(r);
+      void photosChanged();
+    } catch (e) { notify(`没移成：${plain(e)}`, 'bad'); }
+  }
+  async function putBack(r: Img) {
+    try { await patchPhoto(r.id, { archived: false }); setGone(null); refresh(); } catch (e) { notify(`没放回来：${plain(e)}`, 'bad'); }
+  }
+
+  const status = state === 'loading' ? '正在打开相册…' : state === 'offline' ? '现在连不上云端，先列出本机记得的图片；联网后点刷新就能看图。' : rows.length ? `已展开 ${rows.length} 张 · 点图放大` : filtered ? '这个分类暂时没有图片，换个筛选看看。' : '还没有参考图，点上面的「加图」放第一张进来。';
 
   return (
     <section className="dsec album" aria-label={`${c.display_name || c.canonical_name}的图片参考`}>
@@ -77,6 +105,8 @@ export function Album({ c }: { c: Character }) {
           <h4>图片参考</h4>
         </div>
         <span className="muted small">{cached.length ? `已存 ${cached.length} 张` : '角色专属相册'}</span>
+        <button className="album-add" onClick={() => picker.current?.click()}><Icon name="plus" size={15} />加图</button>
+        <input ref={picker} type="file" accept={ACCEPT} multiple hidden data-up-first onChange={(e) => { const xs = [...(e.target.files || [])]; e.target.value = ''; if (xs.length) setFiles(xs); }} />
       </div>
       <div className="album-filters">
         <select value={angle} onChange={(e) => setAngle(e.target.value)} aria-label="按参考角度筛选">
@@ -92,6 +122,7 @@ export function Album({ c }: { c: Character }) {
         <button className="icon small-icon" aria-label="刷新参考图" onClick={() => load(0)}><Icon name="sync" size={16} /></button>
       </div>
       <p className="muted small album-status" role="status">{status}</p>
+      {gone && <p className="notice small undo-bar"><span>「{photoTitle(gone)}」移出相册了，原图还在云端。</span><button className="textbtn" onClick={() => putBack(gone)}><Icon name="undo" size={14} />放回来</button></p>}
       <div className="photo-grid" role="list" aria-busy={state === 'loading'}>
         {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-skeleton" aria-hidden="true" />)}
         {rows.map((r, i) => (
@@ -108,7 +139,9 @@ export function Album({ c }: { c: Character }) {
         ))}
       </div>
       {more && <button className="wide more" onClick={() => load(rows.length)}>再展开一些</button>}
-      <Lightbox rows={rows} index={viewer} owner={owner} onIndex={setViewer} />
+      <Lightbox rows={rows} index={viewer} owner={owner} onIndex={setViewer} onEdit={setEditing} onPrimary={togglePrimary} onRemove={takeOut} />
+      <PhotoEdit c={c} r={editing} onClose={() => setEditing(null)} onSaved={(before, after) => { setRows((xs) => xs.map((x) => (x.id === before.id ? { ...x, ...after } : x))); void photosChanged(); }} />
+      <PhotoUpload c={c} files={files} start={{ angle: angle === 'all' ? '其他' : angle, world_id: world === 'all' || world === 'general' ? null : world }} onClose={() => setFiles(null)} onSaved={refresh} />
     </section>
   );
 }
@@ -131,11 +164,14 @@ function Thumb({ r, owner, offline }: { r: Img; owner: string; offline: boolean 
   );
 }
 
-function Lightbox({ rows, index, owner, onIndex }: { rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void }) {
+type ViewProps = { rows: Img[]; index: number | null; owner: string; onIndex: (i: number | null) => void; onEdit: (r: Img) => void; onPrimary: (r: Img) => Promise<void>; onRemove: (r: Img) => Promise<void> };
+function Lightbox({ rows, index, owner, onIndex, onEdit, onPrimary, onRemove }: ViewProps) {
   const archive = useMi((s) => s.archive);
   const r = index === null ? null : rows[index];
   const [src, setSrc] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const act = (f: (r: Img) => Promise<void>) => async () => { if (!r || busy) return; setBusy(true); await f(r); setBusy(false); };
   const touch = useRef<number | null>(null);
   useEffect(() => {
     if (!r) return;
@@ -156,6 +192,11 @@ function Lightbox({ rows, index, owner, onIndex }: { rows: Img[]; index: number 
           </div>
           <div className="tags"><span>{r.angle || '其他'}</span><span>{r.world_id ? wname(archive, r.world_id) : '通用外观'}</span>{r.is_primary && <span>重点参考</span>}</div>
           {r.note && <p className="small">{r.note}</p>}
+          <div className="row lightbox-tools">
+            <button onClick={() => onEdit(r)}><Icon name="edit" size={15} />改说明</button>
+            <button className={'toggle' + (r.is_primary ? ' on' : '')} aria-pressed={!!r.is_primary} disabled={busy} onClick={act(onPrimary)}><Icon name="star" size={15} />{r.is_primary ? '取消重点' : '设为重点'}</button>
+            <button className="danger" disabled={busy} onClick={act(onRemove)}><Icon name="trash" size={15} />移出相册</button>
+          </div>
           {rows.length > 1 && (
             <div className="row lightbox-nav">
               <button onClick={() => step(-1)} aria-label="上一张">‹ 上一张</button>

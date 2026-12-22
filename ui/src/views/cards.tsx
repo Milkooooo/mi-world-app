@@ -15,6 +15,7 @@ const press = (fn: () => void) => ({ onClick: fn, onKeyDown: (e: React.KeyboardE
 export const CharacterCard = memo(function CharacterCard({ c }: { c: Character }) {
   const a = useMi((s) => s.archive);
   const openRecord = useMi((s) => s.openRecord);
+  useMi((s) => s.photoRev);
   const idx = cardIndex(a);
   const f = (c.profile_facets && typeof c.profile_facets === 'object' ? c.profile_facets : {}) as Record<string, { original_fields?: { identity?: unknown } }>;
   const main = idx.mainWorld.get(String(c.project_id));

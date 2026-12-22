@@ -29,6 +29,11 @@ const PATHS: Record<string, React.ReactNode> = {
   orbit: (<><circle cx="6" cy="7" r="2" /><circle cx="17.5" cy="5.5" r="1.6" /><circle cx="15" cy="16" r="2.4" /><circle cx="5.5" cy="18" r="1.4" /><path d="M7.7 8.2 13 14.2M17.2 7.1l-1.6 6.6M7 17.7l5.7-1.2" /></>),
   expand: <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />,
   shrink: <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />,
+  sort: <path d="M8 5v14M8 19l-3.5-3.5M8 19l3.5-3.5M16 19V5M16 5l-3.5 3.5M16 5l3.5 3.5" />,
+  grip: <path d="M5 8h14M5 12h14M5 16h14" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  undo: <path d="M4.5 9.5h9a5 5 0 0 1 0 10H9M4.5 9.5 8.5 5.5M4.5 9.5l4 4" />,
+  trash: <path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7M10.3 10.5v5.5M13.7 10.5v5.5" />,
   link: <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />,
 };
 

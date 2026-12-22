@@ -1,14 +1,15 @@
 // 全局状态：登录、本机档案、同步进度、页面导航（含返回栈）、主题。
 import { create } from 'zustand';
-import { bindSession, signIn, updateUserMeta } from './data/api';
+import { bindSession, rest, rpc, signIn, updateUserMeta } from './data/api';
 import { readArchive, writeArchive } from './data/cache';
 import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, loadSession, type Session } from './data/session';
-import { isUpToDate, pullArchive, revisionOf } from './data/sync';
-import type { Archive } from './data/types';
+import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
+import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
 import { loadShelf, saveShelf, type ShelfItem } from './lib/personal';
 import { titleOf } from './lib/format';
-import { rowBy } from './lib/lookup';
+import { recountPhotos } from './lib/indexes';
+import { forgetIndex, rowBy } from './lib/lookup';
 import { applyMotion, loadMotion, type MotionLevel } from './motion/level';
 import { warmIndex } from './lib/search';
 
@@ -16,6 +17,10 @@ export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | '
 /** uid：每次进页面领一个编号，页面层靠它认出“是不是同一页”（返回时上一页原样保留）；via：怎么进来的，决定切页动画 */
 export type Route = { page: PageName; params?: Record<string, string>; uid?: number; via?: 'tab' | 'push' };
 export type RecordRef = { table: string; id: string };
+/** 正在改哪张卡；focus：直接展开哪一栏 */
+export type EditTarget = RecordRef & { focus?: string };
+export type Toast = { id: number; text: string; tone: 'ok' | 'bad' | 'info' };
+export type CardEdit = { requestId: string; table: string; id: string; label: string; before: Record<string, unknown>; patch: Record<string, unknown>; note: string };
 /** 和旧界面相同的页面 id，外壳的返回键靠它判断“是不是在首页” */
 export const PAGE_ID: Record<PageName | 'auth', string> = {
   auth: 'authPage', home: 'homePage', worlds: 'worldPage', timeline: 'timelinePage', people: 'peoplePage',
@@ -38,6 +43,15 @@ type State = {
   /** 设置面板、快速搜索面板（档案馆、顶栏等好几个地方都能打开） */
   settingsOpen: boolean;
   searchOpen: boolean;
+  /**
+   * 档案里这几类会在本机单独更新（不换整份档案，别的索引不用重建）。
+   * 数字变了就说明那一类换过，用到它的界面订阅对应的数字就行。
+   */
+  sortRev: number;
+  pendingRev: number;
+  photoRev: number;
+  editing: EditTarget | null;
+  toast: Toast | null;
   setSettingsOpen: (v: boolean) => void;
   setSearchOpen: (v: boolean) => void;
   boot: () => Promise<void>;
@@ -54,9 +68,39 @@ type State = {
   setReadingSize: (n: number) => void;
   setMotion: (m: MotionLevel) => void;
   setDisplayName: (name: string) => Promise<void>;
+  notify: (text: string, tone?: Toast['tone']) => void;
+  /** 换掉档案里的某几类，并在空闲时存进本机 */
+  patchArchive: (part: Partial<Archive>) => void;
+  openEdit: (t: EditTarget | null) => void;
+  /** 存成“待核对修改”，不直接改总库。返回编辑期间原卡是不是被别处改过 */
+  submitEdit: (e: CardEdit) => Promise<{ stale: boolean }>;
+  withdrawEdit: (e: PendingEdit) => Promise<void>;
+  /** 保存我排的顺序；ids 传空数组 = 恢复默认顺序 */
+  saveOrder: (type: string, key: string, ids: string[]) => Promise<boolean>;
+  photosChanged: () => Promise<void>;
 };
 
 let syncRun: Promise<void> | null = null;
+let toastSeq = 0;
+let photoRun: Promise<void> = Promise.resolve();
+/** 同一个列表连着拖几次：排着队存，只有最后一次算数 */
+const orderRuns = new Map<string, { n: number; busy: number; tail: Promise<unknown>; saved: SortPref[] }>();
+
+/** 本机档案有小改动：等手闲下来再存（整份写一次不便宜）；切到后台前一定存掉 */
+let dirty: Archive | null = null;
+let dirtyTimer: ReturnType<typeof setTimeout> | undefined;
+function flushArchive() {
+  clearTimeout(dirtyTimer);
+  const a = dirty;
+  dirty = null;
+  if (a) void writeArchive(a);
+}
+function persistSoon(a: Archive) {
+  dirty = a;
+  clearTimeout(dirtyTimer);
+  dirtyTimer = setTimeout(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => flushArchive(), { timeout: 4000 }) : flushArchive()), 1500);
+}
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) flushArchive(); });
 let uidSeq = 0;
 const HOME: Route = { page: 'home', uid: 0 };
 
@@ -82,6 +126,11 @@ export const useMi = create<State>((set, get) => {
     favorites: [],
     settingsOpen: false,
     searchOpen: false,
+    sortRev: 0,
+    pendingRev: 0,
+    photoRev: 0,
+    editing: null,
+    toast: null,
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     setSearchOpen: (searchOpen) => set({ searchOpen }),
 
@@ -110,10 +159,11 @@ export const useMi = create<State>((set, get) => {
     },
 
     logout() {
+      flushArchive();
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -128,6 +178,9 @@ export const useMi = create<State>((set, get) => {
           if (!force && a?.complete && a.ownerId === owner) {
             if (await isUpToDate(a)) {
               set({ syncText: `档案已是最新 · 数据 ${revisionOf(a)}` });
+              // 待核对修改和排序不动版本号，顺手看一眼有没有变
+              const light = await pullLight().catch(() => null);
+              if (light && get().archive === a && (JSON.stringify(light.pendingEdits) !== JSON.stringify(a.pendingEdits) || JSON.stringify(light.sortPrefs) !== JSON.stringify(a.sortPrefs))) get().patchArchive(light);
               return;
             }
             set({ syncText: '云端有新内容 · 后台更新中' });
@@ -138,6 +191,7 @@ export const useMi = create<State>((set, get) => {
             if (get().session?.user.id === owner) set({ syncText: `${a?.complete ? '后台更新' : '正在下载档案'} · ${done}/${total}` });
           });
           if (get().session?.user.id !== owner) return;
+          dirty = null; // 整份新的马上就存，旧的那份不用再存了
           set({ archive: next });
           warmIndex(next);
           const saved = await writeArchive(next);
@@ -226,6 +280,90 @@ export const useMi = create<State>((set, get) => {
     async setDisplayName(name) {
       await updateUserMeta({ display_name: name.trim() });
       lastName.set(name.trim());
+    },
+
+    notify(text, tone = 'ok') { set({ toast: { id: ++toastSeq, text, tone } }); },
+
+    patchArchive(part) {
+      const a = get().archive;
+      if (!a) return;
+      Object.assign(a, part);
+      if (part.referenceImages) { forgetIndex(a, 'character_reference_images'); recountPhotos(a); }
+      if (part.history) forgetIndex(a, 'change_log');
+      if (part.meta && !get().syncing) set({ syncText: `档案已是最新 · 数据 ${revisionOf(a)}` });
+      set((s) => ({ sortRev: s.sortRev + (part.sortPrefs ? 1 : 0), pendingRev: s.pendingRev + (part.pendingEdits ? 1 : 0), photoRev: s.photoRev + (part.referenceImages ? 1 : 0) }));
+      persistSoon(a);
+    },
+
+    openEdit(editing) { set({ editing }); },
+
+    async submitEdit(e) {
+      const owner = get().session?.user.id;
+      const r = await rpc<{ ok?: boolean; snapshot_stale?: boolean } | null>('submit_card_edit_v2', {
+        p_request_id: e.requestId, p_target_table: e.table, p_target_id: e.id, p_card_label: e.label,
+        p_before_snapshot: e.before, p_proposed_patch: e.patch, p_user_note: e.note,
+      });
+      if (!r?.ok) throw new Error('云端没有确认存好');
+      // 存好了就算成功；列表这会儿没刷出来也不要紧，下次同步会补上
+      const pendingEdits = await pullPending().catch(() => null);
+      if (pendingEdits && get().session?.user.id === owner) get().patchArchive({ pendingEdits });
+      return { stale: !!r.snapshot_stale };
+    },
+
+    async withdrawEdit(e) {
+      // 只撤还在等核对的：万一这会儿正好被核对执行了，就不能再改它的状态
+      const waiting = 'status=in.(待核对,待确认)';
+      const body = JSON.stringify({ status: '已撤回', decided_at: new Date().toISOString() });
+      const done = await rest<unknown[]>(`change_sets?id=eq.${encodeURIComponent(e.change_set_id)}&${waiting}`, { method: 'PATCH', body });
+      const pendingEdits = await (async () => {
+        if (done?.length) await rest(`change_items?change_set_id=eq.${encodeURIComponent(e.change_set_id)}&${waiting}`, { method: 'PATCH', body: JSON.stringify({ status: '已撤回' }) }).catch(() => null);
+        return pullPending().catch(() => (get().archive?.pendingEdits || []).filter((x) => !done?.length || x.change_set_id !== e.change_set_id));
+      })();
+      get().patchArchive({ pendingEdits });
+      if (!done?.length) throw new Error('这条已经被核对处理过了，撤不回来');
+    },
+
+    async saveOrder(type, key, ids) {
+      const a = get().archive, owner = get().session?.user.id;
+      if (!a || !owner) return false;
+      const list = ids.slice(0, 500); // 云端一次最多收 500 张；排在后面的仍按默认顺序接着排
+      const mine = (p: SortPref) => p.scope_type === type && p.scope_key === key;
+      const put = (rows: SortPref[]) => get().patchArchive({ sortPrefs: [...(get().archive?.sortPrefs || []).filter((p) => !mine(p)), ...rows] });
+      const scope = type + '/' + key;
+      const run = orderRuns.get(scope) || { n: 0, busy: 0, tail: Promise.resolve(), saved: [] };
+      // saved：云端确认过的那份顺序，存失败就退回到它
+      if (!run.busy) run.saved = (a.sortPrefs || []).filter(mine);
+      const rows = list.map((item_id, position) => ({ owner_id: owner, scope_type: type, scope_key: key, item_id, position }));
+      put(rows);
+      const n = ++run.n;
+      run.busy++;
+      const job = run.tail.then(async () => {
+        if (n !== run.n) return; // 后面又拖了一次，这次不用存了
+        if (list.length) await rpc('save_ui_sort_preferences', { p_scope_type: type, p_scope_key: key, p_item_ids: list });
+        else await rest(`ui_sort_preferences?scope_type=eq.${encodeURIComponent(type)}&scope_key=eq.${encodeURIComponent(key)}`, { method: 'DELETE' });
+      });
+      run.tail = job.catch(() => {});
+      orderRuns.set(scope, run);
+      try {
+        await job;
+        if (n === run.n) run.saved = rows;
+        return true;
+      } catch {
+        if (n === run.n && get().session?.user.id === owner) { put(run.saved); get().notify('顺序没存上，已经放回原样。连上网再试试', 'bad'); }
+        return false;
+      } finally {
+        run.busy--;
+      }
+    },
+
+    photosChanged() {
+      // 连着改几张：一次一次来，不然后读到的旧结果会盖掉新的
+      photoRun = photoRun.then(async () => {
+        const a = get().archive;
+        const part = a && (await absorbPhotos(a).catch(() => null));
+        if (part && get().archive === a) get().patchArchive(part);
+      });
+      return photoRun;
     },
   };
 });

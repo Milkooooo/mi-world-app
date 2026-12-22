@@ -19,6 +19,14 @@ export type CardIndex = {
 const cache = new WeakMap<Archive, CardIndex>();
 const bump = (m: Map<string, number>, k: unknown) => { const key = String(k); m.set(key, (m.get(key) || 0) + 1); };
 
+/** 参考图增减了：只重数图片张数 */
+export function recountPhotos(a: Archive) {
+  const idx = cache.get(a);
+  if (!idx) return;
+  idx.photos = new Map();
+  for (const img of rowsOf(a, 'character_reference_images')) bump(idx.photos, img.character_id);
+}
+
 export function cardIndex(a: Archive | null): CardIndex {
   const empty: CardIndex = { presence: new Map(), relCount: new Map(), photos: new Map(), mainWorld: new Map(), eventsPerWorld: new Map() };
   if (!a) return empty;
