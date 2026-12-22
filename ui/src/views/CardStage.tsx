@@ -91,7 +91,9 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
 
   /* 手指 */
   const g = useRef<{ id: number; x: number; y: number; t: number; px: number; vx: number; pt: number; r: DOMRect; moved: boolean } | null>(null);
+  const spent = useRef(false); // 这一下已经用来翻面了：随后补来的点击别再落到背面的头像上，不然会跳去别人那张
   const down = (e: React.PointerEvent) => {
+    spent.current = false;
     if (!e.isPrimary || dealing || (e.target as HTMLElement).closest('button')) return;
     const r = hand.current!.getBoundingClientRect();
     g.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, px: e.clientX, vx: 0, pt: e.timeStamp, r, moved: false };
@@ -123,7 +125,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     s.held = false;
     const dx = e.clientX - h.x;
     s.x.to = s.y.to = s.rx.to = s.ry.to = 0; s.on.to = 0.2;
-    if (!h.moved && e.type === 'pointerup' && e.timeStamp - h.t < 500) return flip();
+    if (!h.moved && e.type === 'pointerup' && e.timeStamp - h.t < 500) { spent.current = true; return flip(); }
     const go = Math.abs(dx) > h.r.width * 0.32 || (Math.abs(h.vx) > 0.5 && Math.abs(dx) > 24 && Math.sign(h.vx) === Math.sign(dx)) ? -Math.sign(dx) : 0;
     if (go && e.type === 'pointerup' && ids[i + go]) toss(go); else kick();
   };
@@ -200,7 +202,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   const open = () => { const id = ids[i]; openDeck(null); openRecord('characters', id); };
   return (
     <>
-      <div ref={table} className="cs-table" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <div ref={table} className="cs-table" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={(e) => { if (spent.current) { spent.current = false; e.stopPropagation(); } }}>
         {[2, 1].map((k) => ids[i + k] && <div key={k} className="cs-under" style={{ ['--k' as string]: k }} aria-hidden="true"><i className="blankback" /></div>)}
         <div className="cs-slot"><div ref={hand} className="cs-hand">{c && <Face key={c.id} a={a} c={c} no={i + 1} onOpen={open} onWho={(id) => { const to = ids.indexOf(id); if (to >= 0) jump(to); }} />}</div></div>
       </div>

@@ -7,10 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { bundleText } from './textzoom.mjs';
 
-// 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时
+// 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
+// 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
+const HEAVY = ['big', 'space'];
 if (!PART) {
-  const parts = ['space', 'big', 'edit', 'sort', 'group', 'photo', 'cards', 'things', 'shelf'], runs = [];
+  const runs = [];
   const run = (part) => new Promise((ok) => {
     let out = '';
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
@@ -18,7 +20,9 @@ if (!PART) {
     c.stderr.on('data', (x) => { out += x; });
     c.on('close', (code) => ok({ code, out }));
   });
-  await Promise.all(Array.from({ length: 4 }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
+  const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
+  await all(['shelf', 'cards', 'things', 'edit', 'photo', 'sort', 'group'], 4);
+  await all([...HEAVY], 1);
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
 }
@@ -125,7 +129,8 @@ function rpc(r, name, b) {
 }
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
-const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] }); // 纵览要用显卡，没有显卡就让浏览器自己算
+const GL = HEAVY.includes(PART), PATIENCE = GL ? 4 : 2; // 打包机慢：多等一会儿，条件一满足就往下走，不耽误快的机器
+const browser = await chromium.launch({ args: GL ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [] }); // 纵览要用显卡，没有显卡就让浏览器自己算
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOT ? 2 : 1, isMobile: true, hasTouch: true, locale: 'zh-CN' });
 await ctx.route('**/*', async (r) => {
   const req = r.request(), u = new URL(req.url()), method = req.method();
@@ -178,14 +183,14 @@ await ctx.route('**/*', async (r) => {
 await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () => false, Plugins: {} }; });
 
 const page = await ctx.newPage();
-page.setDefaultTimeout(6000);
+page.setDefaultTimeout(6000 * PATIENCE);
 const errors = [];
 page.on('requestfailed', (q) => dropped.add(q));
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_/.test(m.text())) errors.push('console: ' + m.text()); });
 const settle = (ms) => page.waitForTimeout(ms);
 const shot = (name) => (SHOT ? page.screenshot({ path: path.join(SHOT, name + '.png') }) : null);
-const until = (f, arg, ms = 5000) => page.waitForFunction(f, arg, { timeout: ms }).then(() => true, () => false);
+const until = (f, arg, ms = 5000) => page.waitForFunction(f, arg, { timeout: ms * PATIENCE }).then(() => true, () => false);
 const texts = (sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.textContent.trim()), sel);
 const toast = (re) => until((s) => new RegExp(s).test(document.querySelector('.toast .toast-in')?.textContent || ''), re.source);
 const back = () => page.evaluate(() => window.__MI_SHELL__.back());
@@ -673,8 +678,18 @@ check('动效关闭：没有飞来飞去的东西', !(await page.$('.flight, .bu
 await page.click('.rhead-face'); await page.waitForSelector('dialog.cardstage[open] .cs-card'); await settle(200);
 await page.click('.cs-foot [aria-label="下一位"]'); await settle(150);
 check('动效关闭：鉴赏里换人正常', (await who()) !== 'c01' && !(await page.$('.tossed')), await who());
-await tap(hand.x, hand.t + 90); await settle(200);
-check('动效关闭：点一下立刻翻过去', Math.abs((await angle()) - 180) < 3, await angle());
+await page.evaluate(() => { // 一帧一帧记下角度：没有一帧停在半路，才叫“立刻”
+  const seen = window.__turn = new Set(), look = () => { seen.add(Math.round(Number(document.querySelector('.cs-hand')?.style.transform.match(/rotateY\(([-\d.]+)deg/)?.[1] || 0))); requestAnimationFrame(look); };
+  look();
+});
+await tap(hand.x, hand.t + 90); await until(() => [...window.__turn].some((d) => Math.abs(d - 180) < 3));
+const turned = await page.evaluate(() => [...window.__turn]);
+check('动效关闭：点一下立刻翻过去', turned.some((d) => Math.abs(d - 180) < 3) && !turned.some((d) => d > 3 && d < 177), turned.join(' '));
+const same = await who(); await settle(300);
+check('动效关闭：翻面那一下不会顺手点到背面的头像', Math.abs((await angle()) - 180) < 3 && (await who()) === same && same !== 'c01', (await angle()) + ' ' + (await who()));
+const tie = await page.$('.cs-hand .cs-tie');
+if (tie) { await tie.click(); await settle(200); }
+check('动效关闭：再点背面的头像，才换成那个人', !!tie && (await who()) !== same, await who());
 },
 
 /* ---------- 6 世界线、时间线、关系、项目、参考图 ---------- */
