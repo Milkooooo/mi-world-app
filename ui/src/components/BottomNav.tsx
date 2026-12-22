@@ -16,18 +16,21 @@ export function BottomNav() {
   // 搜索、项目主页不在底栏里：胶囊停在上一个栏目上，但变淡
   const stack = useMi((s) => s.stack);
   const lit = [...stack].reverse().find((r) => TABS.some((t) => t.page === r.page))?.page || 'home';
-  const i = TABS.findIndex((t) => t.page === lit);
-  const exact = page === lit;
+  // 纵览模式里，底栏换的是场景，不是页面
+  const view = useMi((s) => s.overview), openOverview = useMi((s) => s.openOverview);
+  const now = view?.kind || page;
+  const i = TABS.findIndex((t) => t.page === (view?.kind || lit));
+  const exact = !!view || page === lit;
   return (
     <nav className="bottom" aria-label="主导航" style={{ ['--tab' as string]: i }}>
       <span className={'nav-pill' + (exact ? '' : ' faint')} aria-hidden="true" />
       {TABS.map((t) => (
         <button
           key={t.page}
-          className={'nav' + (page === t.page ? ' active' : '')}
+          className={'nav' + (now === t.page ? ' active' : '')}
           data-go={PAGE_ID[t.page]}
-          aria-current={page === t.page ? 'page' : undefined}
-          onClick={() => go(t.page, undefined, { root: true })}
+          aria-current={now === t.page ? 'page' : undefined}
+          onClick={() => { if (!view) go(t.page, undefined, { root: true }); else if (view.kind !== t.page) openOverview({ kind: t.page as NonNullable<typeof view>['kind'], pid: view.pid }); }}
         >
           <span className="nav-icon"><Icon name={t.icon} size={22} /></span>
           <b>{t.label}</b>

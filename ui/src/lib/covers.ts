@@ -92,3 +92,12 @@ export function useCover(owner: string, imageId: string | undefined): string | n
   useEffect(() => { if (key && !previews.has(key)) { queue.add(key); void run(); } }, [key]);
   return src;
 }
+/** 不在 React 里用的那种（纵览模式的画布）：报上要哪些图，拿到一张告诉一声；返回的函数用来取消 */
+export function watchCovers(owner: string, ids: string[], got: (imageId: string, src: string) => void): () => void {
+  const rest = new Set(ids);
+  const look = () => { for (const id of rest) { const src = previews.get(owner + '/' + id); if (src) { rest.delete(id); got(id, src); } } };
+  look();
+  for (const id of rest) queue.add(owner + '/' + id);
+  if (rest.size) void run();
+  return subscribe(look);
+}

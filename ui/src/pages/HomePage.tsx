@@ -5,6 +5,7 @@ import { displayNameOf } from '../data/session';
 import type { Project } from '../data/types';
 import { monogram, openBackfill, projectCounts, projectHue, projectLabel, quickTerms, withUserOrder } from '../lib/derive';
 import { recentSearches, rememberSearch } from '../lib/recent';
+import { LookAround } from '../scene/Overview';
 import { useMi } from '../store';
 import { Shelf } from '../views/Shelf';
 import { SortButton, SortGrid } from '../views/Sortable';
@@ -52,6 +53,7 @@ export function HomePage() {
         <div className="hero-star" aria-hidden="true">✧</div>
         <SplitTitle text="今天，翻开哪个世界？" delay={80} />
         <p className="hero-note">把灵感收好，让每一个故事都有迹可循。</p>
+        <LookAround kind="home" />
         <form className="search" onSubmit={(e) => { e.preventDefault(); search(q); }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜人物、剧情、CP、伏笔、台词、设定……" aria-label="搜索档案" />
           <button className="primary" type="submit">搜</button>

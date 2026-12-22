@@ -85,7 +85,7 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
   const measure = (): Slot[] => {
     const els = kids(), g = live!, base = els[0]?.offsetParent as HTMLElement | null;
     const r = (base || document.body).getBoundingClientRect();
-    const left = r.left + (base?.clientLeft || 0), top = r.top + (base?.clientTop || 0) + (base === g.scroller ? 0 : g.scroller.scrollTop);
+    const left = r.left + (base?.clientLeft || 0) - (base === box ? box.scrollLeft : 0), top = r.top + (base?.clientTop || 0) + (base === g.scroller ? 0 : g.scroller.scrollTop);
     return hooks.ids().map((_, i) => ({ l: left + els[i].offsetLeft, t: top + els[i].offsetTop, w: els[i].offsetWidth, h: els[i].offsetHeight }));
   };
 
@@ -168,6 +168,11 @@ export function attachSort(box: HTMLElement, hooks: SortHooks): () => void {
     const top = r.top + (page ? 118 : 70), bottom = Math.min(r.bottom, innerHeight) - (page ? 130 : 60);
     const v = g.y < top ? -Math.min(16, (top - g.y) / 6) : g.y > bottom ? Math.min(16, (g.y - bottom) / 6) : 0;
     if (v) { const was = g.scroller.scrollTop; g.scroller.scrollTop += v; if (g.scroller.scrollTop !== was) track(); }
+    // 横着一排的（时间线胶片）：拖到左右边上，往那边滚
+    if (live && box.scrollWidth > box.clientWidth + 4) {
+      const b = box.getBoundingClientRect(), side = g.x < b.left + 46 ? -(b.left + 46 - g.x) / 5 : g.x > b.right - 46 ? (g.x - b.right + 46) / 5 : 0;
+      if (side) { const was = box.scrollLeft; box.scrollLeft += Math.max(-11, Math.min(11, side)); if (box.scrollLeft !== was) track(); }
+    }
     if (live) live.raf = requestAnimationFrame(edge);
   }
 

@@ -1,19 +1,18 @@
-// 可复用的列表：人物墙、世界线分组、时间线泳道、CP 墙。全局页和项目页共用。
+// 可复用的列表：人物墙、世界线分组、CP 墙（时间线在 views/timeline）。全局页和项目页共用。
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import type { Archive, Character, Relationship, Row, TimelineEvent, World } from '../data/types';
+import type { Archive, Character, Relationship, Row, World } from '../data/types';
 import { projectLabel, projectRank, projectsInOrder, withUserOrder } from '../lib/derive';
 import { findFactions } from '../lib/factions';
 import { titleOf } from '../lib/format';
-import { pname, rowsOf, storyOrder, WORLD_GROUPS, worldGroupKey } from '../lib/lookup';
+import { pname, rowsOf, WORLD_GROUPS, worldGroupKey } from '../lib/lookup';
 import { deckOf } from '../lib/people';
 import { loadFolds, saveFolds } from '../lib/personal';
 import { useProgressive, useWarm } from '../lib/progressive';
 import { hintFlip } from '../motion/feel';
 import { motionLevel } from '../motion/level';
 import { useMi } from '../store';
-import { CharacterCard, EventCard, RelationshipCard, WorldCard } from './cards';
-import { orderLabel } from './details';
+import { CharacterCard, RelationshipCard, WorldCard } from './cards';
 import { hasOrder, SortBar, SortButton, SortGrid, type Bunch, type Scope } from './Sortable';
 
 export function ProjectSelect({ value, onChange, label = '世界项目' }: { value: string; onChange: (v: string) => void; label?: string }) {
@@ -122,7 +121,7 @@ export function PeopleGrid({ projectId, q }: { projectId: string; q: string }) {
 }
 
 /** 混着好几个项目时，可以一键选中其中一个项目的 */
-function byProject(a: Archive | null, rows: Row[]): Bunch[] {
+export function byProject(a: Archive | null, rows: Row[]): Bunch[] {
   const m = new Map<string, string[]>();
   for (const r of rows) { const k = pname(a, r.project_id); (m.get(k) || m.set(k, []).get(k)!).push(String(r.id)); }
   return [...m].map(([label, ids]) => ({ label, ids }));
@@ -152,56 +151,6 @@ export function WorldGroups({ projectId }: { projectId: string }) {
         );
       })}
     </>
-  );
-}
-
-const LANE_PAGE = 30;
-
-export function TimelineLanes({ projectId, worldId }: { projectId: string; worldId: string }) {
-  const a = useMi((s) => s.archive);
-  useMi((s) => s.sortRev);
-  const events = rowsOf<TimelineEvent>(a, 'timeline_events').filter((e) => (projectId === 'all' || e.project_id === projectId) && (worldId === 'all' || e.world_id === worldId));
-  const all = projectId === 'all', rank = projectRank(a), used = new Set(events.map((e) => e.world_id));
-  const scope = { type: 'worlds', key: all ? 'timeline-all' : 'timeline-' + projectId };
-  const worlds = withUserOrder(rowsOf<World>(a, 'worlds').filter((w) => used.has(w.id)), a?.sortPrefs, 'worlds', scope.key, (w) => rank(w.project_id) + w.name);
-  const loose = events.filter((e) => !e.world_id);
-  const shown = useProgressive(worlds.length, 1, 2);
-  if (!events.length) return <Empty>当前筛选没有剧情节点</Empty>;
-  return (
-    <>
-      <p className="notice small">正史、番外和 IF 分栏显示；顺序为空的节点写“顺序待定”，不拿文件日期冒充剧情时间。长按节点可以拖动，只改这里看到的先后。</p>
-      {worldId === 'all' && worlds.length > 1 && (
-        <SortBar left={worlds.length + ' 条世界线'}>
-          <SortButton scope={scope} title="世界线的先后" label="哪条线在前" items={() => worlds.map((w) => ({ id: w.id, name: w.name, sub: [all && pname(a, w.project_id), w.world_kind].filter(Boolean).join(' · ') }))} bunches={all ? () => byProject(a, worlds) : undefined} />
-        </SortBar>
-      )}
-      {worlds.slice(0, shown).map((w) => <Lane key={w.id} w={w} rows={events.filter((e) => e.world_id === w.id)} />)}
-      {loose.length > 0 && shown >= worlds.length && <Lane w={{ id: 'unassigned', name: '世界尚未确定', project_id: projectId === 'all' ? null : projectId } as World} rows={loose} />}
-    </>
-  );
-}
-
-function Lane({ w, rows }: { w: World; rows: TimelineEvent[] }) {
-  const a = useMi((s) => s.archive);
-  useMi((s) => s.sortRev);
-  const scope = w.id === 'unassigned' ? null : { type: 'timeline_events', key: String(w.id) };
-  const [shown, setShown] = useState(LANE_PAGE);
-  const ordered = withUserOrder(rows, a?.sortPrefs, 'timeline_events', String(w.id), (e) => storyOrder(e));
-  return (
-    <section className="lane" data-world={w.id}>
-      <div className="lane-head">
-        <div>
-          <div className="kind">{pname(a, w.project_id)}{w.world_kind ? ' · ' + w.world_kind : ''}</div>
-          <h2>{w.name}</h2>
-        </div>
-        <div className="lane-tools">
-          <span className="pill">{ordered.length} 个节点</span>
-          {scope && ordered.length > 1 && <SortButton scope={scope} title={w.name + '的节点'} items={() => ordered.map((e) => ({ id: e.id, name: e.title, sub: orderLabel(e) }))} />}
-        </div>
-      </div>
-      <SortGrid scope={scope} rows={ordered} shown={shown} className="lane-list" render={(e) => <EventCard key={e.id} e={e} />} />
-      {ordered.length > shown && <button className="wide more" onClick={() => setShown(shown + LANE_PAGE * 2)}>再展开 {Math.min(LANE_PAGE * 2, ordered.length - shown)} 个（还剩 {ordered.length - shown}）</button>}
-    </section>
   );
 }
 

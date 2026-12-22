@@ -1,19 +1,22 @@
 // 项目主页：每个世界项目一间自己的档案室。
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { m } from 'motion/react';
 import { Value } from '../components/Fields';
 import { Icon } from '../components/Icon';
-import type { Project, Row, World } from '../data/types';
+import type { Project, World } from '../data/types';
 import { monogram, projectCounts, projectHue, projectLabel } from '../lib/derive';
 import { preview } from '../lib/format';
 import { isMainWorld, rowBy, rowsOf, wname } from '../lib/lookup';
 import { motionLevel } from '../motion/level';
+import { LookAround } from '../scene/Overview';
 import { useMi } from '../store';
 import { useRoute } from '../route';
-import { CPGrid, PeopleGrid, TimelineLanes, WorldGroups } from '../views/lists';
+import { CPGrid, PeopleGrid, WorldGroups } from '../views/lists';
+import { TimelineLanes } from '../views/timeline';
 import { StarMap, warmStarMap } from '../views/StarMap';
 import { graphOf } from '../lib/graph';
 import { RecordRow } from '../views/RecordLink';
+import { SECTIONS, TableSection } from './ArchivePage';
 import { WorldSelect } from './TimelinePage';
 
 const TABS = [
@@ -55,6 +58,7 @@ export function ProjectPage() {
       <div className="project-hero" style={{ ['--project-hue' as string]: projectHue(p) }}>
         <div className="project-sigil" aria-hidden="true">{monogram(projectLabel(p))}</div>
         <div className="kind">WORLD STUDIO · 专属档案室</div>
+        <LookAround kind="worlds" pid={p.id} />
         <h1>{projectLabel(p)}</h1>
         <p className="muted small">{p.current_checkpoint || '当前进度尚未单独标记'}</p>
         <div className="project-mini-stats">
@@ -77,8 +81,8 @@ export function ProjectPage() {
         {tab === 'map' && <MapTab p={p} />}
         {tab === 'timeline' && (
           <>
-            <div className="filters"><WorldSelect projectId={p.id} value={world} onChange={setWorld} /></div>
-            <TimelineLanes projectId={p.id} worldId={world} />
+            <div className="filters with-look"><WorldSelect projectId={p.id} value={world} onChange={setWorld} /><LookAround kind="timeline" pid={p.id} /></div>
+            <TimelineLanes key={world} projectId={p.id} worldId={world} onWorld={setWorld} />
           </>
         )}
         {tab === 'people' && (
@@ -94,7 +98,7 @@ export function ProjectPage() {
           </>
         )}
         {tab === 'worlds' && <WorldGroups projectId={p.id} />}
-        {tab === 'archive' && <Cabinet p={p} />}
+        {tab === 'archive' && <Cabinet key={p.id} p={p} />}
       </div>
     </>
   );
@@ -166,23 +170,33 @@ function Overview({ p, onJump }: { p: Project; onJump: (t: Tab) => void }) {
   );
 }
 
-const CABINET: [string, string][] = [['plot_threads', '伏笔'], ['chapters', '章节'], ['memories', '文字记载'], ['lore_entities', '设定'], ['quotes', '台词'], ['writing_rules', '写作规则'], ['setting_overrides', '设定覆盖'], ['patch_notes', '章节补丁']];
+const CABINET: [string, string][] = [['threads', '伏笔'], ['chapters', '章节'], ['memories', '文字记载'], ['lore', '设定'], ['quotes', '台词'], ['rules', '写作规则'], ['overrides', '设定覆盖'], ['patches', '章节补丁']];
 
-/** 资料柜：先列出这个项目的伏笔和各类资料；完整的档案馆分区在下一步（M3）搬过来。 */
+/** 资料柜：一只八个抽屉的柜子。点哪个，哪个就拉出来，里面的卡片摊在下面的托盘里。 */
 function Cabinet({ p }: { p: Project }) {
   const a = useMi((s) => s.archive);
-  const [open, setOpen] = useState<string>('plot_threads');
-  const rows = (t: string) => rowsOf(a, t).filter((r: Row) => r.project_id === p.id);
+  const count = useMemo(() => Object.fromEntries(CABINET.map(([k]) => [k, rowsOf(a, SECTIONS[k].table!).filter((r) => r.project_id === p.id).length])), [a, p.id]);
+  const [open, setOpen] = useState(() => (CABINET.find(([k]) => count[k]) || CABINET[0])[0]);
+  const total = CABINET.reduce((n, [k]) => n + count[k], 0), table = SECTIONS[open].table!;
   return (
     <>
-      <div className="chips cabinet-tabs">
-        {CABINET.map(([t, label]) => <button key={t} className={'chip' + (open === t ? ' on' : '')} onClick={() => setOpen(t)}>{label} {rows(t).length}</button>)}
+      <div className="cab-top"><span className="muted small">八个抽屉，一共 {total} 份</span><LookAround kind="archive" pid={p.id} /></div>
+      <div className="cabinet">
+        <div className="chest" role="tablist" aria-label="资料柜的抽屉">
+          {CABINET.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={open === k} data-cab={k} className={'cdrawer' + (open === k ? ' out' : '') + (count[k] ? '' : ' bare')} onClick={() => setOpen(k)}>
+              <span className="cd-in" aria-hidden="true"><i /><i /><i /></span>
+              <span className="cd-front">
+                <span className="cd-plate"><b>{label}</b><small>{count[k]}</small></span>
+                <i className="cd-pull" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
+        <div className="cab-tray" role="tabpanel" key={open} aria-label={CABINET.find(([k]) => k === open)![1]} style={{ ['--from' as string]: CABINET.findIndex(([k]) => k === open) % 4 }}>
+          <TableSection table={table} pid={p.id} tabs />
+        </div>
       </div>
-      <div className="rrows">
-        {rows(open).slice(0, 80).map((r) => <RecordRow key={String(r.id)} table={open} row={r} kind={String(r.thread_status || r.status || r.chapter_type || r.memory_type || r.entity_type || '')} sub={preview(r.summary || r.detail || r.raw_text || r.patch_detail || r.rule_text || r.quote_text || r.description, 70)} />)}
-        {!rows(open).length && <div className="empty">这一格还空着</div>}
-      </div>
-      {rows(open).length > 80 && <p className="muted small">先列出前 80 条，完整检索在档案馆（正在搬家）。</p>}
     </>
   );
 }

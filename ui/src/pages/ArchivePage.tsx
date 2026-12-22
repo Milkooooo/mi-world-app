@@ -12,6 +12,7 @@ import { useProgressive } from '../lib/progressive';
 import { rowLower } from '../lib/search';
 import { Counter } from '../motion/anime';
 import { useRoute } from '../route';
+import { LookAround } from '../scene/Overview';
 import { useMi } from '../store';
 import { ChangeList, HistoryList } from '../views/archive';
 import { Empty, ProjectSelect } from '../views/lists';
@@ -66,7 +67,7 @@ function Overview() {
   const open = (k: string) => (k === 'settings' ? setSettingsOpen(true) : go('archive', { section: k }));
   return (
     <>
-      <div className="head"><div><div className="eyebrow">ARCHIVE</div><h1>档案馆</h1><p className="muted small head-note">故事、人物、设定，分好了抽屉。</p></div></div>
+      <div className="head"><div><div className="eyebrow">ARCHIVE</div><h1>档案馆</h1><p className="muted small head-note">故事、人物、设定，分好了抽屉。</p></div><LookAround kind="archive" /></div>
       <button className="archive-search" onClick={() => setSearchOpen(true)}>
         <Icon name="search" size={18} />
         <span>记得几个字，就从这里找…</span>
@@ -133,21 +134,34 @@ function filterRows(a: Archive | null, table: string, f: { project: string; worl
     (!f.q || rowLower(r).includes(f.q)));
 }
 
-function TableSection({ table }: { table: string }) {
+/** 这份资料归在哪一签下：“全文索引 · E”这种只认前半截 */
+const sortOf = (table: string, r: Row) => String((table === 'plot_threads' ? r.thread_status || r.status : table === 'setting_overrides' || table === 'patch_notes' ? r.status : r.memory_type || r.chapter_type || r.entity_type || r.quote_kind || r.rule_scope || r.source_type) || '').split(' · ')[0].trim();
+
+/** pid：只看这个项目的（项目页的资料柜）；tabs：按种类插几枚索引签 */
+export function TableSection({ table, pid, tabs }: { table: string; pid?: string; tabs?: boolean }) {
   const a = useMi((s) => s.archive);
-  const [project, setProject] = useState('all');
+  const [project, setProject] = useState(pid || 'all');
+  const [sort, setSort] = useState('');
   const [world, setWorld] = useState('all');
   const [source, setSource] = useState('all');
   const [q, setQ] = useState('');
   const [more, setMore] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const dq = useDeferredValue(q.trim().toLocaleLowerCase());
-  const rows = useMemo(() => filterRows(a, table, { project, world, source, q: dq }), [a, table, project, world, source, dq]);
+  const found = useMemo(() => filterRows(a, table, { project, world, source, q: dq }), [a, table, project, world, source, dq]);
+  const sorts = useMemo(() => {
+    if (!tabs) return [];
+    const by = new Map<string, number>();
+    for (const r of found) { const k = sortOf(table, r); if (k) by.set(k, (by.get(k) || 0) + 1); }
+    return [...by].sort((x, y) => y[1] - x[1]).slice(0, 9);
+  }, [found, table, tabs]);
+  const picked = sorts.some(([k]) => k === sort) ? sort : '';
+  const rows = useMemo(() => (picked ? found.filter((r) => sortOf(table, r) === picked) : found), [found, picked, table]);
   const worlds = rowsOf(a, 'worlds').filter((w) => project === 'all' || w.project_id === project);
   const sources = rowsOf(a, 'sources').filter((s) => project === 'all' || s.project_id === project);
   const shown = useProgressive(Math.min(rows.length, limit), 10);
-  const active = [project, world, source].filter((x) => x !== 'all').length;
-  const reset = () => { setProject('all'); setWorld('all'); setSource('all'); setQ(''); setLimit(PAGE); };
+  const active = [pid ? 'all' : project, world, source].filter((x) => x !== 'all').length;
+  const reset = () => { setProject(pid || 'all'); setWorld('all'); setSource('all'); setQ(''); setLimit(PAGE); };
   const terms = dq ? [dq] : [];
 
   return (
@@ -161,7 +175,7 @@ function TableSection({ table }: { table: string }) {
       </div>
       {more && (
         <div className="filters">
-          <ProjectSelect value={project} onChange={(v) => { setProject(v); setWorld('all'); setSource('all'); setLimit(PAGE); }} />
+          {!pid && <ProjectSelect value={project} onChange={(v) => { setProject(v); setWorld('all'); setSource('all'); setLimit(PAGE); }} />}
           <select value={world} onChange={(e) => { setWorld(e.target.value); setLimit(PAGE); }} aria-label="世界线">
             <option value="all">全部世界</option>
             {worlds.map((w) => <option key={String(w.id)} value={String(w.id)}>{titleOf(w)}</option>)}
@@ -175,8 +189,13 @@ function TableSection({ table }: { table: string }) {
           {(active > 0 || q) && <button className="textbtn" onClick={reset}>清除筛选</button>}
         </div>
       )}
+      {sorts.length > 1 && (
+        <div className="sigtabs" role="group" aria-label="按种类看">
+          {[['', found.length] as const, ...sorts].map(([k, c]) => <button key={k} className={picked === k ? 'on' : ''} aria-pressed={picked === k} onClick={() => { setSort(k); setLimit(PAGE); }}>{k || '全部'}<small>{c}</small></button>)}
+        </div>
+      )}
       <p className="muted small count-line">{rows.length} 份{dq || active ? '（已筛选）' : ''}</p>
-      <div className="stack archive-list">
+      <div className="stack archive-list" key={picked}>
         {rows.slice(0, shown).map((r) => <ArchiveCard key={String(r.id)} table={table} row={r} terms={terms} />)}
         {!rows.length && <Empty>{dq || active ? '没有符合条件的档案' : '这一类还没有档案'}</Empty>}
       </div>

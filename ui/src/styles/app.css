@@ -391,7 +391,6 @@ select { appearance: none; -webkit-appearance: none; padding-right: 30px;
 .shortcut b { font: 700 calc(22px * var(--hz, 1))/1.2 var(--serif); color: var(--a); }
 .shortcut span { font-weight: 700; font-size: 14px; }
 .shortcut small { color: var(--m); font-size: 11px; }
-.cabinet-tabs { margin-bottom: 10px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* 列表行 */

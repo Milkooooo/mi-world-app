@@ -3,6 +3,8 @@ import { App } from './App';
 import { RootBoundary } from './components/RootBoundary';
 import './styles/app.css';
 import './styles/cards.css';
+import './styles/shelves.css';
+import './styles/scene.css';
 
 function mount() {
   let el = document.getElementById('miApp');

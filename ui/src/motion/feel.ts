@@ -178,7 +178,7 @@ function move(e: PointerEvent) {
   const dx = e.clientX - h.x0, dy = e.clientY - h.y0;
   if (h.mode !== 'flip') {
     if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return drop(false);
-    if (h.el.dataset.flip && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+    if (h.el.dataset.flip && h.el.dataset.flat === undefined && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) {
       clearTimeout(h.timer);
       h.mode = 'flip';
       const l = live(h.el);

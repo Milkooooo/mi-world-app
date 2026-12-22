@@ -1,22 +1,24 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|big]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|big|shelf|space]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import { bundleText } from './textzoom.mjs';
 
-// 几段互不相干，各开一个浏览器同时跑
+// 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时
 const PART = process.argv[2];
 if (!PART) {
-  const runs = await Promise.all(['edit', 'sort', 'group', 'photo', 'cards', 'things', 'big'].map((part) => new Promise((ok) => {
+  const parts = ['space', 'big', 'edit', 'sort', 'group', 'photo', 'cards', 'things', 'shelf'], runs = [];
+  const run = (part) => new Promise((ok) => {
     let out = '';
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
     c.stdout.on('data', (x) => { out += x; });
     c.stderr.on('data', (x) => { out += x; });
     c.on('close', (code) => ok({ code, out }));
-  })));
+  });
+  await Promise.all(Array.from({ length: 4 }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
 }
@@ -51,6 +53,7 @@ if (PART === 'big') { // 字大、话又长：最容易撑破卡片
   DB.characters.forEach((c, i) => { if (i % 2 === 0) { c.role_label = '灯塔的守夜人；港口巡逻队总队长；北山学院第一届学生；谁也没见过的那个人'; c.base_profile = '在灯塔值夜的人，左手有一道旧伤，说话很轻，喜欢把旧信按潮汐排好，从不解释为什么。'; } });
   DB.timeline_events.forEach((e) => { e.objective_time_label = '只确认了这条分支里的先后；它在正史里的准确位置还没有定下来'; e.title = '很长很长的节点标题，要折成两行才放得下'; });
   DB.plot_threads = [{ id: 't1', project_id: 'p1', title: '对岸回应的人是谁', detail: '第一章结尾闪了三下的灯，还没有交代。', status: '前面已经铺好了，等着往下推进；这里的状态也可能写得很长很长', thread_type: '伏笔' }];
+  DB.chapters = Array.from({ length: 24 }, (_, i) => ({ id: 'ch' + i, project_id: 'p1', world_id: 'w1', title: `第${i + 1}章 标题也很长很长，书脊上写不下就省掉`, chapter_type: '番外短篇', story_order: i, summary: '灯塔的灯闪了三下，有人在对岸回应。' }));
 }
 if (PART === 'cards' || PART === 'things') {
   const ties = [['c01', 'c02', 'cp'], ['c01', 'c03', '宿敌'], ['c04', 'c01', '搭档']];
@@ -61,6 +64,13 @@ if (PART === 'cards' || PART === 'things') {
   DB.character_world_presence = [{ id: 'p1', character_id: 'c01', world_id: 'w1', project_id: 'p1' }];
   DB.event_characters = [{ event_id: 'e1', character_id: 'c01' }, { event_id: 'e2', character_id: 'c01' }];
   DB.quotes = [{ id: 'q1', project_id: 'p1', speaker: '角色01', quote_text: '灯还亮着，我就还在。' }];
+}
+if (PART === 'shelf' || PART === 'space') { // 时间线胶片、资料柜、纵览：每样都多放一些
+  DB.worlds[1].parent_world_id = 'w1'; DB.worlds[0].world_kind = '正史';
+  DB.timeline_events = [...Array.from({ length: 40 }, (_, i) => ['w1', i + 1]), ...[1, 2, 3, 4].map((i) => ['w2', i])].map(([w, i]) => ({ id: (w === 'w1' ? 'e' : 'f') + i, project_id: 'p1', world_id: w, title: '节点 ' + i, story_order: i, summary: '节点 ' + i + ' 的摘要', location_name: '灯塔' }));
+  DB.event_characters = [1, 2, 3, 4, 5, 6].map((i) => ({ event_id: 'e1', character_id: 'c0' + i }));
+  DB.chapters = Array.from({ length: 36 }, (_, i) => ({ id: 'ch' + i, project_id: i < 34 ? 'p1' : 'p2', world_id: 'w1', title: `第${i + 1}章 潮声`, chapter_type: i % 3 ? '正史章节' : '番外', story_order: i, summary: '灯塔的灯闪了三下，有人在对岸回应。' }));
+  DB.plot_threads = [{ id: 't1', project_id: 'p1', title: '对岸回应的人是谁', detail: '还没有交代。', thread_status: '未回收' }];
 }
 const VIEWS = {
   v_character_reference_index: () => DB.character_reference_images.filter((r) => !r.archived),
@@ -115,7 +125,7 @@ function rpc(r, name, b) {
 }
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] }); // 纵览要用显卡，没有显卡就让浏览器自己算
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOT ? 2 : 1, isMobile: true, hasTouch: true, locale: 'zh-CN' });
 await ctx.route('**/*', async (r) => {
   const req = r.request(), u = new URL(req.url()), method = req.method();
@@ -200,6 +210,14 @@ async function swipe(sel, dir = 1, { far = 0.6, drop = true } = {}) {
   for (let i = 1; i <= 8; i++) { await touch('touchMove', a + ((z - a) * i) / 8, b.y + i * 0.4); await settle(16); }
   if (drop) await touch('touchEnd');
 }
+/** 在纵览画面里点一样东西：不写编号就点离屏幕中间最近、正对着人的那个 */
+const tapScene = async (id) => {
+  const s = await page.evaluate((id) => {
+    const all = window.__miScene.probe().spots || [], ok = all.filter((s) => s.x > 40 && s.x < innerWidth - 40 && s.y > 150 && s.y < innerHeight - 170 && (s.front === undefined || s.front > 0.8));
+    return id ? all.find((s) => s.id === id) : ok.sort((a, b) => Math.hypot(a.x - innerWidth / 2, a.y - innerHeight / 2) - Math.hypot(b.x - innerWidth / 2, b.y - innerHeight / 2))[0];
+  }, id);
+  if (s) await page.touchscreen.tap(s.x, s.y); else check('画面里有东西可点', false, id || '');
+};
 const has = (sel, cls) => page.evaluate(([s, c]) => !!document.querySelector(s)?.classList.contains(c), [sel, cls]);
 /** 都停稳了：没有还在动的卡、飞着的替身、没散的粒子 */
 const calm = () => until(() => !document.querySelector('.feeling, .flight, .burst, .landing, .ink, .tossed'), null, 6000);
@@ -749,14 +767,15 @@ async big() {
 const nav = async (id, ms = 700) => { await page.click(`.bottom .nav[data-go="${id}"]`); await settle(ms); };
 check('量出了字号放大的倍数', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tz').trim() === '1.4' && document.documentElement.hasAttribute('data-big-text')));
 const burst = () => page.evaluate(() => {
-  const out = [], root = document.querySelector('dialog[open]') || document.querySelector('.page.active');
+  const out = [], root = document.querySelector('dialog[open]') || document.querySelector('.space') || document.querySelector('.page.active');
   const name = (e) => (e.className?.baseVal ?? e.className) + '「' + (e.textContent || '').trim().slice(0, 10) + '」';
   const inScroller = (e) => { for (let p = e.parentElement; p && p !== root; p = p.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) return true; return false; };
   for (const e of [...root.querySelectorAll('*'), ...document.querySelectorAll('.top *, .bottom *')]) {
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) continue;
     if ((r.right > innerWidth + 1 || r.left < -1) && !inScroller(e)) out.push('出屏 ' + name(e));
-    if (!e.matches('.card, .event-card, .panel, .rrow, .shelf-card, .drawer, button:not(.icon)')) continue;
+    if (e.closest('.sc-tags')) continue;
+    if (!e.matches('.card, .event-card, .sc-card, .panel, .rrow, .shelf-card, .drawer, button:not(.icon):not(.cdrawer), .cd-plate')) continue;
     for (const k of e.querySelectorAll('h2, h3, b, p, span, small, .kind, .title, .desc')) {
       if (k.closest('.card-back, [aria-hidden="true"]') || !k.textContent.trim()) continue;
       const q = k.getBoundingClientRect();
@@ -790,6 +809,146 @@ for (const id of ['archivePage', 'peoplePage', 'worldPage', 'homePage']) await n
 await page.click('.page.active .project-card'); await settle(700); await back(); await settle(700);
 check('切页收尾时旧页不会闪回来', (await page.evaluate(() => window.__flash.join())) === '', await page.evaluate(() => window.__flash.join()));
 check('切完只剩一页看得见', (await page.evaluate(() => [...document.querySelectorAll('.page')].filter((e) => getComputedStyle(e).display !== 'none').length)) === 1);
+
+// 纵览的五个场景：标题、按钮、信息卡都得在屏幕里
+await page.click('.hero .lookaround');
+for (const [id, n] of [[null, '宇宙'], ['worldPage', '星系'], ['timelinePage', '时光隧道'], ['peoplePage', '卡牌塔'], ['archivePage', '图书馆']]) {
+  if (id) await page.click(`.bottom .nav[data-go="${id}"]`);
+  await until(() => window.__miScene?.probe().fade === 1 && document.querySelector('.space')); await settle(500); await whole('纵览·' + n);
+  if (id !== 'timelinePage') { await tapScene(); await until(() => document.querySelector('.sc-card')); await settle(400); await whole('纵览·' + n + '的信息卡'); }
+}
+await page.click('.sc-exit');
+},
+
+/* ---------- 8 档案模式的两件大家具：时间线胶片、资料柜 ---------- */
+async shelf() {
+const slide = (k, lane = '') => page.evaluate(([k, lane]) => { const i = document.querySelector(`.page.active ${lane} .scrub input`); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, k); i.dispatchEvent(new Event('input', { bubbles: true })); }, [k, lane]);
+const W1 = '.lane[data-world="w1"]', reel = () => page.evaluate((s) => { const r = document.querySelector('.page.active ' + s + ' .reel'); return { left: r.scrollLeft, n: r.querySelectorAll('.turner').length, all: r.children.length, no: r.parentElement.querySelector('.scrub-no')?.textContent }; }, W1);
+await page.click('.bottom .nav[data-go="timelinePage"]');
+await until(() => document.querySelectorAll('.page.active .reel .turner').length > 8); await settle(700);
+const r0 = await reel();
+check('每条世界线一卷胶片，位置全占好，只画手边几格', (await page.evaluate(() => document.querySelectorAll('.page.active .lane').length)) === 2 && r0.n < 20 && r0.all === 40 && r0.no === '1 / 40', JSON.stringify(r0));
+check('在场的人叠成一排小头像，放不下的写 +几', (await page.evaluate(() => [document.querySelectorAll('[data-event="e1"] .cast .face').length, document.querySelector('[data-event="e1"] .cast em')?.textContent].join())) === '4,+2');
+await swipe('.page.active [data-event="e1"]'); await settle(900);
+const r1 = await reel();
+check('横着划是往后翻，不翻面', r1.left > 200 && !(await page.$('.page.active .turned')) && r1.no !== '1 / 40', JSON.stringify(r1));
+await slide(30, W1); await settle(500);
+const r2 = await reel(), x31 = await page.evaluate(() => document.querySelector('[data-event="e31"]')?.offsetLeft - document.querySelector('.page.active .lane[data-world="w1"] .reel').scrollLeft);
+check('拨滑杆直接到第 31 格', r2.no === '31 / 40' && Math.abs(x31 - 15) < 3, JSON.stringify([r2, x31]));
+await shot('m8-1-reel');
+await page.evaluate(() => document.querySelector('.page.active').classList.add('stashed')); await settle(300); await page.evaluate(() => document.getElementById('timelinePage').classList.remove('stashed')); await settle(400); // 上面盖了别的页又退回来
+const r3 = await reel(), seen = await page.evaluate(() => { const c = document.querySelector('[data-event="e31"]'); return !!c.querySelector('.turner') && Math.abs(c.getBoundingClientRect().left - 15) < 3; });
+check('盖住再回来，还停在那一格', r3.no === '31 / 40' && seen, JSON.stringify(r3));
+await slide(0, W1); await settle(500);
+const a = await center('.page.active [data-event="e1"]'), b = await center('.page.active [data-event="e2"]');
+await drag(a, { x: b.x, y: b.y }); await settle(200);
+check('胶片里也能长按拖着排', (await order('.page.active ' + W1 + ' .event-card', 'event')).slice(0, 2).join() === 'e2,e1' && DB.timeline_events[0].story_order === 1, (await order('.page.active ' + W1 + ' .event-card', 'event')).slice(0, 3).join());
+await slide(0, W1); await settle(900);
+const c = await center('.page.active [data-event="e2"]');
+await drag(c, { x: 384, y: c.y }, { stay: 900, drop: false });
+check('拖到右边上，胶片自己往后滚', (await reel()).left > 150, JSON.stringify([c, await reel(), !!(await page.$('.sort-ghost'))]));
+await touch('touchEnd'); await settle(400);
+
+/* 只看一条线：竖着读 */
+await page.click('.page.active ' + W1 + ' .lane-turn');
+await until(() => document.querySelector('.page.active .lane.tall .lane-list')); await settle(500);
+check('换成竖着读，只剩这一条', (await page.inputValue('.page.active select[aria-label="世界线"]')) === 'w1' && (await page.evaluate(() => document.querySelectorAll('.page.active .lane').length)) === 1);
+await slide(33); await settle(600);
+const at = await page.evaluate(() => { const bar = document.querySelector('.page.active .scrub').getBoundingClientRect(), card = document.querySelectorAll('.page.active .event-card')[33].getBoundingClientRect(); return { gap: card.top - bar.bottom, bar: bar.top, no: document.querySelector('.page.active .scrub-no').textContent }; });
+check('竖着读也能一下跳到第 34 个，滑杆贴在顶上', at.gap > 0 && at.gap < 30 && at.bar > 40 && at.no === '34 / 40', JSON.stringify(at));
+await shot('m8-2-tall');
+await page.click('.page.active .lane-turn'); await until(() => document.querySelectorAll('.page.active .lane').length === 2);
+check('再点一下回到全部世界线', (await page.inputValue('.page.active select[aria-label="世界线"]')) === 'all');
+
+/* 资料柜 */
+await page.click('.bottom .nav[data-go="homePage"]'); await settle(500);
+await page.click('.page.active .project-card .title:has-text("星海旅人")'); await page.waitForSelector('.page.active [data-project-tab="archive"]'); await settle(900);
+await page.click('[data-project-tab="archive"]'); await page.waitForSelector('.page.active .chest'); await settle(700);
+const out = () => page.evaluate(() => [...document.querySelectorAll('.cdrawer.out')].map((e) => e.dataset.cab).join());
+check('八个抽屉，先拉开第一个有东西的', (await page.evaluate(() => document.querySelectorAll('.cdrawer').length)) === 8 && (await out()) === 'threads' && (await texts('.cab-tray .title')).join() === '对岸回应的人是谁', await out());
+await page.click('[data-cab="chapters"]'); await until(() => document.querySelectorAll('.cab-tray [data-table="chapters"]').length >= 30); await settle(500);
+check('点哪个拉开哪个，只摆这个项目的', (await out()) === 'chapters' && (await texts('.cab-tray .count-line'))[0] === '34 份' && (await texts('[data-cab="chapters"] small'))[0] === '34', (await texts('.cab-tray .count-line'))[0]);
+await shot('m8-3-cabinet');
+await page.click('.sigtabs button:has-text("番外")'); await settle(300);
+check('索引签按种类分', (await texts('.cab-tray .count-line'))[0] === '12 份', (await texts('.cab-tray .count-line'))[0]);
+await page.fill('.cab-tray .filterbar input', '第4章'); await settle(400);
+check('抽屉里能直接搜', (await texts('.cab-tray .title')).join() === '第4章 潮声', (await texts('.cab-tray .title')).join());
+await page.click('.cab-tray .archive-card'); await page.waitForSelector('dialog.record[open]'); check('点卡片打开全文', true); await back(); await settle(300);
+await page.click('[data-cab="quotes"]'); await settle(300);
+check('空抽屉也说一声', /还没有档案/.test((await texts('.cab-tray .empty'))[0] || ''), (await texts('.cab-tray'))[0]);
+},
+
+/* ---------- 9 纵览模式：宇宙、星系、时光隧道、卡牌塔、图书馆 ---------- */
+async space() {
+const sc = () => page.evaluate(() => { const p = window.__miScene?.probe(); if (p) delete p.spots; return p; });
+const ready = (kind) => until((k) => { const p = window.__miScene?.probe(); return p && p.kind === k && p.fade === 1; }, kind, 8000);
+const card = () => page.evaluate(() => document.querySelector('.sc-card h2')?.firstChild.textContent || null);
+const active = () => page.evaluate(() => document.querySelector('.page.active')?.id);
+const go = (id) => page.click(`.bottom .nav[data-go="${id}"]`);
+await page.click('.hero .lookaround');
+check('书房进来是宇宙：一个项目一团星系', (await ready('home')) && (await sc()).count === 3 && (await page.evaluate(() => document.querySelector('main').inert && document.documentElement.hasAttribute('data-overview') && document.querySelector('meta[name="theme-color"]')?.content === '#0b0915')), JSON.stringify(await sc()));
+const f0 = (await sc()).frames; await settle(500);
+check('画面在动', (await sc()).frames - f0 > 4, (await sc()).frames - f0);
+await settle(1200); await shot('m9-1-universe');
+await tapScene('p1'); await settle(900);
+check('点一团星系，报上名字', (await card()) === '星海旅人', await card());
+await page.click('.sc-main');
+check('飞进去是星系：一条世界线一颗星球', (await ready('worlds')) && (await sc()).count === 3);
+await settle(700); await shot('m9-2-galaxy');
+await tapScene('w1'); await settle(900);
+check('点一颗星球，报上名字和节点数', (await card()) === '世界线 1' && /40 个节点/.test((await texts('.sc-kind'))[0]), await card());
+await page.click('.sc-side:has-text("进时间线")');
+check('进时间线是时光隧道', (await ready('timeline')) && (await sc()).count === 40 && (await sc()).world === 'w1', JSON.stringify(await sc()));
+await page.click('.ride .sc-turn[aria-label="下一段"]'); await settle(900);
+check('往后走一段', (await sc()).at === 1 && /^2/.test((await texts('.ride-no'))[0]), JSON.stringify(await sc()));
+await page.evaluate(() => { const i = document.querySelector('.ride input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 25); i.dispatchEvent(new Event('input', { bubbles: true })); });
+await until(() => Math.abs(window.__miScene.probe().pos - 25) < 0.1, null, 6000);
+check('拖刻度尺飞到第 26 段', (await sc()).at === 25 && Math.abs((await sc()).pos - 25) < 0.1, JSON.stringify(await sc()));
+await shot('m9-3-tunnel');
+await page.click('.ride .sc-main'); await page.waitForSelector('dialog.record[open]'); await settle(400);
+const f1 = (await sc()).frames; await settle(400);
+check('看全文时隧道停下来，不白耗电', /节点 26/.test((await texts('dialog.record[open]'))[0]) && (await sc()).frames - f1 <= 1, (await sc()).frames - f1);
+await back(); await until(() => !document.querySelector('dialog[open]'));
+check('返回键：先合上全文，还在隧道里', (await sc()).kind === 'timeline');
+await back(); check('再返回：回到星系', await ready('worlds'));
+for (let i = 0; i < 2 && (await sc())?.kind === 'worlds'; i++) { await back(); await settle(300); }
+check('再返回：回到宇宙', await ready('home'), JSON.stringify(await sc()));
+for (let i = 0; i < 2 && (await page.$('.space')); i++) { await back(); await settle(300); }
+check('最后回到书房，页面能点了', !(await page.$('.space')) && (await active()) === 'homePage' && !(await page.evaluate(() => document.querySelector('main').inert || document.documentElement.hasAttribute('data-overview'))), await active());
+
+/* 底部导航在纵览里是换场景 */
+await page.click('.hero .lookaround'); await ready('home');
+await go('peoplePage');
+check('人物是卡牌塔', (await ready('people')) && (await sc()).count === 22, JSON.stringify(await sc()));
+await settle(500);
+await tapScene(); await settle(900);
+check('点一张卡，飞到眼前', !!(await sc()).on && /角色|客人|艾伦/.test(await card()), await card());
+await shot('m9-4-tower');
+const on = (await sc()).on; await page.click('.sc-turn[aria-label="下一个"]'); await settle(700);
+check('左右换一张', (await sc()).on !== on && !!(await sc()).on);
+await page.click('.sc-side:has-text("拿起来看")'); check('能接着拿起来鉴赏', await until(() => document.querySelector('dialog.cardstage[open]'))); await settle(500); await back(); await until(() => !document.querySelector('dialog[open]'));
+await page.selectOption('.sc-pick select', 'p2');
+check('换个项目看', (await ready('people')) && (await until(() => window.__miScene.probe().count === 6)), JSON.stringify(await sc()));
+await go('archivePage');
+check('档案馆是图书馆', (await ready('archive')) && (await sc()).at === 0);
+await page.selectOption('.sc-pick select', 'all'); await ready('archive'); await settle(900);
+check('章节一排书架，一章一本', (await sc()).books === 36, JSON.stringify(await sc()));
+await tapScene(); await until(() => window.__miScene.probe().k > 0.98); 
+check('抽一本出来翻开', !!(await sc()).on && (await sc()).k > 0.98 && !!(await page.$('.sc-card.slim')), JSON.stringify(await sc()));
+await shot('m9-5-library');
+await page.click('.sc-main'); await page.waitForSelector('dialog.record[open]'); check('看全文', /潮声/.test((await texts('dialog.record[open]'))[0])); await back(); await until(() => !document.querySelector('dialog[open]'));
+await back(); await until(() => window.__miScene.probe().k < 0.02); check('返回键把书放回去', !(await sc()).on && (await sc()).kind === 'archive');
+await page.click('[data-case="threads"]'); await until(() => document.querySelector('[data-case="threads"].on')); await settle(900);
+check('点铭牌走到那一排', (await sc()).books === 1, JSON.stringify(await sc()));
+await page.click('.sc-exit'); await until(() => !document.querySelector('.space')); await settle(500);
+check('回档案模式，停在刚才那一栏', (await active()) === 'archivePage', await active());
+
+/* 动效关掉也能用；没有显卡就老实说 */
+await page.evaluate(() => { document.documentElement.dataset.miMotion = 'off'; });
+await page.click('.page.active .lookaround'); check('从档案馆直接进图书馆', await ready('archive')); await page.click('.sc-exit'); await until(() => !document.querySelector('.space'));
+await page.evaluate(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...x) { return k === 'webgl2' ? null : get.call(this, k, ...x); }; });
+await page.click('.page.active .lookaround');
+check('手机画不了就留在档案模式，说一声', (await toast(/档案模式/)) && !(await page.$('.space')) && (await active()) === 'archivePage');
 },
 };
 
@@ -798,5 +957,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', big: '系统字号调大' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

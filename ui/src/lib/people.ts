@@ -3,7 +3,7 @@ import type { Archive, Character, Row } from '../data/types';
 import { projectsInOrder, withUserOrder } from './derive';
 import { titleOf } from './format';
 import { CAT_ORDER, catOf, type Cat } from './graph';
-import { eventsOfCharacter, relationsForCharacter, relationshipMembers, rowsOf } from './lookup';
+import { eventsOfCharacter, relationsForCharacter, relationshipMembers, rowBy, rowsOf } from './lookup';
 
 export type Tie = { who: Character; cat: Cat; stage: string };
 /** 身边的人：同一个人只算一次，按 感情 > 亲缘 > 师徒 > 伙伴 排 */
@@ -29,6 +29,18 @@ export function talesOf(a: Archive | null, c: Character) {
 export function quotesOf(a: Archive | null, c: Character): string[] {
   const names = new Set([c.canonical_name, c.display_name, ...(c.aliases || [])].filter(Boolean).map(String));
   return rowsOf<Row>(a, 'quotes').filter((q) => q.character_id === c.id || names.has(String(q.speaker || q.speaker_name || ''))).map((q) => String(q.quote_text || '').trim()).filter((t) => t && t.length <= 60);
+}
+/** 这一段剧情里谁在场 */
+const present = new WeakMap<Archive, Map<string, Set<string>>>();
+export function presentAt(a: Archive | null, eventId: string): Character[] {
+  if (!a) return [];
+  let by = present.get(a);
+  if (!by) {
+    by = new Map();
+    for (const x of [...rowsOf(a, 'event_characters'), ...rowsOf(a, 'character_state_history')]) if (x.event_id) { const k = String(x.event_id); (by.get(k) || by.set(k, new Set()).get(k)!).add(String(x.character_id)); }
+    present.set(a, by);
+  }
+  return [...(by.get(eventId) || [])].map((id) => rowBy<Character>(a, 'characters', id)).filter(Boolean) as Character[];
 }
 /** 按人物页的先后排好的一副牌：projectId 是 all 就是全部人物 */
 export function deckOf(a: Archive | null, projectId: string): string[] {

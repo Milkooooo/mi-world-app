@@ -21,6 +21,7 @@ import { PeoplePage } from './pages/PeoplePage';
 import { ProjectPage } from './pages/ProjectPage';
 import { TimelinePage } from './pages/TimelinePage';
 import { WorldsPage } from './pages/WorldsPage';
+import { Overview } from './scene/Overview';
 import { CardStage } from './views/CardStage';
 import { EditorHost } from './views/Editor';
 import { RecordHost } from './views/RecordHost';
@@ -45,6 +46,7 @@ export function App() {
   const motion = useMi((s) => s.motion);
   const settings = useMi((s) => s.settingsOpen);
   const setSettings = useMi((s) => s.setSettingsOpen);
+  const away = useMi((s) => !!s.overview);
 
   useEffect(() => {
     const { theme, readingSize, motion, back, boot } = useMi.getState();
@@ -69,11 +71,12 @@ export function App() {
   return (
     <LazyMotion features={domMax} strict>
       <MotionConfig reducedMotion={motion === 'off' ? 'always' : 'user'}>
-        <Ambient theme={theme} motion={motion} />
+        {!away && <Ambient theme={theme} motion={motion} />}
         <TopBar onSettings={() => setSettings(true)} />
-        <main>
+        <main inert={away}>
           {authed ? <PageStack render={(r) => <Page route={r} />} /> : <section id="authPage" className="page active"><AuthPage /></section>}
         </main>
+        {authed && <Overview />}
         {authed && <BottomNav />}
         {authed && <Settings open={settings} onClose={() => setSettings(false)} />}
         {authed && <SearchPalette />}

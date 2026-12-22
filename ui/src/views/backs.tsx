@@ -6,7 +6,7 @@ import type { Archive, Character, Relationship, Row, TimelineEvent, World } from
 import { cardText, splitName, titleOf } from '../lib/format';
 import { tieColor } from '../components/Knot';
 import { byStoryOrder, relationshipMembers, rowBy, rowsOf } from '../lib/lookup';
-import { talesOf, tiesOf } from '../lib/people';
+import { presentAt, talesOf, tiesOf } from '../lib/people';
 import { burstAt } from '../motion/burst';
 import { useBack } from '../motion/feel';
 import { useMi } from '../store';
@@ -70,8 +70,7 @@ function WorldBack({ a, w }: { a: Archive; w: World }) {
 }
 
 function EventBack({ a, e }: { a: Archive; e: TimelineEvent }) {
-  const ids = new Set([...rowsOf(a, 'event_characters'), ...rowsOf(a, 'character_state_history')].filter((x) => x.event_id === e.id).map((x) => String(x.character_id)));
-  const people = rowsOf<Character>(a, 'characters').filter((c) => ids.has(String(c.id)));
+  const people = presentAt(a, e.id);
   return (
     <>
       <div className="kind">{people.length ? '在场的人' : '这一段'}</div>

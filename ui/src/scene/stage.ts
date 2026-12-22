@@ -1,0 +1,295 @@
+// 舞台：管画布、镜头、手势、文字标签和换场。每个场景（宇宙、星系、隧道、卡牌塔、图书馆）只管自己画什么。
+import { clamp } from '../motion/spring';
+import { motionLevel } from '../motion/level';
+import { add, dotCloud, dot, hsl, lookAt, makeInks, mul4, mulS, nebulaTex, norm, persp, sub, cross, type Inks, type M4, type Mesh, type V3 } from './gl';
+
+export type Item = { table: string; id: string };
+export type Label = { id: string; text: string; sub?: string; pos: V3; /** 越大越先显示 */ rank: number; /** 往下挪多少像素 */ dy?: number; hue?: number; big?: boolean; on?: boolean; hide?: boolean };
+export type Mood = { c1: V3; c2: V3; base: V3; k: number };
+
+export interface Scene {
+  mood: Mood;
+  draw(t: number, dt: number): void;
+  labels?: Label[];
+  pan?(dx: number, dy: number, x: number, y: number): void;
+  fling?(vx: number, vy: number): void;
+  pinch?(k: number, x: number, y: number): void;
+  down?(x: number, y: number): void;
+  up?(): void;
+  tap?(x: number, y: number): void;
+  /** 选中 / 放回去（null） */
+  focus(id: string | null): void;
+  /** 上一个 / 下一个 */
+  step?(d: number): void;
+  jump?(k: number): void;
+  drop(): void;
+  /** 测试和排查用 */
+  probe?(): Record<string, unknown>;
+}
+export type Host = {
+  /** 选中了谁（null：放回去） */
+  pick(x: Item | null): void;
+  /** 选中之后又点了一下：翻开它的档案 */
+  open(x: Item): void;
+  /** 走到哪儿了（时间线第几段、图书馆哪个书架） */
+  tell(x: { at: number; total?: number }): void;
+  /** 换到另一个场景 */
+  enter(kind: string, pid: string, id?: string): void;
+};
+
+export class Stage {
+  gl: WebGL2RenderingContext;
+  ink: Inks;
+  scene: Scene | null = null;
+  w = 1; h = 1; dpr = 1;
+  /** 镜头 */
+  eye: V3 = [0, 0, 6]; V: M4 = lookAt([0, 0, 6], [0, 0, 0]); P: M4 = persp(0.9, 1, 0.1, 200); VP: M4 = mul4(this.P, this.V);
+  R: V3 = [1, 0, 0]; U: V3 = [0, 1, 0]; F: V3 = [0, 0, -1]; tan = 0.5;
+  /** 0…1：场景的明暗；换场时先暗后亮 */
+  fade = 0;
+  time = 0;
+  frames = 0;
+  /** 飞得快的时候拉出光丝（0…1） */
+  rush = 0; rushC: V3 = [0.8, 0.85, 1];
+  private raf = 0; private last = 0; private slow = 0; private fine = 0; private tries = 0; private born = 0; private q = 1; private stop: (() => void)[] = [];
+  private paused = new Set<string>();
+  private swap: { t: number; make: (() => Scene) | null; warp: number; color: V3 } | null = null;
+  private nebula: WebGLTexture; private stars: Mesh;
+  private tags = new Map<string, HTMLElement & { _on?: boolean; _w?: number; _h?: number; _key?: string }>();
+  private tick = 0;
+  mood: Mood = { c1: hsl(268, 0.6, 0.4), c2: hsl(210, 0.6, 0.34), base: [0.02, 0.016, 0.045], k: 0.6 };
+
+  constructor(private cv: HTMLCanvasElement, private layer: HTMLElement, private onLost: () => void) {
+    const gl = cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', depth: true });
+    if (!gl) throw new Error('这台手机画不了三维画面');
+    this.gl = gl;
+    this.ink = makeInks(gl);
+    this.nebula = nebulaTex(gl);
+    this.stars = dotCloud(gl, 900, 5, (r) => { const a = r() * Math.PI * 2, y = r() * 2 - 1, q = Math.sqrt(1 - y * y), warm = r(); return { p: [Math.cos(a) * q * 60, y * 60, Math.sin(a) * q * 60], s: 0.1 + Math.pow(r(), 9) * 0.55, c: warm > 0.8 ? [1, 0.86, 0.68] : warm < 0.25 ? [0.72, 0.82, 1] : [0.94, 0.93, 1] }; });
+    const lost = (e: Event) => { e.preventDefault(); this.onLost(); };
+    cv.addEventListener('webglcontextlost', lost);
+    this.stop.push(() => cv.removeEventListener('webglcontextlost', lost));
+    const ro = new ResizeObserver(() => this.size());
+    ro.observe(cv);
+    this.stop.push(() => ro.disconnect());
+    const vis = () => this.pause('hidden', document.hidden);
+    document.addEventListener('visibilitychange', vis);
+    this.stop.push(() => document.removeEventListener('visibilitychange', vis));
+    this.hands();
+    this.size();
+    this.run();
+  }
+
+  size() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2) * this.q;
+    this.w = this.cv.clientWidth || 1; this.h = this.cv.clientHeight || 1;
+    const W = Math.round(this.w * this.dpr), H = Math.round(this.h * this.dpr);
+    if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
+  }
+
+  private sharp(d: number) { this.q = Math.max(0.55, Math.min(1, this.q + d)); this.slow = this.fine = 0; this.size(); }
+
+  /** 有弹层盖在上面、或者切到后台：先停笔 */
+  pause(why: string, on: boolean) { if (on) this.paused.add(why); else this.paused.delete(why); if (!this.paused.size) this.run(); }
+
+  camera(eye: V3, at: V3, fov: number, up: V3 = [0, 1, 0]) {
+    this.eye = eye;
+    this.tan = Math.tan(fov / 2);
+    this.P = persp(fov, this.w / this.h, 0.05, 140);
+    this.V = lookAt(eye, at, up);
+    this.VP = mul4(this.P, this.V);
+    this.F = norm(sub(at, eye)); this.R = norm(cross(this.F, up)); this.U = cross(this.R, this.F);
+  }
+  project(p: V3): { x: number; y: number; z: number } {
+    const m = this.VP, w = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    return { x: ((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / w * 0.5 + 0.5) * this.w, y: (0.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / w * 0.5) * this.h, z: w };
+  }
+  /** 屏幕上这一点往里看的方向 */
+  ray(x: number, y: number): V3 { const nx = (x / this.w * 2 - 1) * this.tan * this.w / this.h, ny = (1 - y / this.h * 2) * this.tan; return norm(add(this.F, add(mulS(this.R, nx), mulS(this.U, ny)))); }
+  /** 离镜头这么远的地方，一像素是多大 */
+  perPx(z: number) { return (2 * z * this.tan) / this.h; }
+
+  /** 换场：暗下去（可以带跃迁的光丝），换好，再亮起来 */
+  show(make: () => Scene, { warp = 0, color = [0.7, 0.75, 1] as V3 } = {}) {
+    if (motionLevel() === 'off') { this.scene?.drop(); this.clearTags(); this.scene = make(); this.fade = 1; this.swap = null; this.run(); return; }
+    this.swap = { t: this.scene ? 0 : 0.5, make, warp: motionLevel() === 'full' ? warp : 0, color };
+    this.run();
+  }
+
+  private run() { if (!this.raf && !this.paused.size) { this.last = 0; this.raf = requestAnimationFrame(this.frame); } }
+  private frame = (now: number) => {
+    this.raf = 0;
+    if (this.paused.size) return;
+    const gap = this.last ? now - this.last : 16;
+    this.last = now;
+    const dt = Math.min(0.05, Math.max(0.001, gap / 1000));
+    this.time += dt; this.frames++;
+    // 老掉帧就把画面调粗一点；手机发热时也不至于越来越卡。刚换场那一下本来就忙，不算；一直很顺就再调细回来
+    if (this.swap) this.born = this.time;
+    if (this.time - this.born > 1.2) {
+      if (gap > 26) { this.slow++; this.fine = 0; } else { if (this.slow > 0) this.slow -= 0.34; if (gap < 19) this.fine += dt; }
+      if (this.slow > 26 && this.q > 0.55) this.sharp(-0.15);
+      else if (this.fine > 5 && this.q < 1 && this.tries < 3) { this.tries++; this.sharp(0.15); }
+    }
+
+    let warp = 0, color: V3 = [1, 1, 1];
+    if (this.swap) {
+      const s = this.swap, len = s.warp ? 1.15 : 0.5;
+      s.t += dt / len;
+      if (s.make && s.t >= 0.5) { this.scene?.drop(); this.clearTags(); this.scene = s.make(); s.make = null; s.t = 0.5; this.tries = 0; }
+      this.fade = s.t < 0.5 ? Math.max(0, 1 - s.t * 2.4) : Math.min(1, (s.t - 0.5) * 2.2);
+      warp = s.warp * Math.sin(clamp(s.t, 0, 1) * Math.PI); color = s.color;
+      if (s.t >= 1) { this.swap = null; this.fade = 1; }
+    }
+    const { gl, scene } = this;
+    gl.viewport(0, 0, this.cv.width, this.cv.height);
+    gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (scene) {
+      const k = 1 - Math.exp(-dt * 5), m = this.mood, to = scene.mood;
+      for (const a of ['c1', 'c2', 'base'] as const) m[a] = [0, 1, 2].map((i) => m[a][i] + (to[a][i] - m[a][i]) * k) as V3;
+      m.k += (to.k - m.k) * k;
+      scene.draw(this.time, dt);
+    }
+    if (this.rush > warp) { warp = this.rush; color = this.rushC; }
+    this.rush = 0;
+    if (warp > 0.01) {
+      gl.disable(gl.DEPTH_TEST);
+      this.ink.warp.use().f('uW', warp).f('uTime', this.time * 1.4).f('uAsp', this.w / this.h).v2('uPx', 1 / this.w, 1 / this.h).v3('uC', color);
+      gl.bindVertexArray(this.ink.rays.vao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ink.rays.count);
+    }
+    this.place();
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  /** 天空 + 远处的星星：场景摆好镜头后先画它 */
+  sky(stars = 1) {
+    const { gl, ink, mood } = this;
+    gl.disable(gl.DEPTH_TEST);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula);
+    ink.sky.use().i('uN', 0).v3('uR', this.R).v3('uU', this.U).v3('uF', this.F).v3('uC1', mood.c1).v3('uC2', mood.c2).v3('uBase', mood.base).f('uAsp', this.w / this.h).f('uTan', this.tan).f('uK', mood.k).f('uFade', 0.35 + 0.65 * this.fade);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (stars) this.dots(this.stars, { a: stars, at: this.eye });
+  }
+  /** 光点。at：整片跟着镜头走（无穷远）；wrap：一个盒子里循环飘 */
+  dots(m: Mesh, { a = 1, at, wrap, drift = 0, size = 1 }: { a?: number; at?: V3; wrap?: V3; drift?: number; size?: number } = {}) {
+    const { gl, ink } = this;
+    let V = this.V;
+    if (at) { V = new Float32Array(V); V[12] = V[13] = V[14] = 0; }
+    ink.dots.use().m4('uV', V).m4('uP', this.P).f('uPx', (this.h * this.dpr * size) / this.tan / 2).f('uTime', this.time).f('uA', a * this.fade).f('uDrift', drift).v3('uWrap', wrap || [0, 0, 0]).v3('uO', wrap ? this.eye : [0, 0, 0]);
+    gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.n);
+  }
+  glow(p: V3, r: number, c: V3, a = 1, k = 2.2) {
+    const { gl, ink } = this;
+    ink.glow.use().m4('uV', this.V).m4('uP', this.P).v3('uO', p).f('uR', r).v3('uC', c).f('uA', a * this.fade).f('uK', k);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  private line(mode: number, o: LineOpt) {
+    const { gl, ink } = this;
+    return ink.curve.use().m4('uV', this.V).m4('uP', this.P).v2('uS', this.w, this.h).f('uW', o.w ?? 1).v3('uC', o.c).f('uA', (o.a ?? 1) * this.fade).f('uDash', o.dash ?? 0).f('uTail', o.tail ?? 0).f('uHead', o.head ?? 0).f('uFlow', o.flow ?? 0).f('uTime', this.time * (o.speed ?? 0.35)).f('uEnds', o.ends ?? 0).i('uM', mode) && gl;
+  }
+  private stroke() { this.gl.bindVertexArray(this.ink.strip.vao); this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, this.ink.strip.n); }
+  circle(o: V3, r: number, x: V3, y: V3, opt: LineOpt) { this.line(0, opt); this.ink.curve.v3('uO', o).f('uR', r).v3('uX', x).v3('uY', y); this.stroke(); }
+  arc(a: V3, mid: V3, b: V3, opt: LineOpt) { this.line(1, opt); this.ink.curve.v3('uO', a).v3('uB', mid).v3('uD', b); this.stroke(); }
+  /** 绕着一根轴盘旋的带子：x、y 是两条半径，axis 是往哪边走 */
+  helix(o: V3, x: V3, y: V3, axis: V3, t0: number, t1: number, turn: number, phase: number, gap: number, opt: LineOpt) { this.line(2, opt); this.ink.curve.v3('uO', o).f('uR', 1).v3('uX', x).v3('uY', y).v3('uD', axis).f('uT0', t0).f('uT1', t1).v3('uB', [turn, phase, gap]); this.stroke(); }
+
+  /* ---------- 文字标签：用网页文字，跟着手机字号走，清楚 ---------- */
+  private clearTags() { this.tags.forEach((el) => el.remove()); this.tags.clear(); }
+  private place() {
+    const list = this.scene?.labels || [], live = new Set<string>();
+    const cull = this.tick++ % 5 === 0, taken: [number, number, number, number][] = [];
+    const seen = list.map((l) => ({ l, p: this.project(l.pos) })).sort((a, b) => Number(!!b.l.on) - Number(!!a.l.on) || b.l.rank - a.l.rank);
+    for (const { l, p } of seen) {
+      live.add(l.id);
+      let el = this.tags.get(l.id);
+      const key = l.text + '|' + (l.sub || '') + '|' + (l.big ? 1 : 0) + (l.on ? 1 : 0);
+      if (!el) { el = document.createElement('span'); this.layer.append(el); this.tags.set(l.id, el); }
+      if (el._key !== key) {
+        el._key = key; el._w = 0;
+        el.className = 'sc-tag' + (l.big ? ' big' : '') + (l.on ? ' on' : '') + (el._on ? ' show' : '');
+        el.dataset.tag = l.id;
+        el.style.setProperty('--h', String(l.hue ?? 262));
+        el.replaceChildren(Object.assign(document.createElement('b'), { textContent: l.text }), ...(l.sub ? [Object.assign(document.createElement('small'), { textContent: l.sub })] : []));
+      }
+      const out = l.hide || p.z < 0.2 || p.x < -40 || p.x > this.w + 40 || p.y < 40 || p.y > this.h - 60 || this.fade < 0.5;
+      if (cull || out) {
+        let ok = !out;
+        if (ok) {
+          if (!el._w) { el._w = el.offsetWidth; el._h = el.offsetHeight; }
+          const w = el._w, h = el._h!, x = clamp(p.x, w / 2 + 8, this.w - w / 2 - 8) - w / 2, y = p.y + (l.dy || 0);
+          ok = !taken.some(([a, b, c, d]) => x < a + c + 6 && x + w + 6 > a && y < b + d + 2 && y + h + 2 > b);
+          if (ok) taken.push([x, y, w, h]);
+        }
+        if (ok !== !!el._on) { el._on = ok; el.classList.toggle('show', ok); }
+      }
+      if (el._on) el.style.transform = `translate3d(${clamp(p.x, (el._w || 0) / 2 + 8, this.w - (el._w || 0) / 2 - 8).toFixed(1)}px, ${(p.y + (l.dy || 0)).toFixed(1)}px, 0) translateX(-50%)`;
+    }
+    this.tags.forEach((el, id) => { if (!live.has(id)) { el.remove(); this.tags.delete(id); } });
+  }
+
+  /* ---------- 手势：一指拖、两指捏、点、甩 ---------- */
+  private hands() {
+    const cv = this.cv, at = new Map<number, { x: number; y: number }>();
+    let moved = 0, t0 = 0, vx = 0, vy = 0, last = 0, gap = 0, two = false;
+    const box = () => cv.getBoundingClientRect();
+    const down = (e: PointerEvent) => {
+      const b = box(), p = { x: e.clientX - b.left, y: e.clientY - b.top };
+      at.set(e.pointerId, p);
+      try { cv.setPointerCapture(e.pointerId); } catch { /* 有的浏览器不让 */ }
+      if (at.size === 1) { moved = 0; two = false; t0 = last = performance.now(); vx = vy = 0; this.scene?.down?.(p.x, p.y); }
+      else { two = true; const [a, c] = [...at.values()]; gap = Math.hypot(a.x - c.x, a.y - c.y); this.scene?.up?.(); }
+    };
+    const move = (e: PointerEvent) => {
+      const p = at.get(e.pointerId);
+      if (!p) return;
+      const b = box(), x = e.clientX - b.left, y = e.clientY - b.top, dx = x - p.x, dy = y - p.y;
+      p.x = x; p.y = y;
+      if (at.size >= 2) {
+        const [a, c] = [...at.values()], g = Math.hypot(a.x - c.x, a.y - c.y);
+        if (gap > 0 && g > 0) this.scene?.pinch?.(g / gap, (a.x + c.x) / 2, (a.y + c.y) / 2);
+        gap = g;
+        return;
+      }
+      if (two) return; // 两指松开一根：剩下那根不接着拖，免得画面一跳
+      moved += Math.hypot(dx, dy);
+      if (moved < 7) return;
+      const now = performance.now(), dt = Math.max(1, now - last);
+      last = now;
+      vx = vx * 0.6 + (dx / dt) * 400; vy = vy * 0.6 + (dy / dt) * 400;
+      this.scene?.pan?.(dx, dy, x, y);
+    };
+    const up = (e: PointerEvent) => {
+      const p = at.get(e.pointerId);
+      if (!p) return;
+      at.delete(e.pointerId);
+      if (at.size) return;
+      this.scene?.up?.();
+      if (two || e.type === 'pointercancel' || this.swap) return;
+      if (moved < 7) { if (performance.now() - t0 < 600) this.scene?.tap?.(p.x, p.y); }
+      else if (performance.now() - last < 60) this.scene?.fling?.(clamp(vx, -4000, 4000), clamp(vy, -4000, 4000));
+    };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); const b = box(); this.scene?.pinch?.(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top); };
+    for (const [n, f] of [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['wheel', wheel]] as [string, (e: never) => void][]) {
+      cv.addEventListener(n, f as EventListener, { passive: false });
+      this.stop.push(() => cv.removeEventListener(n, f as EventListener));
+    }
+  }
+
+  drop() {
+    cancelAnimationFrame(this.raf);
+    this.paused.add('gone');
+    this.stop.forEach((f) => f());
+    this.scene?.drop();
+    this.clearTags();
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+}
+export type LineOpt = { c: V3; a?: number; w?: number; /** 分成几段虚线 */ dash?: number; /** 彗尾：亮的那头在 head（0…1），越往后越淡 */ tail?: number; head?: number; /** 流光有几段 */ flow?: number; speed?: number; /** 两头淡出 */ ends?: number };
+
+/** 往目标缓缓靠过去；k 越大越快。动效关掉时一步到位 */
+export const ease = (x: number, to: number, dt: number, k = 5) => (motionLevel() === 'off' ? to : x + (to - x) * (1 - Math.exp(-dt * k)));
+export const easeV = (a: V3, b: V3, dt: number, k = 5): V3 => [ease(a[0], b[0], dt, k), ease(a[1], b[1], dt, k), ease(a[2], b[2], dt, k)];
+/** 射线离这一点最近有多远 */
+export const missBy = (eye: V3, dir: V3, p: V3) => { const v = sub(p, eye), t = dot(v, dir); return t < 0 ? Infinity : Math.hypot(...sub(v, mulS(dir, t))); };

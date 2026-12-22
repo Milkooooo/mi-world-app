@@ -9,6 +9,7 @@ import type { Character, Relationship, TimelineEvent, World } from '../data/type
 import { cardText, splitName, titleOf } from '../lib/format';
 import { catOf } from '../lib/graph';
 import { cardIndex } from '../lib/indexes';
+import { presentAt } from '../lib/people';
 import type { PeopleView } from '../lib/personal';
 import { pname, relationshipMembers, wname, worldGroupKey } from '../lib/lookup';
 import { useMi } from '../store';
@@ -71,23 +72,37 @@ export const WorldCard = memo(function WorldCard({ w, showProject }: { w: World;
   );
 });
 
-export const EventCard = memo(function EventCard({ e }: { e: TimelineEvent }) {
+/** 在场的人：几张小头像叠在一起 */
+function Cast({ id, max = 4 }: { id: string; max?: number }) {
+  const people = presentAt(useMi((s) => s.archive), id);
+  if (!people.length) return null;
+  return (
+    <span className="cast" role="img" aria-label={'在场：' + people.map((c) => splitName(titleOf(c))[0]).join('、')}>
+      {people.slice(0, max).map((c) => <Portrait key={c.id} id={c.id} name={splitName(titleOf(c))[0]} size="s" />)}
+      {people.length > max && <em>+{people.length - max}</em>}
+    </span>
+  );
+}
+
+// 剧情节点有两种摆法：竖着一条（可以横划翻面）；reel 横着一排，像一格格胶片（横划是往后看，不翻面）。no：排第几个。reel：past 翻过去的、now 正看着的、next 后面的、blank 离得还远只占着位置
+export const EventCard = memo(function EventCard({ e, no, reel }: { e: TimelineEvent; no?: number; reel?: 'past' | 'now' | 'next' | 'blank' }) {
   const openRecord = useMi((s) => s.openRecord);
   return (
-    <article className="event-card click" {...press(() => openRecord('timeline_events', e.id))} data-event={e.id} data-feel="film" data-flip={'timeline_events:' + e.id}>
+    <article className={'event-card click' + (reel ? ' frame ' + reel : '')} {...press(() => openRecord('timeline_events', e.id))} data-event={e.id} data-feel="film" data-flip={'timeline_events:' + e.id} data-flat={reel ? '' : undefined}>
+      {reel !== 'blank' && <>
       <div className="event-dot" aria-hidden="true" />
       <div className="turner">
-      <div className="kind">{orderLabel(e)}{e.event_type ? ' · ' + String(e.event_type) : ''}</div>
-      <h3>{e.title}</h3>
-      {e.summary && <p className="desc clamp3">{cardText(e.summary, 120)}</p>}
-      {(e.objective_time_label || e.location_name) ? (
-        <div className="tags">
-          {e.objective_time_label ? <span>{String(e.objective_time_label)}</span> : null}
-          {e.location_name ? <span>{String(e.location_name)}</span> : null}
+        {no ? <span className="ev-no" aria-hidden="true">{no}</span> : null}
+        <div className="kind">{orderLabel(e)}{e.objective_time_label ? ' · ' + String(e.objective_time_label) : ''}</div>
+        <h3>{e.title}</h3>
+        {e.summary && <p className="desc clamp3">{cardText(e.summary, 120)}</p>}
+        <div className="ev-foot">
+          <Cast id={e.id} max={reel ? 4 : 5} />
+          {e.location_name || e.event_type ? <span className="ev-tag">{String(e.location_name || e.event_type)}</span> : null}
         </div>
-      ) : null}
-      <CardBack table="timeline_events" id={e.id} />
+        <CardBack table="timeline_events" id={e.id} />
       </div>
+      </>}
     </article>
   );
 });

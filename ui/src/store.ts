@@ -17,6 +17,10 @@ import { warmIndex } from './lib/search';
 export type PageName = 'home' | 'worlds' | 'timeline' | 'people' | 'archive' | 'search' | 'project';
 /** uid：每次进页面领一个编号，页面层靠它认出“是不是同一页”（返回时上一页原样保留）；via：怎么进来的，决定切页动画 */
 export type Route = { page: PageName; params?: Record<string, string>; uid?: number; via?: 'tab' | 'push' };
+/** 纵览模式现在看的是哪个场景、哪个项目；id：一进去就对准谁 */
+export type View = { kind: 'home' | 'worlds' | 'timeline' | 'people' | 'archive'; pid?: string; id?: string };
+/** 纵览模式自己先处理返回键：放下手里的、退回上一个场景；处理不了再退出 */
+export const sceneBack: { fn: (() => boolean) | null } = { fn: null };
 export type RecordRef = { table: string; id: string };
 /** 正在改哪张卡；focus：直接展开哪一栏 */
 export type EditTarget = RecordRef & { focus?: string };
@@ -55,6 +59,8 @@ type State = {
   editing: EditTarget | null;
   /** 卡牌鉴赏：一副牌（人物编号）和从哪张看起 */
   deck: { ids: string[]; at: string } | null;
+  /** 纵览模式：null 就是平时的档案模式 */
+  overview: View | null;
   toast: Toast | null;
   setSettingsOpen: (v: boolean) => void;
   setSearchOpen: (v: boolean) => void;
@@ -80,6 +86,9 @@ type State = {
   patchArchive: (part: Partial<Archive>) => void;
   openEdit: (t: EditTarget | null) => void;
   openDeck: (d: { ids: string[]; at: string } | null) => void;
+  openOverview: (v: View) => void;
+  /** 回档案模式：在纵览里换过栏目的，就停在对应的那一页；stay = 别的地方会接着跳转 */
+  closeOverview: (stay?: boolean) => void;
   /** 存成“待核对修改”，不直接改总库。返回编辑期间原卡是不是被别处改过 */
   submitEdit: (e: CardEdit) => Promise<{ stale: boolean }>;
   withdrawEdit: (e: PendingEdit, before?: () => Promise<void>) => Promise<void>;
@@ -109,6 +118,8 @@ function persistSoon(a: Archive) {
   dirtyTimer = setTimeout(() => (typeof requestIdleCallback === 'function' ? requestIdleCallback(() => flushArchive(), { timeout: 4000 }) : flushArchive()), 1500);
 }
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) flushArchive(); });
+/** 是从哪个栏目进纵览的：没换过栏目，出来时就还是原来那一页 */
+let wayIn: View['kind'] = 'home';
 let uidSeq = 0;
 const HOME: Route = { page: 'home', uid: 0 };
 
@@ -140,6 +151,7 @@ export const useMi = create<State>((set, get) => {
     photoRev: 0,
     editing: null,
     deck: null,
+    overview: null,
     toast: null,
     setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
     setSearchOpen: (searchOpen) => set({ searchOpen }),
@@ -173,7 +185,7 @@ export const useMi = create<State>((set, get) => {
       clearSession();
       bindSession(null);
       // 个人档案快照留在本机（IndexedDB），重新登录可以秒开；退出后界面上不再显示。
-      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
+      set({ session: null, archive: null, stack: [HOME], records: [], recent: [], favorites: [], settingsOpen: false, searchOpen: false, editing: null, deck: null, overview: null, toast: null, syncText: '已退出登录 · 档案快照保留在本机，重新登录可快速打开' });
     },
 
     async sync(force = false) {
@@ -232,7 +244,8 @@ export const useMi = create<State>((set, get) => {
     },
 
     back() {
-      const { stack } = get();
+      const { stack, overview } = get();
+      if (overview) { if (!sceneBack.fn?.()) get().closeOverview(); return true; }
       if (stack.length <= 1) return false;
       set({ stack: stack.slice(0, -1) });
       return true;
@@ -315,6 +328,16 @@ export const useMi = create<State>((set, get) => {
 
     openEdit(editing) { set({ editing }); },
     openDeck(deck) { set({ deck }); },
+    openOverview(v) {
+      if (!get().overview) wayIn = v.kind;
+      set({ overview: v });
+    },
+    closeOverview(stay) {
+      const v = get().overview;
+      set({ overview: null });
+      if (stay || !v || v.kind === wayIn) return;
+      get().go(v.kind, v.kind === 'home' || v.kind === 'archive' || !v.pid || v.pid === 'all' ? undefined : { project: v.pid }, { root: true });
+    },
 
     async submitEdit(e) {
       const owner = get().session?.user.id;

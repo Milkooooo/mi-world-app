@@ -1,0 +1,135 @@
+/* 米の世界 · 档案模式里的两件大家具：时间线（一卷卷胶片）和资料柜（八个抽屉）。 */
+
+/* ---------- 时间线：每条世界线的标题 ---------- */
+.lane-head { align-items: center; }
+.lane-orb { flex: none; display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border: 0; background: none; box-shadow: none; }
+.lane-orb .planet { --z: 34px; }
+.lane-orb .planet.gas:not(.sun) { --z: 30px; }
+.lane-name { flex: 1; min-width: 0; }
+.lane-name h2 { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lane-name .kind { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-tools { flex-direction: row; align-items: center; gap: 8px; }
+.lane-turn { color: var(--a); box-shadow: none; }
+.lane-note { margin: 4px 2px 0; }
+.wide-lane { margin-bottom: 26px; }
+.page .lane { overflow-clip-margin: 18px; contain-intrinsic-size: auto 330px; }
+.with-look { align-items: center; }
+.with-look > :first-child { flex: 1; min-width: 0; }
+
+/* 卡片上共用的：大序号、在场的人、地点 */
+.ev-no { position: absolute; right: 12px; top: 6px; z-index: 0; font: 700 calc(44px * var(--fz, 1))/1 var(--serif); font-variant-numeric: tabular-nums; color: transparent; background: linear-gradient(170deg, color-mix(in srgb, var(--gold) 62%, transparent), color-mix(in srgb, var(--a) 14%, transparent) 88%); -webkit-background-clip: text; background-clip: text; pointer-events: none; }
+.event-card .kind { position: relative; margin-right: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.event-card .card-back .kind { margin-right: 0; }
+.event-card h3 { position: relative; margin-right: 46px; font: 700 calc(16.5px * var(--hz, 1))/1.45 var(--serif); overflow-wrap: anywhere; }
+.ev-foot { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ev-foot:not(:empty) { margin-top: 9px; }
+.ev-tag { flex: 0 1 auto; min-width: 0; margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; line-height: 1.6; color: var(--m); background: var(--p2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cast { flex: none; display: flex; align-items: center; }
+.cast .face { width: 27px; height: 27px; border-radius: 50%; box-shadow: 0 0 0 2px var(--p); }
+.cast .face + .face { margin-left: -8px; }
+.cast em { margin-left: 6px; font: 600 11px/1 var(--sans); color: var(--m); }
+
+/* ---------- 横着的胶片 ---------- */
+.reel {
+  --fw: min(80%, 330px); --fh: calc(82px + 126px * var(--tz, 1)); position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: var(--fw); gap: 12px; justify-content: start;
+  height: calc(var(--fh) + 34px); margin: 0 -15px; padding: 24px 15px 10px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 15px; scrollbar-width: none;
+}
+.reel::-webkit-scrollbar { display: none; }
+.reel.sorting { scroll-snap-type: none; }
+.reel > .event-card.frame { touch-action: pan-x pan-y; }
+.event-card.frame { height: var(--fh, 100%); scroll-snap-align: start; content-visibility: visible; contain: strict; overflow-clip-margin: 30px; perspective: 880px; } /* 大小定死：里面画什么都不会牵动整卷 */
+.event-card.frame > .turner { display: flex; flex-direction: column; height: 100%; padding: 13px 15px 12px; border-radius: 18px; }
+.event-card.frame h3 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; flex: none; }
+.event-card.frame :is(.kind, .desc) { flex: none; }
+.event-card.frame h3 + .desc { margin-top: 5px; }
+.event-card.frame .ev-foot { margin-top: auto; padding-top: 8px; }
+/* 轨道：一格一段，接起来就是一条线 */
+.event-card.frame::before { content: ""; position: absolute; left: 4px; right: -16px; top: -13px; height: 2px; border-radius: 9px; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 60%, var(--l)), color-mix(in srgb, var(--a) 26%, var(--l))); }
+.event-card.frame:last-child::before { right: 30%; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 60%, var(--l)), transparent); }
+.event-card.frame .event-dot { left: 16px; top: -17px; }
+.sort-ghost .event-card.frame { height: 100%; }
+.sort-ghost .event-card.frame::before, .sort-ghost .event-card.frame .event-dot { display: none; }
+/* 从右边翻进来、往左边翻出去，正看着的那张是平的。只转里层：外框要是歪了，松手时会对不齐。
+   停着的时候只是摆成那个角度；手指碰到这一卷（.live）才跟着滚动一路转 */
+:root[data-mi-motion="full"] .reel:not(.sorting) > .next > .turner { translate: -4% 0; rotate: y -28deg; scale: .9; }
+:root[data-mi-motion="full"] .reel:not(.sorting) > .past > .turner { translate: 5% 0; rotate: y 28deg; scale: .9; }
+@supports (animation-timeline: view()) {
+  :root[data-mi-motion="full"] .reel.live:not(.sorting) > .frame > .turner { animation: mi-frame linear both; animation-timeline: view(inline); animation-range: cover; }
+}
+:root[data-mi-motion] .event-card.frame .event-dot::after { animation: none; opacity: 0; transition: opacity .35s; }
+:root[data-mi-motion] .event-card.frame:is(.past, .now) .event-dot::after { opacity: 1; }
+@keyframes mi-frame {
+  0% { translate: -5% 0; rotate: y -34deg; scale: .88; }
+  42%, 57% { translate: none; rotate: y 0deg; scale: none; }
+  100% { translate: 6% 0; rotate: y 34deg; scale: .88; }
+}
+
+/* 滑杆 */
+.scrub { display: flex; align-items: center; gap: 12px; margin: 2px 2px 0; }
+.scrub-no { flex: none; font-size: 11px; color: var(--m); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scrub-no b { font: 700 calc(19px * var(--hz, 1))/1 var(--serif); color: var(--a); }
+.scrub input { flex: 1; min-width: 0; height: 32px; min-height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; appearance: none; -webkit-appearance: none; background: transparent; touch-action: none; }
+.scrub input::-webkit-slider-runnable-track { height: 5px; border-radius: 9px; background: linear-gradient(90deg, var(--gold), var(--a)) 0 / calc(9px + (100% - 18px) * var(--at)) 100% no-repeat, repeating-linear-gradient(90deg, color-mix(in srgb, var(--a) 34%, transparent) 0 1px, transparent 1px 10px), color-mix(in srgb, var(--a) 13%, var(--p2)); }
+.scrub input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; border: 0; background: radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--gold) 55%, #fff) 45%, var(--gold)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 22%, transparent), 0 2px 7px #0003; }
+
+/* ---------- 竖着的一条轴 ---------- */
+.tall-box { scroll-margin-top: calc(var(--top-h, 70px) + 56px); }
+.tall .scrub { position: sticky; top: -5px; z-index: 8; margin: 0 0 12px; padding: 3px 14px; border-radius: 999px; border: 1px solid var(--l); background: var(--p); box-shadow: 0 8px 22px #0000001f; }
+.tall .event-card > .turner { padding-bottom: 13px; }
+
+/* ---------- 资料柜 ---------- */
+.cab-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 2px 10px; }
+.cabinet {
+  --wood: #c39a71; --wood2: #ab8058; --woodd: #7e5a3b; --lip: #e2c29d; --brass: #e9cf95; --brassd: #a37a3c; --plate: #fffaf0; --ink: #4b3726;
+  border-radius: 20px; box-shadow: 0 18px 44px -18px #4a2f1880;
+}
+:root[data-mi-theme="night"] .cabinet { --wood: #5a4238; --wood2: #46322b; --woodd: #2a1d1a; --lip: #7b5d4d; --brass: #d9bd86; --brassd: #7c5d31; --plate: #2b2126; --ink: #f0dfc2; box-shadow: 0 18px 44px -16px #000c; }
+.chest {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 8px; padding: 13px 12px 19px; border-radius: 20px 20px 0 0; perspective: 640px; perspective-origin: 50% 0;
+  background: linear-gradient(#fff3, transparent 5px), repeating-linear-gradient(91deg, #0000 0 7px, #0000000a 7px 8px, #0000 8px 19px, #ffffff0a 19px 20px), linear-gradient(var(--wood2), var(--woodd));
+  box-shadow: inset 0 0 0 1px #0002, inset 0 1px 0 var(--lip);
+}
+.cdrawer { position: relative; display: block; height: calc(34px + 44px * var(--tz, 1)); padding: 0; border: 0; border-radius: 7px; background: #1d120c; box-shadow: inset 0 2px 7px #000c; color: var(--ink); transform-style: preserve-3d; }
+.cd-front {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 7px 5px 8px; border-radius: 7px; transform-origin: 50% 100%; transition: transform .46s cubic-bezier(.25, 1.35, .4, 1), box-shadow .3s;
+  background: linear-gradient(#ffffff40, transparent 3px), repeating-linear-gradient(2deg, #0000 0 5px, #00000012 5px 6px, #0000 6px 14px, #ffffff14 14px 15px), linear-gradient(160deg, var(--wood), var(--wood2));
+  box-shadow: inset 0 0 0 1px #0000002e, inset 0 -3px 5px #00000026, 0 1px 2px #0006;
+}
+.cdrawer:active .cd-front { transform: translateY(3px) scale(1.02); }
+.cdrawer.out { z-index: 2; }
+.cdrawer.out .cd-front { transform: translate3d(0, 9px, 26px); box-shadow: inset 0 0 0 1px #0000002e, inset 0 1px 0 var(--lip), 0 12px 16px -4px #000a; }
+/* 铜框里插着的标签 */
+.cd-plate { display: grid; justify-items: center; align-content: center; width: 100%; padding: 3px 2px 4px; border-radius: 4px; background: var(--plate); box-shadow: 0 0 0 2px var(--brass), 0 0 0 3px var(--brassd), 0 2px 3px 2px #0003; line-height: 1.25; }
+.cd-plate b { max-width: 100%; font: 700 calc(12.5px * var(--hz, 1))/1.3 var(--serif); overflow: hidden; white-space: nowrap; }
+.cd-plate small { font-size: 9.5px; line-height: 1.3; opacity: .72; font-variant-numeric: tabular-nums; }
+.cd-pull { width: 26px; height: 9px; border-radius: 3px 3px 9px 9px; background: linear-gradient(var(--brass), var(--brassd)); box-shadow: 0 2px 3px #0006, inset 0 1px 0 #fff8; }
+.cdrawer.bare .cd-plate { opacity: .62; }
+/* 抽屉拉开后，里面露出来的卡片边 */
+.cd-in { position: absolute; inset: 3px 6px auto; height: 20px; }
+.cd-in i { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; border-radius: 3px 3px 0 0; background: #f6ecd9; box-shadow: 0 -1px 2px #0004; translate: 0 12px; transition: translate .4s cubic-bezier(.3, 1.5, .5, 1); }
+.cd-in i::before { content: ""; position: absolute; left: 12%; top: -4px; width: 26%; height: 5px; border-radius: 2px 2px 0 0; background: inherit; }
+.cd-in i:nth-child(1) { background: #d9b0a8; }
+.cd-in i:nth-child(2) { background: #cdbfe0; }
+.cd-in i:nth-child(2)::before { left: 38%; }
+.cd-in i:nth-child(3)::before { left: 64%; }
+.cdrawer.out .cd-in i:nth-child(1) { translate: 0 -10px; }
+.cdrawer.out .cd-in i:nth-child(2) { translate: 0 -6px; transition-delay: .05s; }
+.cdrawer.out .cd-in i:nth-child(3) { translate: 0 -2px; transition-delay: .1s; }
+.cdrawer.bare .cd-in i { display: none; }
+
+/* 托盘：抽出来的东西摊在这儿 */
+.cab-tray {
+  position: relative; padding: 24px 12px 14px; border-radius: 0 0 20px 20px; border: 3px solid var(--wood2); border-top: 0; min-height: 190px;
+  background: linear-gradient(#00000026, transparent 16px), color-mix(in srgb, var(--wood) 13%, var(--bg));
+}
+.cab-tray > .count-line { margin: 0 2px 8px; }
+.cab-tray .filterbar { margin-bottom: 12px; }
+/* 索引签：像档案夹上伸出来的小签 */
+.sigtabs { display: flex; gap: 4px; margin: 0 -12px 10px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--a) 40%, var(--l)); }
+.sigtabs::-webkit-scrollbar { display: none; }
+.sigtabs button { flex: none; padding: 7px 11px 6px; border: 1px solid var(--l); border-bottom: 0; border-radius: 9px 9px 0 0; font-size: 12px; line-height: 1.4; color: var(--m); background: var(--p2); white-space: nowrap; margin-top: 4px; }
+.sigtabs button small { margin-left: 5px; font-size: 10px; opacity: .8; }
+.sigtabs button.on { margin-top: 0; padding-bottom: 10px; color: var(--p); background: var(--a); border-color: var(--a); font-weight: 700; }
+:root[data-mi-motion="full"] .cab-tray .archive-list > .card:nth-child(-n+6) { animation: mi-file-out .5s cubic-bezier(.2, .9, .3, 1.12) both; animation-delay: calc(var(--k, 0) * 55ms + 60ms); transform-origin: 50% 0; }
+.cab-tray .archive-list > .card:nth-child(2) { --k: 1; } .cab-tray .archive-list > .card:nth-child(3) { --k: 2; } .cab-tray .archive-list > .card:nth-child(4) { --k: 3; } .cab-tray .archive-list > .card:nth-child(5) { --k: 4; } .cab-tray .archive-list > .card:nth-child(6) { --k: 5; }
+@keyframes mi-file-out { from { opacity: 0; transform: perspective(800px) translate3d(calc((var(--from, 0) - 1.5) * 34px), -64px, 0) rotateX(-52deg) scale(.86); } 40% { opacity: 1; } to { opacity: 1; transform: perspective(800px); } }

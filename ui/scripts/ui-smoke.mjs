@@ -387,7 +387,7 @@ check('项目里的人物', (await page.$$eval('#projectPage .identity-card', (x
 await page.click('[data-project-tab="cp"]');
 check('项目里的 CP', (await text('#projectPage .cp-card h3')).join('|') === '角色1×角色2');
 await page.click('[data-project-tab="archive"]');
-check('资料柜里的伏笔', (await text('#projectPage .rrow b')).join('|') === '没寄出的信');
+check('资料柜默认拉开有东西的那格，摆着伏笔', (await text('#projectPage .cdrawer')).length === 8 && (await text('#projectPage .cab-tray .archive-card .title')).join('|') === '没寄出的信', (await text('#projectPage .cab-tray .archive-card .title')).join('|'));
 await page.click('[data-project-tab="map"]');
 check('星图画出来了（人物关系）', await page.waitForFunction(() => document.querySelectorAll('#projectPage .starmap-canvas canvas').length > 0, null, { timeout: 4000 }).then(() => true, () => false));
 const stars = await page.evaluate(() => ({ list: [...document.querySelectorAll('#projectPage [data-star]')].map((e) => e.textContent), label: document.querySelector('.starmap-canvas')?.getAttribute('aria-label') }));

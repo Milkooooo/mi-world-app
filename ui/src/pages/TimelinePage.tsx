@@ -2,7 +2,9 @@ import type { World } from '../data/types';
 import { rowsOf } from '../lib/lookup';
 import { useMi } from '../store';
 import { useRoute } from '../route';
-import { ProjectSelect, TimelineLanes } from '../views/lists';
+import { LookAround } from '../scene/Overview';
+import { ProjectSelect } from '../views/lists';
+import { TimelineLanes } from '../views/timeline';
 
 export function WorldSelect({ projectId, value, onChange }: { projectId: string; value: string; onChange: (v: string) => void }) {
   const a = useMi((s) => s.archive);
@@ -22,12 +24,12 @@ export function TimelinePage() {
   const wid = route.params?.world || 'all';
   return (
     <>
-      <div className="head"><div><div className="eyebrow">TIMELINE</div><h1>时间线</h1></div></div>
+      <div className="head"><div><div className="eyebrow">TIMELINE</div><h1>时间线</h1></div><LookAround kind="timeline" pid={pid} /></div>
       <div className="filters">
         <ProjectSelect value={pid} onChange={(v) => setParams({ project: v, world: 'all' })} />
         <WorldSelect projectId={pid} value={wid} onChange={(v) => setParams({ world: v })} />
       </div>
-      <TimelineLanes projectId={pid} worldId={wid} />
+      <TimelineLanes key={wid} projectId={pid} worldId={wid} onWorld={(v) => setParams({ world: v })} />
     </>
   );
 }
