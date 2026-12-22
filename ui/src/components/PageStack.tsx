@@ -18,12 +18,16 @@ const OUT = 'cubic-bezier(.16, 1, .3, 1)'; // 先快后慢，落地很轻
 const LEAVE = 'cubic-bezier(.25, .6, .45, 1)';
 const X = (px: number) => `translate3d(${px}px, 0, 0)`;
 
-function spec(level: MotionLevel, kind: Kind): Spec | null {
+/** 底部导航的先后：往右边的栏目去，就从右边进来 */
+const TABS = ['home', 'worlds', 'timeline', 'people', 'archive'];
+
+function spec(level: MotionLevel, kind: Kind, dir: number): Spec | null {
   if (level === 'off') return null;
   if (level === 'soft') return { enter: [{ opacity: 0 }, { opacity: 1 }], enterMs: 200, leave: [{ opacity: 1 }, { opacity: 0 }], leaveMs: 130, leaveOnTop: kind === 'pop' };
   if (kind === 'push') return { enter: [{ opacity: 0, transform: X(44) }, { opacity: 1, transform: 'none' }], enterMs: 420, delay: 60, leave: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: X(-22) }], leaveMs: 170, leaveOnTop: false };
   if (kind === 'pop') return { enter: [{ opacity: 0, transform: X(-22) }, { opacity: 1, transform: 'none' }], enterMs: 400, delay: 60, leave: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: X(44) }], leaveMs: 170, leaveOnTop: true };
-  return { enter: [{ opacity: 0, transform: 'translate3d(0, 10px, 0) scale(.988)' }, { opacity: 1, transform: 'none' }], enterMs: 340, delay: 70, leave: [{ opacity: 1 }, { opacity: 0 }], leaveMs: 130, leaveOnTop: false };
+  // 换栏目：新页立刻就开始进来，中间不留一段黑
+  return { enter: [{ opacity: 0, transform: X(30 * dir) }, { opacity: 1, offset: 0.45 }, { opacity: 1, transform: 'none' }], enterMs: 300, leave: [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: X(-18 * dir) }], leaveMs: 110, leaveOnTop: false };
 }
 
 type Trans = { from: number; to: number; kind: Kind; n: number };
@@ -90,7 +94,8 @@ export function PageStack({ render }: { render: (r: Route) => ReactNode }) {
       setGhosts((g) => g.filter((r) => uidOf(r) !== trans.from));
       setFading((f) => f.filter((u) => u !== trans.from));
     };
-    const s = spec(level, trans.kind);
+    const dir = TABS.indexOf(enter?.dataset.page || '') < TABS.indexOf(leave?.dataset.page || '') ? -1 : 1;
+    const s = spec(level, trans.kind, dir);
     if (!s || !enter || typeof enter.animate !== 'function') { done(); return; }
     markBusy(Math.max(s.enterMs + (s.delay || 0), s.leaveMs) + 80);
     enter.style.zIndex = s.leaveOnTop ? '1' : '2';
@@ -103,7 +108,9 @@ export function PageStack({ render }: { render: (r: Route) => ReactNode }) {
     Promise.all(anims.map((a) => a.finished)).then(() => {
       if (current.current !== mine) return; // 已经被下一轮撤掉、收过尾了
       current.current = null;
-      for (const a of anims) a.cancel(); // 退场那页停在透明的那一帧也撤掉，它接下来会被藏起来或卸载
+      // 先把退场那页藏好，再撤动画。反过来的话，它会不透明地闪回来一两帧（手机上主线程一忙就看得见）
+      leave?.classList.add('stashed');
+      for (const a of anims) a.cancel();
       done();
     }, () => { /* 被撤掉了：收尾已经做过 */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps

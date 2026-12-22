@@ -37,13 +37,16 @@ export function Counter({ value, delay = 0 }: { value: number | string; delay?: 
     const o = { n: shown.current };
     const anim = animate(o, {
       n: target,
-      duration: Math.min(1400, 500 + Math.abs(target - o.n) * 6),
+      duration: Math.min(800, 400 + Math.abs(target - o.n) * 4),
       delay,
       ease: 'outQuart',
       onUpdate: () => { el.textContent = String(Math.round(o.n)); },
       onComplete: () => { el.textContent = String(target); shown.current = target; },
     });
-    return () => { anim.pause(); shown.current = Number(el.textContent) || 0; };
+    // 要切走了就直接到位，别在切页的时候还一格一格地数
+    const settle = () => { if (anim.completed) return; anim.pause(); el.textContent = String(target); shown.current = target; };
+    const watch = setTimeout(() => window.addEventListener('mi:page', settle), 60);
+    return () => { clearTimeout(watch); window.removeEventListener('mi:page', settle); anim.pause(); shown.current = Number(el.textContent) || 0; };
   }, [value, delay]);
   return <span ref={ref} className="counter" data-value={String(value)}>{Number.isFinite(Number(value)) ? (moving() ? '0' : String(value)) : String(value)}</span>;
 }

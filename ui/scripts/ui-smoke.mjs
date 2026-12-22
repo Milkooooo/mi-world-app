@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bundleText } from './textzoom.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
@@ -72,7 +73,7 @@ await ctx.route('**/*', async (r) => {
   const req = r.request();
   const u = new URL(req.url());
   if (u.hostname === 'app.local') {
-    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ path: bundlePath, contentType: 'application/json' });
+    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ body: bundleText(bundlePath), contentType: 'application/json' });
     const f = path.join(www, decodeURIComponent(u.pathname.slice(1)) || 'index.html');
     return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
   }

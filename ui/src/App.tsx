@@ -7,6 +7,7 @@ import { ToastHost } from './components/Toast';
 import { TopBar } from './components/TopBar';
 import { APP_VERSION } from './data/config';
 import { warmSkins } from './lib/planet';
+import { watchText } from './lib/textzoom';
 import { applyTheme } from './lib/theme';
 import { Ambient } from './motion/Ambient';
 import { startFeel } from './motion/feel';
@@ -49,6 +50,7 @@ export function App() {
     const { theme, readingSize, motion, back, boot } = useMi.getState();
     applyTheme(theme, readingSize);
     applyMotion(motion, false);
+    watchText();
     startFeel();
     (window as unknown as { __MI_UI__: unknown }).__MI_UI__ = {
       version: APP_VERSION,

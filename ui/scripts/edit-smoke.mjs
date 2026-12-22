@@ -1,15 +1,16 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|big]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import { bundleText } from './textzoom.mjs';
 
 // 几段互不相干，各开一个浏览器同时跑
 const PART = process.argv[2];
 if (!PART) {
-  const runs = await Promise.all(['edit', 'sort', 'group', 'photo', 'cards', 'things'].map((part) => new Promise((ok) => {
+  const runs = await Promise.all(['edit', 'sort', 'group', 'photo', 'cards', 'things', 'big'].map((part) => new Promise((ok) => {
     let out = '';
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
     c.stdout.on('data', (x) => { out += x; });
@@ -25,7 +26,7 @@ const { chromium } = require('playwright');
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const www = path.resolve(here, '..', '..', 'www');
-const bundlePath = path.resolve(here, '..', 'dist', 'bundle.json');
+const bundlePath = process.env.BUNDLE || path.resolve(here, '..', 'dist', 'bundle.json');
 const SB = 'https://wkcdgzdqidzsnudvqcdu.supabase.co';
 const SHOT = process.env.SHOT_DIR;
 
@@ -46,6 +47,11 @@ const DB = {
   character_reference_images: [], character_reference_previews: [], ui_sort_preferences: [], change_log: [], change_sets: [], change_items: [],
 };
 // 卡片背面、鉴赏、关系小舞台要用的：谁和谁有关系、谁在哪条世界线、经历过什么
+if (PART === 'big') { // 字大、话又长：最容易撑破卡片
+  DB.characters.forEach((c, i) => { if (i % 2 === 0) { c.role_label = '灯塔的守夜人；港口巡逻队总队长；北山学院第一届学生；谁也没见过的那个人'; c.base_profile = '在灯塔值夜的人，左手有一道旧伤，说话很轻，喜欢把旧信按潮汐排好，从不解释为什么。'; } });
+  DB.timeline_events.forEach((e) => { e.objective_time_label = '只确认了这条分支里的先后；它在正史里的准确位置还没有定下来'; e.title = '很长很长的节点标题，要折成两行才放得下'; });
+  DB.plot_threads = [{ id: 't1', project_id: 'p1', title: '对岸回应的人是谁', detail: '第一章结尾闪了三下的灯，还没有交代。', status: '前面已经铺好了，等着往下推进；这里的状态也可能写得很长很长', thread_type: '伏笔' }];
+}
 if (PART === 'cards' || PART === 'things') {
   const ties = [['c01', 'c02', 'cp'], ['c01', 'c03', '宿敌'], ['c04', 'c01', '搭档']];
   DB.relationships.forEach((x, i) => { x.relation_kind = ties[i][2]; });
@@ -114,7 +120,7 @@ const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, de
 await ctx.route('**/*', async (r) => {
   const req = r.request(), u = new URL(req.url()), method = req.method();
   if (u.hostname === 'app.local') {
-    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ path: bundlePath, contentType: 'application/json' });
+    if (u.pathname === '/builtin/bundle.json') return r.fulfill({ body: bundleText(bundlePath, PART === 'big' ? 1.4 : undefined), contentType: 'application/json' });
     const f = path.join(www, decodeURIComponent(u.pathname.slice(1)) || 'index.html');
     return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
   }
@@ -737,6 +743,54 @@ check('双击缩回原样', (await scale()) === 1 && !(await has('.lightbox-stag
 await drag1(-150);
 check('没放大时左右划换一张', (await title()) !== t0, await title());
 },
+
+/* ---------- 7 手机系统字号调大 1.4 倍：字不能冲出卡片、卡片不能冲出屏幕；切页收尾时旧页不能闪回来 ---------- */
+async big() {
+const nav = async (id, ms = 700) => { await page.click(`.bottom .nav[data-go="${id}"]`); await settle(ms); };
+check('量出了字号放大的倍数', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tz').trim() === '1.4' && document.documentElement.hasAttribute('data-big-text')));
+const burst = () => page.evaluate(() => {
+  const out = [], root = document.querySelector('dialog[open]') || document.querySelector('.page.active');
+  const name = (e) => (e.className?.baseVal ?? e.className) + '「' + (e.textContent || '').trim().slice(0, 10) + '」';
+  const inScroller = (e) => { for (let p = e.parentElement; p && p !== root; p = p.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  for (const e of [...root.querySelectorAll('*'), ...document.querySelectorAll('.top *, .bottom *')]) {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) continue;
+    if ((r.right > innerWidth + 1 || r.left < -1) && !inScroller(e)) out.push('出屏 ' + name(e));
+    if (!e.matches('.card, .event-card, .panel, .rrow, .shelf-card, .drawer, button:not(.icon)')) continue;
+    for (const k of e.querySelectorAll('h2, h3, b, p, span, small, .kind, .title, .desc')) {
+      if (k.closest('.card-back, [aria-hidden="true"]') || !k.textContent.trim()) continue;
+      const q = k.getBoundingClientRect();
+      if (q.height && (q.bottom > r.bottom + 1 || q.top < r.top - 1 || q.right > r.right + 1)) { out.push('冲出 ' + name(e)); break; }
+    }
+  }
+  return [...new Set(out)].slice(0, 5).join('；');
+});
+const whole = async (what) => { const x = await burst(); await shot('m7-' + results.length); check(what + '：没有东西冲出去', !x, x); };
+await whole('书房');
+await page.evaluate(() => { const p = document.querySelector('.page.active'); p.scrollTop = p.scrollHeight; }); await settle(300); await whole('书房最下面');
+await nav('worldPage'); await whole('世界');
+await nav('timelinePage'); await whole('时间线');
+await nav('peoplePage', 1200); await whole('人物横版');
+const row = await page.evaluate(() => { const c = document.querySelector('.page.active .identity-card.flat'), d = c.querySelector('.desc'); const r = c.getBoundingClientRect(), q = d.getBoundingClientRect(); return [r.height, q.bottom - r.bottom]; });
+check('横版卡片长高了，两行说明都放得下', row[0] > 115 && row[0] < 150 && row[1] < 0, row);
+await page.click('[data-view="tile"]'); await settle(500); await whole('小卡牌'); await page.click('[data-view="flat"]');
+await nav('archivePage'); await whole('档案馆');
+await nav('homePage'); await page.evaluate(() => [...document.querySelectorAll('.project-card')].find((e) => e.textContent.includes('星海旅人')).click()); await settle(900);
+for (const [t, n] of [['timeline', '项目时间线'], ['people', '项目人物'], ['cp', '项目 CP'], ['worlds', '项目世界线'], ['archive', '资料柜']]) { await page.click(`[data-project-tab="${t}"]`); await settle(500); await whole(n); }
+await nav('peoplePage'); await page.click('.page.active [data-char] >> nth=0'); await settle(900); await whole('人物档案'); await back(); await settle(400);
+await page.click('.pgroup-head .sort-open'); await settle(500); await whole('整理面板'); await back(); await settle(400);
+
+// 动画撤掉的那一瞬间，正在退场的旧页必须已经藏好；不然主线程一忙就会整页闪回来
+await page.evaluate(() => {
+  window.__flash = [];
+  const cancel = Animation.prototype.cancel;
+  Animation.prototype.cancel = function () { cancel.call(this); const el = this.effect?.target; if (el?.matches?.('.page.behind') && getComputedStyle(el).display !== 'none') window.__flash.push(el.dataset.page); };
+});
+for (const id of ['archivePage', 'peoplePage', 'worldPage', 'homePage']) await nav(id, 600);
+await page.click('.page.active .project-card'); await settle(700); await back(); await settle(700);
+check('切页收尾时旧页不会闪回来', (await page.evaluate(() => window.__flash.join())) === '', await page.evaluate(() => window.__flash.join()));
+check('切完只剩一页看得见', (await page.evaluate(() => [...document.querySelectorAll('.page')].filter((e) => getComputedStyle(e).display !== 'none').length)) === 1);
+},
 };
 
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 4).join(' ')); await shot('m4-crash-' + PART); }
@@ -744,5 +798,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', big: '系统字号调大' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

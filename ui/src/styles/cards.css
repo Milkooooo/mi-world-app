@@ -26,7 +26,7 @@
 .cb-faces > span { display: grid; justify-items: center; gap: 2px; width: 44px; }
 .cb-faces .face { width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--p), 0 0 0 3px hsl(var(--ch, 262) var(--cs, 26%) 62%); }
 .cb-faces small { max-width: 100%; font-size: 9.5px; line-height: 1.4; color: var(--m); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-top: 2px; }
-.cb-more b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: 12px; color: var(--a); background: var(--as); }
+.cb-more b { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-size: calc(12px * var(--fz, 1)); color: var(--a); background: var(--as); }
 .cb-nums { display: flex; gap: 14px; font-size: 10.5px; color: var(--m); }
 .cb-nums b { margin-right: 3px; font: 700 14px/1 var(--serif); color: var(--t); }
 .cb-note { margin: 0; font-size: 12px; line-height: 1.55; color: var(--m); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -188,7 +188,7 @@
 :is(.archive-card, .result-card)[data-table="memories"]::before { content: ""; position: absolute; left: 50%; top: -5px; width: 74px; height: 17px; margin-left: -37px; rotate: -2deg; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--gold) 40%, transparent) 0 5px, color-mix(in srgb, var(--gold) 28%, transparent) 5px 10px); }
 /* 台词：对话气泡和一枚大引号 */
 :is(.archive-card, .result-card)[data-table="quotes"] { border-radius: 22px 22px 22px 4px; }
-:is(.archive-card, .result-card)[data-table="quotes"]::before { content: "”"; position: absolute; right: 12px; top: 2px; font: 700 66px/1 var(--serif); color: color-mix(in srgb, var(--a) 20%, transparent); }
+:is(.archive-card, .result-card)[data-table="quotes"]::before { content: "”"; position: absolute; right: 12px; top: 2px; font: 700 calc(66px * var(--fz, 1))/1 var(--serif); color: color-mix(in srgb, var(--a) 20%, transparent); }
 /* 设定：索引卡，彩色页眉加一个打孔 */
 :is(.archive-card, .result-card)[data-table="lore_entities"] { padding-top: 20px; border-radius: 8px; background-image: linear-gradient(color-mix(in srgb, var(--ok) 55%, transparent) 0 6px, transparent 6px); }
 :is(.archive-card, .result-card)[data-table="lore_entities"]::before { content: ""; position: absolute; right: 14px; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 1px 2px #0005; }
@@ -215,7 +215,7 @@
 :root[data-mi-theme="night"] .seal { --seal: #e4857b; }
 :root[data-mi-motion="full"] .review-card .seal:not(.big), :root[data-mi-motion="full"] .memo .seal { animation: mi-seal .42s cubic-bezier(.4, 0, .5, 1) .18s both; }
 @keyframes mi-seal { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } 60% { transform: rotate(-6deg) scale(.88); opacity: 1; } }
-.seal.big { position: absolute; left: 50%; top: 50%; z-index: 4; margin: -28px 0 0 -72px; padding: 9px 16px; border-width: 3.5px; border-radius: 10px; font-size: 26px; background: color-mix(in srgb, var(--p) 72%, transparent); }
+.seal.big { position: absolute; left: 50%; top: 50%; z-index: 4; margin: -28px 0 0 -72px; padding: 9px 16px; border-width: 3.5px; border-radius: 10px; font-size: calc(26px * var(--hz, 1)); background: color-mix(in srgb, var(--p) 72%, transparent); }
 .memo .seal { position: absolute; right: 13px; top: 11px; }
 .memo .title { padding-right: 66px; }
 .memo > .kind { visibility: hidden; height: 4px; margin: 0; }
@@ -249,7 +249,7 @@
 @keyframes mi-beat { 0%, 24%, 100% { transform: scale(1); } 8% { transform: scale(1.2); } 16% { transform: scale(1.02); } 20% { transform: scale(1.12); } }
 /* 邮戳 */
 .postmark { position: relative; flex: none; display: grid; place-content: center; justify-items: center; width: 58px; height: 58px; border-radius: 50%; color: var(--a); border: 2px solid currentColor; box-shadow: inset 0 0 0 3px var(--p), inset 0 0 0 4px color-mix(in srgb, var(--a) 60%, transparent); transform: rotate(-11deg); opacity: .88; }
-.postmark b { max-width: 42px; overflow: hidden; font: 700 17px/1.1 var(--serif); }
+.postmark b { max-width: 42px; overflow: hidden; font: 700 calc(17px * var(--fz, 1))/1.1 var(--serif); }
 .postmark small { font-size: 8px; line-height: 1.25; }
 :root[data-mi-motion="full"] .record[open] .postmark { animation: mi-postmark .4s cubic-bezier(.4, 0, .5, 1) .3s both; }
 @keyframes mi-postmark { from { transform: rotate(-11deg) scale(2.4); opacity: 0; } 62% { transform: rotate(-11deg) scale(.86); opacity: 1; } }
@@ -292,7 +292,7 @@ dialog.cardstage[open] { display: grid; grid-template-rows: 1fr auto auto; anima
 .cs-front, .cs-back { position: absolute; inset: 0; overflow: hidden; isolation: isolate; border-radius: 20px; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 24px 60px #000a; }
 .cs-front { background: hsl(var(--fh) 30% 24%); }
 .cs-art { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(110% 70% at 24% 0, hsl(var(--fh) 40% 48%), transparent 66%), linear-gradient(165deg, hsl(var(--fh) 34% 36%), hsl(calc(var(--fh) + 36) 34% 17%)); }
-.cs-art b { font: 700 128px/1 var(--serif); color: hsl(var(--fh) 60% 88%); translate: 0 -26px; text-shadow: 0 8px 30px #0006; }
+.cs-art b { font: 700 calc(128px * var(--hz, 1))/1 var(--serif); color: hsl(var(--fh) 60% 88%); translate: 0 -26px; text-shadow: 0 8px 30px #0006; }
 .cs-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; animation: mi-fade-in .4s ease; }
 /* 镭射面：四种花纹，随倾斜变色 */
 .cs-foil, .cs-glare { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; will-change: opacity; }
@@ -314,12 +314,12 @@ dialog.cardstage[open] { display: grid; grid-template-rows: 1fr auto auto; anima
 .cs-no { left: 20px; font-family: var(--serif); letter-spacing: .06em; }
 .cs-camp { right: 20px; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: hsl(var(--foil) 80% 84%); }
 .cs-name { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 70px 24px 24px; background: linear-gradient(transparent, #14101fb8 46%, #100c19ed); }
-.cs-name h2 { margin: 0; font: 700 27px/1.3 var(--serif); }
+.cs-name h2 { margin: 0; font: 700 calc(27px * var(--hz, 1))/1.3 var(--serif); }
 .cs-name small { display: block; margin-top: 2px; font-size: 12px; color: #d9cfe4; }
 .cs-name p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: #e9d9b4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .cs-back { transform: rotateY(180deg); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px 20px 18px; background: linear-gradient(160deg, #4c4070, #2a2342 60%, #221c36); box-shadow: 0 24px 60px #000a, inset 0 0 0 6px #2f2749, inset 0 0 0 7px #e9dcc06b; }
 .cs-sigil { position: absolute; left: 50%; top: 42%; z-index: -1; width: 130%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; opacity: .5; background: repeating-conic-gradient(from 0deg, #e9dcc014 0 7.5deg, transparent 7.5deg 15deg); -webkit-mask: radial-gradient(circle, transparent 24%, #000 25% 62%, transparent 70%); mask: radial-gradient(circle, transparent 24%, #000 25% 62%, transparent 70%); }
-.cs-back h3 { margin: 0; font: 700 19px/1.3 var(--serif); color: #f3e4bd; }
+.cs-back h3 { margin: 0; font: 700 calc(19px * var(--hz, 1))/1.3 var(--serif); color: #f3e4bd; }
 .cs-ring { position: relative; flex: 1; min-height: 0; aspect-ratio: 1; max-width: 100%; }
 .cs-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .cs-me { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
@@ -335,7 +335,7 @@ dialog.cardstage[open] { display: grid; grid-template-rows: 1fr auto auto; anima
 .cs-hand.blind .cs-back > * { visibility: hidden; }
 .cs-foot { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 4px 0 6px; }
 .cs-foot button { color: #efe6f6; background: #ffffff14; border: 1px solid #ffffff26; box-shadow: none; }
-.cs-foot .icon { width: 44px; height: 44px; border-radius: 50%; font-size: 22px; }
+.cs-foot .icon { width: 44px; height: 44px; border-radius: 50%; font-size: calc(22px * var(--fz, 1)); }
 .cs-draw { display: inline-flex; align-items: center; gap: 6px; padding: 11px 20px; border-radius: 999px; font-size: 14px; }
 .cs-tip { margin: 0; padding: 0 0 calc(18px + env(safe-area-inset-bottom)); text-align: center; font-size: 11px; color: #a89cb8; }
 
