@@ -1,6 +1,7 @@
 // 舞台：管画布、镜头、手势、文字标签和换场。每个场景（宇宙、星系、隧道、卡牌塔、图书馆）只管自己画什么。
 import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
+import { makePost, type Post } from './post';
 import { add, dotCloud, dot, hsl, lookAt, makeInks, mul4, mulS, nebulaTex, norm, persp, sub, cross, type Inks, type M4, type Mesh, type V3 } from './gl';
 
 export type Item = { table: string; id: string };
@@ -11,6 +12,8 @@ export interface Scene {
   mood: Mood;
   draw(t: number, dt: number): void;
   labels?: Label[];
+  /** 屏幕最下面这么高的一截被名牌占着，标签别往那儿放 */
+  low?: number;
   pan?(dx: number, dy: number, x: number, y: number): void;
   fling?(vx: number, vy: number): void;
   pinch?(k: number, x: number, y: number): void;
@@ -22,6 +25,8 @@ export interface Scene {
   /** 上一个 / 下一个 */
   step?(d: number): void;
   jump?(k: number): void;
+  /** 闭着眼睛抽一张 */
+  lucky?(): void;
   drop(): void;
   /** 测试和排查用 */
   probe?(): Record<string, unknown>;
@@ -51,21 +56,28 @@ export class Stage {
   frames = 0;
   /** 飞得快的时候拉出光丝（0…1） */
   rush = 0; rushC: V3 = [0.8, 0.85, 1];
+  /** 手机往哪边歪了一点（-1…1）：画面跟着错开一点，像隔着一扇窗往里看 */
+  lean: [number, number] = [0, 0];
+  /** 亮的地方晕开多少；0 = 省掉 */
+  bloom = 0.85;
   private raf = 0; private last = 0; private slow = 0; private fine = 0; private tries = 0; private born = 0; private q = 1; private stop: (() => void)[] = [];
   private paused = new Set<string>();
   private swap: { t: number; make: (() => Scene) | null; warp: number; color: V3 } | null = null;
-  private nebula: WebGLTexture; private stars: Mesh;
+  private nebula: WebGLTexture; private stars: Mesh; private post: Post;
+  private taps: { x: number; y: number; t: number }[] = []; private sparks: Mesh; private bursts: { p: V3; c: V3; r: number; t: number }[] = []; private falls: { a: [number, number]; b: [number, number]; t: number; k: number }[] = []; private nextFall = 3; private flash = 0; private flashC: V3 = [1, 1, 1];
   private tags = new Map<string, HTMLElement & { _on?: boolean; _w?: number; _h?: number; _key?: string }>();
-  private tick = 0;
+  private tick = 0; private dt = 0.016;
   mood: Mood = { c1: hsl(268, 0.6, 0.4), c2: hsl(210, 0.6, 0.34), base: [0.02, 0.016, 0.045], k: 0.6 };
 
-  constructor(private cv: HTMLCanvasElement, private layer: HTMLElement, private onLost: () => void) {
-    const gl = cv.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance', depth: true });
+  constructor(private cv: HTMLCanvasElement, private layer: HTMLElement, private onLost: () => void, private onFail: (e: Error) => void = () => {}) {
+    const gl = cv.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance', depth: false });
     if (!gl) throw new Error('这台手机画不了三维画面');
     this.gl = gl;
     this.ink = makeInks(gl);
+    this.post = makePost(gl);
     this.nebula = nebulaTex(gl);
     this.stars = dotCloud(gl, 900, 5, (r) => { const a = r() * Math.PI * 2, y = r() * 2 - 1, q = Math.sqrt(1 - y * y), warm = r(); return { p: [Math.cos(a) * q * 60, y * 60, Math.sin(a) * q * 60], s: 0.1 + Math.pow(r(), 9) * 0.55, c: warm > 0.8 ? [1, 0.86, 0.68] : warm < 0.25 ? [0.72, 0.82, 1] : [0.94, 0.93, 1] }; });
+    this.sparks = dotCloud(gl, 120, 17, (r) => { const a = r() * Math.PI * 2, y = r() * 2 - 1, q = Math.sqrt(1 - y * y), v = 0.35 + 0.65 * r(); return { p: [Math.cos(a) * q * v, y * v + 0.14, Math.sin(a) * q * v], s: 0.022 + Math.pow(r(), 3) * 0.06, c: [r(), 0, 0] }; });
     const lost = (e: Event) => { e.preventDefault(); this.onLost(); };
     cv.addEventListener('webglcontextlost', lost);
     this.stop.push(() => cv.removeEventListener('webglcontextlost', lost));
@@ -76,6 +88,7 @@ export class Stage {
     document.addEventListener('visibilitychange', vis);
     this.stop.push(() => document.removeEventListener('visibilitychange', vis));
     this.hands();
+    this.tilt();
     this.size();
     this.run();
   }
@@ -93,6 +106,10 @@ export class Stage {
   pause(why: string, on: boolean) { if (on) this.paused.add(why); else this.paused.delete(why); if (!this.paused.size) this.run(); }
 
   camera(eye: V3, at: V3, fov: number, up: V3 = [0, 1, 0]) {
+    if (this.lean[0] || this.lean[1]) {
+      const f = sub(at, eye), r = norm(cross(f, up)), u = norm(cross(r, f)), k = Math.min(1.6, Math.hypot(...f)) * 0.085;
+      eye = add(eye, add(mulS(r, this.lean[0] * k), mulS(u, this.lean[1] * k)));
+    }
     this.eye = eye;
     this.tan = Math.tan(fov / 2);
     this.P = persp(fov, this.w / this.h, 0.05, 140);
@@ -120,10 +137,14 @@ export class Stage {
   private frame = (now: number) => {
     this.raf = 0;
     if (this.paused.size) return;
+    // 半路画不下去了：停笔、说一声，别留一块黑屏在那儿
+    try { this.render(now); } catch (e) { this.paused.add('broken'); console.error(e); this.onFail(e as Error); }
+  };
+  private render(now: number) {
     const gap = this.last ? now - this.last : 16;
     this.last = now;
     const dt = Math.min(0.05, Math.max(0.001, gap / 1000));
-    this.time += dt; this.frames++;
+    this.dt = dt; this.time += dt; this.frames++;
     // 老掉帧就把画面调粗一点；手机发热时也不至于越来越卡。刚换场那一下本来就忙，不算；一直很顺就再调细回来
     if (this.swap) this.born = this.time;
     if (this.time - this.born > 1.2) {
@@ -142,7 +163,7 @@ export class Stage {
       if (s.t >= 1) { this.swap = null; this.fade = 1; }
     }
     const { gl, scene } = this;
-    gl.viewport(0, 0, this.cv.width, this.cv.height);
+    this.post.begin(this.cv.width, this.cv.height, this.q > 0.8);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (scene) {
@@ -159,25 +180,101 @@ export class Stage {
       gl.bindVertexArray(this.ink.rays.vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.ink.rays.count);
     }
+    this.touches(dt);
+    // 画面已经调到很粗还吃力的话，晕光就省了
+    this.post.end({ glow: this.q > 0.6 ? this.bloom + this.flash * 0.5 : 0, dark: 0.62, split: warp * 0.09 + this.flash * 0.03, time: this.time });
     this.place();
     this.raf = requestAnimationFrame(this.frame);
-  };
+  }
 
-  /** 天空 + 远处的星星：场景摆好镜头后先画它 */
-  sky(stars = 1) {
+  /** 天空 + 远处的星星：场景摆好镜头后先画它。last：实心的东西都画完了，只补露出来的地方（省得白画） */
+  sky(stars = 1, last = false) {
     const { gl, ink, mood } = this;
-    gl.disable(gl.DEPTH_TEST);
+    if (last) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); } else gl.disable(gl.DEPTH_TEST);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula);
     ink.sky.use().i('uN', 0).v3('uR', this.R).v3('uU', this.U).v3('uF', this.F).v3('uC1', mood.c1).v3('uC2', mood.c2).v3('uBase', mood.base).f('uAsp', this.w / this.h).f('uTan', this.tan).f('uK', mood.k).f('uFade', 0.35 + 0.65 * this.fade);
     gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (stars) this.dots(this.stars, { a: stars, at: this.eye });
+    if (stars) { this.dots(this.stars, { a: stars, at: this.eye }); this.meteors(stars); }
+  }
+  /** 隔一阵子划过一颗流星；给了位置就从那儿划过去 */
+  meteor(x?: number, y?: number) {
+    if (motionLevel() !== 'full') return;
+    const r = Math.random, g = -0.5 - r() * 0.5 - (r() > 0.5 ? 1.55 : 0), l = 0.55 + r() * 0.5, cx = x === undefined ? r() * 1.4 - 0.7 : (x / this.w) * 2 - 1, cy = y === undefined ? 0.25 + r() * 0.6 : 1 - (y / this.h) * 2, dx = Math.cos(g) * l, dy = (Math.sin(g) * l * this.w) / this.h;
+    if (this.falls.length < 6) this.falls.push({ a: [cx - dx, cy - dy], b: [cx + dx, cy + dy], t: 0, k: 0.7 + r() * 0.5 });
+  }
+  private meteors(a: number) {
+    if (this.time > this.nextFall) { this.nextFall = this.time + 4 + Math.random() * 8; if (this.time - this.born > 1) this.meteor(); }
+    if (!this.falls.length) return;
+    const { gl, ink } = this;
+    ink.streak.use().v2('uS', this.w, this.h).f('uLong', 0.42).v3('uC', [0.62, 0.72, 1]);
+    gl.bindVertexArray(ink.quad.vao);
+    this.falls = this.falls.filter((f) => { f.t += this.dt / 0.85; if (f.t >= 1) return false; ink.streak.v2('uA0', ...f.a).v2('uB0', ...f.b).f('uK', 1.42 * (1 - Math.pow(1 - f.t, 1.5))).f('uA', a * this.fade * f.k * 1.5 * Math.min(1, f.t * 6) * Math.min(1, (1 - f.t) * 3)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); return true; });
+  }
+  /** 在这儿炸开一把火星子 */
+  burst(p: V3, c: V3, r = 0.8) { if (motionLevel() !== 'off') { if (this.bursts.length > 7) this.bursts.shift(); this.bursts.push({ p, c, r, t: 0 }); } }
+  /** 星芒 */
+  flare(p: V3, r: number, c: V3, a = 1, turn = 0) {
+    const { gl, ink } = this;
+    ink.flare.use().m4('uV', this.V).m4('uP', this.P).v3('uO', p).f('uR', r).v3('uC', c).f('uA', a * this.fade).f('uTurn', turn);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /** 日冕：r 是球有多大，k 是往外伸到几倍 */
+  corona(p: V3, r: number, c: V3, hot: V3, a = 1, k = 3) {
+    const { gl, ink } = this;
+    ink.corona.use().m4('uV', this.V).m4('uP', this.P).v3('uO', p).f('uR', r).f('uK', k).v3('uC', c).v3('uD', hot).f('uA', a * this.fade).f('uTime', this.time);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /** 大钟盘；h、m 是两根针转到哪儿（弧度，顺时针） */
+  dial(m4: M4, c: V3, hand: V3, a: number, h: number, m: number) {
+    const { gl, ink } = this;
+    ink.dial.use().m4('uV', this.V).m4('uP', this.P).m4('uM', m4).v3('uC', c).v3('uD', hand).f('uA', a * this.fade).f('uH', h).f('uMi', m).f('uTime', this.time);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /** 隧道壁；go：飞得多快 */
+  wall(r: number, z: number, len: number, c1: V3, c2: V3, a: number, go: number) {
+    const { gl, ink } = this;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.nebula);
+    ink.wall.use().m4('uV', this.V).m4('uP', this.P).i('uN', 0).f('uR', r).f('uZ', z).f('uLen', len).v3('uC1', c1).v3('uC2', c2).f('uA', a * this.fade).f('uTime', this.time).f('uGo', go);
+    gl.bindVertexArray(ink.pipe.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, ink.pipe.n);
+  }
+  /** 从屏幕上方照下来的光；o 是光源在屏幕上的位置（-1…1，可以在屏幕外） */
+  shafts(c: V3, a: number, { o = [0.1, 1.25] as [number, number], spread = 1.1, len = 0.55, turn = 0 } = {}) {
+    const { gl, ink } = this;
+    ink.shafts.use().v3('uC', c).f('uA', a * this.fade).v2('uO', o[0], o[1]).f('uTime', this.time).f('uAsp', this.w / this.h).f('uSpread', spread).f('uLen', len).f('uTurn', turn);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /** 一面法阵。grow：从中间往外画出来（0…1，满了就是整个）；star：几角星，0 = 不要；hole：中间空多大 */
+  sigil(m: M4, c: V3, a: number, { spin = 0, grow = 2, star = 7, hole = 0 } = {}) {
+    const { gl, ink } = this;
+    ink.sigil.use().m4('uV', this.V).m4('uP', this.P).m4('uM', m).v3('uC', c).f('uA', a * this.fade).f('uSpin', spin).f('uGrow', grow).f('uHole', hole).f('uTime', this.time).i('uN', star);
+    gl.bindVertexArray(ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  /** 整个画面亮一下 */
+  blink(c: V3, k = 1) { if (motionLevel() === 'full') { this.flash = Math.max(this.flash, k); this.flashC = c; } }
+  private touches(dt: number) {
+    const { gl, ink } = this;
+    this.taps = this.taps.filter((p) => (p.t += dt / 0.55) < 1);
+    this.bursts = this.bursts.filter((b) => (b.t += dt / 1.15) < 1);
+    if (this.bursts.length) {
+      gl.disable(gl.DEPTH_TEST);
+      ink.spark.use().m4('uV', this.V).m4('uP', this.P).f('uPx', (this.h * this.dpr) / this.tan / 2);
+      gl.bindVertexArray(this.sparks.vao);
+      for (const b of this.bursts) { ink.spark.v3('uO', b.p).f('uR', b.r).f('uK', b.t).v3('uC', b.c).f('uA', this.fade); gl.drawArrays(gl.POINTS, 0, this.sparks.n); }
+    }
+    this.flash = this.flash > 0.004 ? this.flash * Math.exp(-dt * 5) : 0;
+    if (!this.taps.length && !this.flash) return;
+    gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(ink.quad.vao);
+    ink.ripple.use();
+    for (const p of this.taps) { const R = 46; ink.ripple.v2('uO', (p.x / this.w) * 2 - 1, 1 - (p.y / this.h) * 2).v2('uS', (R * 2) / this.w, (R * 2) / this.h).v3('uC', [0.75, 0.68, 0.95]).f('uK', 1 - Math.pow(1 - p.t, 2.4)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    if (this.flash) { ink.ripple.v2('uO', 0, 0.1).v2('uS', 3.2, 3.2 * this.w / this.h).v3('uC', mulS(this.flashC, this.flash * 0.5)).f('uK', 0.02); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   }
   /** 光点。at：整片跟着镜头走（无穷远）；wrap：一个盒子里循环飘 */
-  dots(m: Mesh, { a = 1, at, wrap, drift = 0, size = 1 }: { a?: number; at?: V3; wrap?: V3; drift?: number; size?: number } = {}) {
+  dots(m: Mesh, { a = 1, at, wrap, drift = 0, size = 1, disc = 0, spin = 0 }: { a?: number; at?: V3; wrap?: V3; drift?: number; size?: number; /** 1 = 焦外的圆斑 */ disc?: number; /** 整片绕着竖轴转过多少 */ spin?: number } = {}) {
     const { gl, ink } = this;
     let V = this.V;
     if (at) { V = new Float32Array(V); V[12] = V[13] = V[14] = 0; }
-    ink.dots.use().m4('uV', V).m4('uP', this.P).f('uPx', (this.h * this.dpr * size) / this.tan / 2).f('uTime', this.time).f('uA', a * this.fade).f('uDrift', drift).v3('uWrap', wrap || [0, 0, 0]).v3('uO', wrap ? this.eye : [0, 0, 0]);
+    if (spin) V = mul4(V, new Float32Array([Math.cos(spin), 0, -Math.sin(spin), 0, 0, 1, 0, 0, Math.sin(spin), 0, Math.cos(spin), 0, 0, 0, 0, 1]));
+    ink.dots.use().m4('uV', V).m4('uP', this.P).f('uPx', (this.h * this.dpr * size) / this.tan / 2).f('uTime', this.time).f('uA', a * this.fade).f('uDrift', drift).f('uDisc', disc).v3('uWrap', wrap || [0, 0, 0]).v3('uO', wrap ? this.eye : [0, 0, 0]);
     gl.bindVertexArray(m.vao); gl.drawArrays(gl.POINTS, 0, m.n);
   }
   glow(p: V3, r: number, c: V3, a = 1, k = 2.2) {
@@ -213,7 +310,7 @@ export class Stage {
         el.style.setProperty('--h', String(l.hue ?? 262));
         el.replaceChildren(Object.assign(document.createElement('b'), { textContent: l.text }), ...(l.sub ? [Object.assign(document.createElement('small'), { textContent: l.sub })] : []));
       }
-      const out = l.hide || p.z < 0.2 || p.x < -40 || p.x > this.w + 40 || p.y < 40 || p.y > this.h - 60 || this.fade < 0.5;
+      const out = l.hide || p.z < 0.2 || p.x < -40 || p.x > this.w + 40 || p.y < 40 || p.y > this.h - (this.scene?.low ?? 60) || this.fade < 0.5;
       if (cull || out) {
         let ok = !out;
         if (ok) {
@@ -227,6 +324,22 @@ export class Stage {
       if (el._on) el.style.transform = `translate3d(${clamp(p.x, (el._w || 0) / 2 + 8, this.w - (el._w || 0) / 2 - 8).toFixed(1)}px, ${(p.y + (l.dy || 0)).toFixed(1)}px, 0) translateX(-50%)`;
     }
     this.tags.forEach((el, id) => { if (!live.has(id)) { el.remove(); this.tags.delete(id); } });
+  }
+
+  /** 手机歪一点，画面错开一点。以最近这几秒的拿法为准，换个姿势拿也不会一直偏着 */
+  private tilt() {
+    let b0: number | null = null, g0 = 0;
+    const on = (e: DeviceOrientationEvent) => {
+      if (e.beta === null || e.gamma === null || motionLevel() !== 'full') { this.lean = [0, 0]; return; }
+      let g = e.gamma, b = e.beta;
+      if (Math.abs(b) > 78 && Math.abs(b) < 102) g = g0; // 手机立得笔直时这个数会乱跳
+      if (b0 === null || Math.abs(b - b0) > 60) { b0 = b; g0 = g; }
+      b0 += (b - b0) * 0.012; g0 += (g - g0) * 0.012;
+      const to = [clamp((g - g0) / 16, -1, 1), clamp((b - b0) / 16, -1, 1)];
+      this.lean = [this.lean[0] + (to[0] - this.lean[0]) * 0.12, this.lean[1] + (to[1] - this.lean[1]) * 0.12];
+    };
+    window.addEventListener('deviceorientation', on);
+    this.stop.push(() => window.removeEventListener('deviceorientation', on));
   }
 
   /* ---------- 手势：一指拖、两指捏、点、甩 ---------- */
@@ -268,7 +381,7 @@ export class Stage {
       this.scene?.up?.();
       if (two || e.type === 'pointercancel' || this.swap?.make) return; // 换场时，新画面一露出来就能点
       // 时间一律看手指真正按下、松开的那一刻：画面卡住时处理得晚，也不会把“点一下”当成长按丢掉
-      if (moved < 7) { if (e.timeStamp - t0 < 600) this.scene?.tap?.(p.x, p.y); }
+      if (moved < 7) { if (e.timeStamp - t0 < 600) { if (motionLevel() !== 'off') this.taps.push({ x: p.x, y: p.y, t: 0 }); this.scene?.tap?.(p.x, p.y); } }
       else if (e.timeStamp - last < 60) this.scene?.fling?.(clamp(vx, -4000, 4000), clamp(vy, -4000, 4000));
     };
     const wheel = (e: WheelEvent) => { e.preventDefault(); const b = box(); this.scene?.pinch?.(Math.exp(-e.deltaY * 0.0015), e.clientX - b.left, e.clientY - b.top); };
@@ -283,6 +396,7 @@ export class Stage {
     this.paused.add('gone');
     this.stop.forEach((f) => f());
     this.scene?.drop();
+    this.post.drop();
     this.clearTags();
     this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }

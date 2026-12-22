@@ -60,15 +60,25 @@ float vn(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
 float fbm(vec3 p,int o){float v=0.,a=.5;for(int i=0;i<o;i++){v+=a*vn(p);p=p*2.03+vec3(7.1,3.3,1.7);a*=.5;}return v;}
 `;
 
-export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string): Prog {
+/** 什么也画不出来的颜料 */
+function nothing(gl: WebGL2RenderingContext) { const p = gl.createProgram()!; for (const [t, src] of [[gl.VERTEX_SHADER, 'void main(){gl_Position=vec4(2.);gl_PointSize=1.;}'], [gl.FRAGMENT_SHADER, 'out vec4 o;void main(){discard;}']] as [number, string][]) { const x = gl.createShader(t)!; gl.shaderSource(x, HEAD + src); gl.compileShader(x); gl.attachShader(p, x); } gl.linkProgram(p); return p; }
+/** soft：锦上添花的光效。这台手机不认的话就不画它，别的照常 */
+export function makeProg(gl: WebGL2RenderingContext, vs: string, fs: string, soft = false): Prog {
   const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, HEAD + src); gl.compileShader(s); return s; };
   const p = gl.createProgram()!, a = sh(gl.VERTEX_SHADER, vs), b = sh(gl.FRAGMENT_SHADER, fs);
   gl.attachShader(p, a); gl.attachShader(p, b); gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error('着色器没编译成：' + (gl.getShaderInfoLog(a) || '') + (gl.getShaderInfoLog(b) || '') + (gl.getProgramInfoLog(p) || ''));
+  // 编译结果等第一次用到再问：一问就得干等，不问的话几个可以同时编
+  let asked = false, on = p;
+  const ask = () => {
+    asked = true;
+    if (gl.getProgramParameter(p, gl.LINK_STATUS) || gl.isContextLost()) return;
+    if (soft) { console.warn('少画一种光效', gl.getShaderInfoLog(a), gl.getShaderInfoLog(b), gl.getProgramInfoLog(p)); on = nothing(gl); return; }
+    throw new Error('着色器没编译成：' + (gl.getShaderInfoLog(a) || '') + (gl.getShaderInfoLog(b) || '') + (gl.getProgramInfoLog(p) || ''));
+  };
   const at = new Map<string, WebGLUniformLocation | null>();
   const u = (n: string) => { let l = at.get(n); if (l === undefined) at.set(n, (l = gl.getUniformLocation(p, n))); return l; };
   const me: Prog = {
-    p, use() { gl.useProgram(p); return me; },
+    p, use() { if (!asked) ask(); gl.useProgram(on); return me; },
     f(n, v) { gl.uniform1f(u(n), v); return me; }, i(n, v) { gl.uniform1i(u(n), v); return me; },
     v2(n, a, b) { gl.uniform2f(u(n), a, b); return me; }, v3(n, v) { gl.uniform3f(u(n), v[0], v[1], v[2]); return me; }, v4(n, a, b, c, d) { gl.uniform4f(u(n), a, b, c, d); return me; },
     m4(n, m) { gl.uniformMatrix4fv(u(n), false, m); return me; },
@@ -124,6 +134,8 @@ export function putTex(gl: WebGL2RenderingContext, t: WebGLTexture, src: TexImag
 export const QUAD = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
 
 /* ---------- 共用的几种颜料 ---------- */
+/** 用到了才调：一上来全调好，进场会卡一下 */
+const later = <T>(f: () => T) => { let x: T | undefined; return () => (x ??= f()); };
 /** 混色一律用“预乘”：颜色里透明度写 0 就是纯发光，写 1 就是盖住后面 */
 export function makeInks(gl: WebGL2RenderingContext) {
   const quad = makeMesh(gl, [{ data: QUAD, layout: [[0, 2]] }]);
@@ -150,25 +162,85 @@ o=vec4(uC*a*uA,0.);}`);
   const dots = makeProg(gl, `layout(location=0) in vec4 a;layout(location=1) in vec4 b;uniform mat4 uV,uP;uniform float uPx,uTime,uA,uDrift;uniform vec3 uO,uWrap;out vec4 c;
 void main(){vec3 p=a.xyz;if(uWrap.x>0.){p+=vec3(sin(b.w*40.+uTime*.3),uTime*uDrift*(.4+b.w),cos(b.w*23.+uTime*.21))*vec3(.12,1.,.12);p=mod(p-uO+uWrap*.5,uWrap)-uWrap*.5+uO;}
 vec4 v=uV*vec4(p,1.);gl_Position=uP*v;float tw=.62+.38*sin(uTime*(.6+b.w*2.4)+b.w*60.);gl_PointSize=max(1.,a.w*uPx/max(-v.z,.1));c=vec4(b.rgb,tw*uA*smoothstep(.15,.9,-v.z));}`,
-    `in vec4 c;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.;float g=max(0.,1.-r);g=g*g*(1.+g*2.);o=vec4(c.rgb*c.a*g,0.);}`);
+    `in vec4 c;uniform float uDisc;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.;float g=max(0.,1.-r);g=mix(g*g*(1.+g*2.),smoothstep(1.,.86,r)*(.55+.45*r*r),uDisc);o=vec4(c.rgb*c.a*g,0.);}`);
   // 天空：一张事先画好的星云（两层浓淡），按看的方向取，转镜头时跟着转
   const sky = makeProg(gl, `layout(location=0) in vec2 a;out vec2 p;void main(){p=a;gl_Position=vec4(a,.9999,1.);}`,
     `in vec2 p;uniform sampler2D uN;uniform vec3 uR,uU,uF,uC1,uC2,uBase;uniform float uAsp,uTan,uK,uFade;out vec4 o;void main(){vec3 d=normalize(uF+uR*p.x*uAsp*uTan+uU*p.y*uTan);float az=atan(d.x,-d.z)/6.2831853+.5,el=d.y*.5+.5;vec4 n=texture(uN,vec2(az,el));
-vec3 c=uBase*(1.1-.35*abs(p.y))+uC1*n.r*n.r*uK+uC2*n.g*n.g*uK;o=vec4(c*uFade,1.);}`);
+vec3 c=uBase*(1.15-.4*abs(p.y))+uC1*n.r*n.r*uK+uC2*n.g*n.g*uK;float b=n.b;c+=(uC1*.5+uC2*.5+vec3(.07,.06,.09))*b*b*uK*.9;c+=mix(uC1,vec3(1.,.93,.86),.5)*pow(n.r*n.g,1.5)*uK*1.4;o=vec4(c*uFade,1.);}`);
+  // 天光：从上面斜斜照下来的几道光，慢慢摆
+  const shafts = later(() => makeProg(gl, `layout(location=0) in vec2 a;out vec2 p;void main(){p=a;gl_Position=vec4(a,.9998,1.);}`,
+    NOISE + `in vec2 p;uniform vec3 uC;uniform vec2 uO;uniform float uA,uTime,uAsp,uSpread,uLen,uTurn;out vec4 o;void main(){vec2 d=(p-uO)*vec2(uAsp,1.);float r=length(d),a=atan(d.x,-d.y)+uTurn;if(abs(a)>uSpread)discard;float n=vn(vec3(a*9.,uTime*.13,1.7))*vn(vec3(a*23.+5.,-uTime*.1,4.1))*1.6+.3*vn(vec3(a*60.,uTime*.2,9.));float k=pow(n,1.7)*exp(-r*uLen)*smoothstep(uSpread,uSpread*.25,abs(a))*smoothstep(0.,.25,r);o=vec4(uC*k*uA,0.);}`, true));
+  // 法阵：几圈刻度、一颗连笔的多角星、一圈看不懂的小字
+  const sigil = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP,uM;out vec2 p;void main(){p=a;gl_Position=uP*uV*uM*vec4(a,0.,1.);}`,
+    `in vec2 p;uniform vec3 uC;uniform float uA,uSpin,uHole,uGrow,uTime;uniform int uN;out vec4 o;
+float ln(float d,float w){float f=fwidth(d);return smoothstep(w+f*1.2,max(0.,w-f*.4),abs(d))*clamp(w/f*1.6,.25,1.);}
+float h1(float n){return fract(sin(n*91.7)*4375.5);}
+void main(){float r=length(p);if(r>1.||r<uHole)discard;float a=atan(p.y,p.x),k=(a+uSpin)/6.2831853,k2=(a-uSpin*1.6)/6.2831853,c=0.;
+c+=ln(r-.975,.0055)+ln(r-.945,.002)*.7+ln(r-.845,.0035)+ln(r-.72,.005)*.9+ln(r-.7,.002)*.6;
+float t=abs(fract(k*90.)-.5);c+=smoothstep(.36,.46,t)*step(.952,r)*step(r,.97)*.9;t=abs(fract(k*30.)-.5);c+=smoothstep(.43,.48,t)*step(.93,r)*step(r,.97);
+vec2 g=vec2((fract(k2*36.)-.5)*3.2,(r-.782)*19.);float id=floor(k2*36.);id=mod(id,36.);if(abs(g.y)<1.&&abs(g.x)<1.1){float x=h1(id),y=h1(id+7.3),z=h1(id+3.1);float s=ln(g.x,.07)*step(.25,x)+ln(length(g-vec2(0.,y-.5))-.42,.07)*step(.45,y)+ln(g.y-(z-.5)*1.1,.07)*step(abs(g.x),.6)*step(.35,z)+ln(g.x-g.y*(x-.5)*1.6-.3,.06)*step(.6,z);c+=min(s,1.)*.8;}
+if(uN>4&&r<.705){float ap=cos(3.14159265*floor(float(uN)*.5-.6)/float(uN))*.7,m=9.;for(int i=0;i<uN;i++){float b=6.2831853*float(i)/float(uN)+uSpin*.6;m=min(m,abs(dot(p,vec2(cos(b),sin(b)))-ap));}c+=ln(m,.0036)*.85;c+=ln(r-ap,.0025)*.7+ln(r-ap*.42,.004)*.8;}
+float w=.55+.45*pow(.5+.5*cos(a*2.-uTime*.9),6.);float e=smoothstep(uGrow,uGrow-.12,r);float edge=exp(-abs(r-uGrow)*26.)*step(uGrow,.999);o=vec4(uC*(c*w*e+edge*1.6)*uA,0.);}`, true));
+  // 点到哪儿，哪儿荡开一圈
+  const ripple = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform vec2 uO,uS;out vec2 p;void main(){p=a;gl_Position=vec4(uO+a*uS,0.,1.);}`,
+    `in vec2 p;uniform vec3 uC;uniform float uK;out vec4 o;void main(){float r=length(p);if(r>1.)discard;float q=1.-uK;float a=exp(-pow((r-uK*.92)*(9.+22.*uK),2.))*q+exp(-pow((r-uK*.6)*16.,2.))*q*q*.5+exp(-r*r*26.)*pow(q,5.);o=vec4(uC*a,0.);}`, true));
   // 跃迁：满屏的光丝往外拉
   const N = 420, W = new Float32Array(N * 3), r = rng(77);
   for (let i = 0; i < N; i++) W.set([r() * Math.PI * 2, 0.12 + r() * 1.5, r()], i * 3);
   const rays = makeMesh(gl, [{ data: new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), layout: [[0, 2]] }, { data: W, layout: [[1, 3]], inst: true }]);
-  const warp = makeProg(gl, `layout(location=0) in vec2 a;layout(location=1) in vec3 s;uniform float uW,uTime,uAsp;uniform vec2 uPx;out float t;out float q;void main(){float z=fract(s.z-uTime);float near=mix(1.,.02,z),far=near+.02+uW*.5*z;float k=mix(near,far,a.x);vec2 d=vec2(cos(s.x),sin(s.x));vec2 p=d*s.y/(k*1.6+.06)*.32;p+=vec2(-d.y,d.x)*a.y*uPx.y*(1.2+z*2.2);p.x/=uAsp;t=1.-a.x;q=z*uW;gl_Position=vec4(p,0.,1.);}`,
-    `in float t;in float q;uniform vec3 uC;out vec4 o;void main(){o=vec4(mix(uC,vec3(1.),t)*t*t*q*.9,0.);}`);
-  return { quad, strip, glow, curve, dots, sky, warp, rays };
+  const warp = later(() => makeProg(gl, `layout(location=0) in vec2 a;layout(location=1) in vec3 s;uniform float uW,uTime,uAsp;uniform vec2 uPx;out float t;out float q;void main(){float z=fract(s.z-uTime);float near=mix(1.,.02,z),far=near+.02+uW*.5*z;float k=mix(near,far,a.x);vec2 d=vec2(cos(s.x),sin(s.x));vec2 p=d*s.y/(k*1.6+.06)*.32;p+=vec2(-d.y,d.x)*a.y*uPx.y*(1.2+z*2.2);p.x/=uAsp;t=1.-a.x;q=z*uW;gl_Position=vec4(p,0.,1.);}`,
+    `in float t;in float q;uniform vec3 uC;out vec4 o;void main(){o=vec4(mix(uC,vec3(1.),t)*t*t*q*.9,0.);}`, true));
+  // 流星：从 A 划到 B，头亮尾淡
+  const streak = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform vec2 uA0,uB0,uS;uniform float uK,uLong;out vec2 p;void main(){vec2 d=(uB0-uA0)*uS;float l=length(d);d/=l;float h=min(uK,1.),t=clamp(uK-uLong,0.,1.);vec2 q=mix(uA0,uB0,mix(t,h,a.x*.5+.5));q+=vec2(-d.y,d.x)*a.y*5./uS;p=a;gl_Position=vec4(q,.9998,1.);}`,
+    `in vec2 p;uniform vec3 uC;uniform float uA;out vec4 o;void main(){float t=p.x*.5+.5,w=mix(.04,.42,t*t);float g=smoothstep(w,0.,abs(p.y))*pow(t,2.6)*smoothstep(1.,.985,t);float b=exp(-dot(p*vec2(30.,1.6)-vec2(29.,0.),p*vec2(30.,1.6)-vec2(29.,0.))*3.);o=vec4(mix(uC,vec3(1.),t*t)*(g+b*.9)*uA,0.);}`, true));
+  // 星芒：很亮的东西在镜头里拖出的十字
+  const flare = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP;uniform vec3 uO;uniform float uR,uTurn;out vec2 p;void main(){p=a;float c=cos(uTurn),s=sin(uTurn);vec4 v=uV*vec4(uO,1.);v.xy+=vec2(a.x*c-a.y*s,a.x*s+a.y*c)*uR;gl_Position=uP*v;}`,
+    `in vec2 p;uniform vec3 uC;uniform float uA;out vec4 o;void main(){vec2 q=abs(p);float f=max(0.,1.-length(p));float x=exp(-q.y*70./(1.2-q.x))*exp(-q.x*3.4),y=exp(-q.x*70./(1.2-q.y))*exp(-q.y*4.6)*.8;float g=exp(-dot(p,p)*90.);o=vec4((uC*(x+y)+vec3(1.)*g*.6)*f*uA,0.);}`, true));
+  // 日冕：太阳边上一缕缕往外窜的火
+  const corona = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP;uniform vec3 uO;uniform float uR,uK;out vec2 p;void main(){p=a*uK;vec4 v=uV*vec4(uO,1.);v.xy+=p*uR;gl_Position=uP*v;}`,
+    NOISE + `in vec2 p;uniform vec3 uC,uD;uniform float uA,uTime,uK;out vec4 o;void main(){float r=length(p);if(r>uK||r<.9)discard;vec2 d=p/r;float h=r-1.;float n=vn(vec3(d*3.2,uTime*.16-h*.9)),m=vn(vec3(d*9.,uTime*.3-h*2.2)),f=vn(vec3(d*24.,uTime*.4-h*3.));
+float ray=exp(-h*(3.1-2.2*n))*(.35+1.1*n*m*1.6),tongue=smoothstep(.0,.05,h+.06)*exp(-h*(16.-12.*pow(m,1.4)))*(.5+f);float e=smoothstep(uK,uK*.45,r);o=vec4((uC*ray*.62+uD*tongue*.85)*e*uA,0.);}`, true));
+  // 炸开的火星子：一把光点往四面飞，飞着飞着往下掉
+  const spark = later(() => makeProg(gl, `layout(location=0) in vec4 a;layout(location=1) in vec4 b;uniform mat4 uV,uP;uniform vec3 uO;uniform float uR,uK,uPx;out vec4 c;void main(){float q=1.-pow(1.-uK,3.2);vec3 p=uO+a.xyz*uR*q-vec3(0.,.34*uR*uK*uK,0.);vec4 v=uV*vec4(p,1.);gl_Position=uP*v;float l=clamp((1.-uK)*(1.2+b.w*1.4)-.1,0.,1.);gl_PointSize=max(1.4,a.w*uR*uPx/max(-v.z,.1)*(.4+.6*l));c=vec4(b.rgb,l*smoothstep(0.,.16,uK)*(.6+.4*sin(uK*40.*(b.w+.4)+b.w*30.)));}`,
+    `in vec4 c;uniform vec3 uC;uniform float uA;out vec4 o;void main(){float g=max(0.,1.-length(gl_PointCoord-.5)*2.);o=vec4(mix(uC,vec3(1.),c.r*.6*g)*c.a*g*g*(.5+1.5*g)*uA,0.);}`, true));
+  // 大钟盘：刻度、罗马数字的位置、齿轮边，两根针
+  const dial = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP,uM;out vec2 p;void main(){p=a;gl_Position=uP*uV*uM*vec4(a,0.,1.);}`,
+    `in vec2 p;uniform vec3 uC,uD;uniform float uA,uH,uMi,uTime;out vec4 o;
+float ln(float d,float w){float f=fwidth(d);return smoothstep(w+f*1.2,max(0.,w-f*.4),abs(d))*clamp(w/f*1.6,.25,1.);}
+float sg(vec2 q,vec2 a,vec2 b){vec2 d=b-a;return length(q-a-d*clamp(dot(q-a,d)/dot(d,d),0.,1.));}
+float gear(float r,float a,float R,float n,float s){float t=smoothstep(-.25,.25,cos(a*n+s));return ln(r-R-t*.022,.0035);}
+float hand(float g,float l,float w){vec2 d=vec2(sin(g),cos(g)),q=vec2(dot(p,vec2(d.y,-d.x)),dot(p,d));float b=max(abs(q.x)*(l*.5)+abs(q.y-l*.5)*w*1.0-w*l*.5,-1.)/l;float f=fwidth(b);return smoothstep(f,-f,b)*.55+ln(b,.0016)+ln(length(q-vec2(0.,l*.74))-w*1.25,.003);}
+void main(){float r=length(p);if(r>1.)discard;float a=atan(p.x,p.y),k=a/6.2831853,c=0.;
+c+=gear(r,a,.95,60.,uTime*2.)*.8+ln(r-.915,.004)+ln(r-.9,.0016)*.6+ln(r-.66,.003)*.8+ln(r-.645,.0014)*.5;
+float t=abs(fract(k*60.+.5)-.5);c+=smoothstep(.10,.06,t)*step(.865,r)*step(r,.9)*.8;t=abs(fract(k*12.+.5)-.5);c+=smoothstep(.045,.03,t)*step(.845,r)*step(r,.9);
+float id=mod(floor(k*12.+.5),12.);id=id<.5?12.:id;float g=(fract(k*12.+.5)-.5)*6.2831853/12.;vec2 q=vec2(g*r,r-.755)/.052;
+float n=0.;if(abs(q.y)<1.2){float one=id<4.?id:id<5.?1.:id<9.?id-5.:id<10.?1.:id-10.,big=id<4.?0.:id<9.?1.:2.,side=(id>3.5&&id<4.5)||(id>8.5&&id<9.5)?-1.:1.;float W=big>0.?1.3:0.,L=(one*.46+W)*.5,x=q.x+L;
+ float s=side>0.?W+.23:.23,b0=side>0.?0.:.46;for(int i=0;i<3;i++)if(float(i)<one)n+=ln(x-s-float(i)*.46,.07)*step(abs(q.y),.8);
+ if(big>.5){float m=x-b0-.5;if(big<1.5)n+=ln(sg(vec2(abs(m),q.y),vec2(0.,-.8),vec2(.45,.8)),.07);else n+=ln(sg(vec2(abs(m),abs(q.y)),vec2(0.),vec2(.45,.8)),.07);}n+=ln(abs(q.y)-.86,.04)*step(abs(q.x),L+.12);}
+c+=min(n,1.)*.95;
+float a2=a+uTime*.06;t=abs(fract(a2/6.2831853*8.)-.5);c+=(ln(r-.5-.05*cos(a2*8.),.003)+ln(r-.33,.0025)+gear(r,a2,.24,18.,0.))*.45+smoothstep(.02,.012,t)*step(.35,r)*step(r,.45)*.35;
+float h=hand(uH,.56,.05)+hand(uMi,.84,.036)+smoothstep(.034,.026,r);
+o=vec4((uC*c+uD*h*1.25)*uA,0.);}`, true));
+  // 隧道的壁：贴着飞过去的云和光丝
+  const M = 48, tube = new Float32Array((M + 1) * 4);
+  for (let i = 0; i <= M; i++) tube.set([i / M, 0, i / M, 1], i * 4);
+  const pipe = makeMesh(gl, [{ data: tube, layout: [[0, 2]] }]);
+  const wall = later(() => makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP;uniform float uR,uZ,uLen;out vec3 p;void main(){float g=a.x*6.2831853;vec3 q=vec3(cos(g)*uR,sin(g)*uR*1.28,uZ-a.y*uLen);p=vec3(a.x,q.z,a.y);gl_Position=uP*uV*vec4(q,1.);}`,
+    NOISE + `in vec3 p;uniform sampler2D uN;uniform vec3 uC1,uC2;uniform float uA,uTime,uGo;out vec4 o;void main(){float g=p.x,z=p.y;vec4 n=texture(uN,vec2(g+z*.012,.5+.38*sin(z*.09))),m=texture(uN,vec2(g*2.-z*.02,.5+.3*sin(z*.13+2.)));
+float s=vn(vec3(cos(g*6.2831853)*11.,sin(g*6.2831853)*11.,z*.22+uTime*.5)),l=pow(s,5.)*pow(vn(vec3(g*230.,z*.05,7.)),4.)*5.;float e=smoothstep(0.,.12,p.z)*smoothstep(1.,.45,p.z);
+o=vec4((uC1*n.r*n.r*1.1+uC2*m.g*m.g*.9+mix(uC1,vec3(1.),.35)*l*(.5+uGo*2.4))*e*uA,0.);}`, true));
+  return {
+    quad, strip, glow, curve, dots, sky, rays, pipe,
+    get shafts() { return shafts(); }, get sigil() { return sigil(); }, get ripple() { return ripple(); }, get warp() { return warp(); }, get streak() { return streak(); },
+    get flare() { return flare(); }, get corona() { return corona(); }, get spark() { return spark(); }, get dial() { return dial(); }, get wall() { return wall(); },
+  };
 }
 export type Inks = ReturnType<typeof makeInks>;
 
-/** 星云图：R、G 两层互不相干的云，左右接得上 */
+/** 星云图：R、G 两层互不相干的云，B 是一条银河，左右接得上 */
 export function nebulaTex(gl: WebGL2RenderingContext): WebGLTexture {
-  const W = 256, H = 128, p = makeProg(gl, `layout(location=0) in vec2 a;out vec2 p;void main(){p=a*.5+.5;gl_Position=vec4(a,0.,1.);}`,
-    NOISE + `in vec2 p;out vec4 o;float cloud(vec3 q){float w=fbm(q*1.3,4)*2.2;return smoothstep(.36,.86,fbm(q*1.6+w,5));}void main(){float g=p.x*6.2831853,y=p.y*2.-1.,r=sqrt(max(.02,1.-y*y));vec3 q=vec3(cos(g)*r,y,sin(g)*r)*1.35;float a=cloud(q+3.1),b=cloud(q*1.15+17.7);o=vec4(a,b*(1.-a*.5),0.,1.);}`);
+  const W = 512, H = 256, p = makeProg(gl, `layout(location=0) in vec2 a;out vec2 p;void main(){p=a*.5+.5;gl_Position=vec4(a,0.,1.);}`,
+    NOISE + `in vec2 p;out vec4 o;float cloud(vec3 q){float w=fbm(q*1.3,4)*2.2;return smoothstep(.36,.86,fbm(q*1.6+w,5));}void main(){float g=p.x*6.2831853,y=p.y*2.-1.,r=sqrt(max(.02,1.-y*y));vec3 q=vec3(cos(g)*r,y,sin(g)*r)*1.35;float a=cloud(q+3.1),b=cloud(q*1.15+17.7);float m=y*1.25+.42*sin(g+.7)+.16*sin(g*2.3);float band=exp(-m*m*7.)*(.35+.9*fbm(q*4.1+31.,5));o=vec4(a,b*(1.-a*.5),band*smoothstep(.2,.62,fbm(q*2.3+8.,4)+.12),1.);}`);
   const t = gl.createTexture()!, fb = gl.createFramebuffer()!, q = makeMesh(gl, [{ data: QUAD, layout: [[0, 2]] }]);
   gl.bindTexture(gl.TEXTURE_2D, t);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);

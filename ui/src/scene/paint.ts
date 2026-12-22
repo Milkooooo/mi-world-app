@@ -43,28 +43,75 @@ export function ticket(c: C2, o: { no: string; title: string; tag: string; text:
   c.strokeStyle = `hsl(${o.hue} 70% 80% / .28)`; c.setLineDash([3, 9]); c.lineWidth = 3; c.beginPath(); c.moveTo(20, 30); c.lineTo(20, H - 30); c.stroke(); c.setLineDash([]);
 }
 
-/** 人物卡面。big：飞到面前看的那张 */
-export function face(c: C2, W: number, H: number, o: { name: string; role: string; hue: number; img?: CanvasImageSource & { width: number; height: number } | null; frame?: Frame }) {
-  const g = c.createLinearGradient(0, 0, W * 0.5, H), u = W / 144;
+/** 烫金：斜着有明有暗 */
+export function gilt(c: C2, W: number, H: number, a = 1) {
+  const g = c.createLinearGradient(0, 0, W, H);
+  for (const [k, v] of [[0, '#fff3cf'], [0.16, '#d9a95a'], [0.34, '#fbe6ae'], [0.5, '#b17a35'], [0.66, '#f6dc9c'], [0.84, '#c08d43'], [1, '#ffefc4']] as [number, string][]) g.addColorStop(k, v);
+  c.globalAlpha = a;
+  return g;
+}
+
+/** 人物卡面：典藏卡的样子——烫金双线框、四角小菱花、底下一块名牌。tone 是 TA 所在世界的颜色 */
+export function face(c: C2, W: number, H: number, o: { name: string; role: string; hue: number; tone?: number; img?: CanvasImageSource & { width: number; height: number } | null; frame?: Frame }) {
+  const u = W / 144, tone = o.tone ?? o.hue, m = 5 * u, iw = W - m * 2, ih = H - m * 2;
+  c.save();
   c.clearRect(0, 0, W, H);
-  g.addColorStop(0, `hsl(${o.hue} 40% 46%)`); g.addColorStop(0.5, `hsl(${o.hue} 38% 28%)`); g.addColorStop(1, `hsl(${(o.hue + 34) % 360} 42% 15%)`);
-  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const b = c.createLinearGradient(0, 0, W, H);
+  b.addColorStop(0, `hsl(${tone} 34% 17%)`); b.addColorStop(0.5, `hsl(${tone} 38% 8%)`); b.addColorStop(1, `hsl(${(tone + 30) % 360} 34% 15%)`);
+  c.fillStyle = b; c.fillRect(0, 0, W, H);
+
+  c.save();
+  round(c, m, m, iw, ih, 4.5 * u); c.clip();
   if (o.img) {
     const f = place(o.frame, W / H), k = Math.max(W / o.img.width, H / o.img.height) * f.z, w = o.img.width * k, h = o.img.height * k;
+    c.imageSmoothingQuality = 'high';
     c.drawImage(o.img, (W - w) * f.x, (H - h) * f.y, w, h);
   } else {
-    const r = c.createRadialGradient(W * 0.5, H * 0.38, 0, W * 0.5, H * 0.38, W * 0.62);
-    r.addColorStop(0, `hsl(${o.hue} 70% 80% / .5)`); r.addColorStop(1, 'transparent');
+    const g = c.createLinearGradient(0, 0, W * 0.4, H);
+    g.addColorStop(0, `hsl(${o.hue} 40% 40%)`); g.addColorStop(0.5, `hsl(${o.hue} 40% 23%)`); g.addColorStop(1, `hsl(${(o.hue + 34) % 360} 44% 11%)`);
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    const cx = W / 2, cy = H * 0.4, r = c.createRadialGradient(cx, cy, 0, cx, cy, W * 0.6);
+    r.addColorStop(0, `hsl(${o.hue} 70% 78% / .5)`); r.addColorStop(1, 'transparent');
     c.fillStyle = r; c.fillRect(0, 0, W, H);
-    c.fillStyle = `hsl(${o.hue} 75% 92%)`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = serif(66 * u); c.fillText(monogram(o.name), W / 2, H * 0.4);
+    // 没有图的人：名字首字坐在一面小星盘里
+    c.strokeStyle = gilt(c, W, H, 0.5); c.lineWidth = 0.7 * u;
+    for (const q of [50, 46.5, 36]) { c.beginPath(); c.arc(cx, cy, q * u, 0, 7); c.stroke(); }
+    for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2, q = i % 4 ? 48.4 : 43; c.beginPath(); c.moveTo(cx + Math.cos(a) * q * u, cy + Math.sin(a) * q * u); c.lineTo(cx + Math.cos(a) * 50 * u, cy + Math.sin(a) * 50 * u); c.stroke(); }
+    c.globalAlpha = 0.3;
+    c.beginPath(); for (let i = 0; i <= 8; i++) { const a = ((i * 3) / 8) * Math.PI * 2 - Math.PI / 2; c.lineTo(cx + Math.cos(a) * 46.5 * u, cy + Math.sin(a) * 46.5 * u); } c.stroke();
+    c.globalAlpha = 1;
+    c.fillStyle = `hsl(${o.hue} 70% 91%)`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = serif(47 * u); c.shadowColor = 'rgba(8,4,20,.6)'; c.shadowBlur = 8 * u; c.fillText(monogram(o.name), cx, cy + 1.5 * u); c.shadowBlur = 0;
   }
-  const s = c.createLinearGradient(0, H * 0.52, 0, H);
-  s.addColorStop(0, 'rgba(10,6,20,0)'); s.addColorStop(0.62, 'rgba(10,6,20,.74)'); s.addColorStop(1, 'rgba(10,6,20,.92)');
-  c.fillStyle = s; c.fillRect(0, H * 0.5, W, H * 0.5);
-  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#fff';
-  let px = 21 * u; c.font = serif(px); while (px > 13 * u && c.measureText(o.name).width > W - 16 * u) { px -= u; c.font = serif(px); }
-  c.fillText(fit(c, o.name, W - 12 * u), W / 2, H - 27 * u);
-  c.fillStyle = `hsl(${o.hue} 70% 86%)`; c.font = sans(11.5 * u); c.fillText(fit(c, o.role, W - 14 * u), W / 2, H - 11 * u);
+  // 四边压一点暗，图和框就贴得住
+  const v = c.createRadialGradient(W / 2, H * 0.42, W * 0.42, W / 2, H * 0.46, H * 0.66);
+  v.addColorStop(0, 'transparent'); v.addColorStop(1, 'rgba(8,4,18,.34)');
+  c.fillStyle = v; c.fillRect(0, 0, W, H);
+  const s = c.createLinearGradient(0, H * 0.6, 0, H);
+  s.addColorStop(0, 'rgba(10,6,20,0)'); s.addColorStop(0.46, 'rgba(10,6,20,.74)'); s.addColorStop(1, 'rgba(10,6,20,.95)');
+  c.fillStyle = s; c.fillRect(0, H * 0.6, W, H * 0.4);
+  c.restore();
+
+  /* 框 */
+  c.strokeStyle = gilt(c, W, H); c.lineWidth = 1.15 * u; round(c, m, m, iw, ih, 4.5 * u); c.stroke();
+  c.strokeStyle = gilt(c, W, H, 0.5); c.lineWidth = 0.55 * u; round(c, m + 2.6 * u, m + 2.6 * u, iw - 5.2 * u, ih - 5.2 * u, 3 * u); c.stroke();
+  c.fillStyle = gilt(c, W, H);
+  for (const [x, y, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
+    const p = (a: number, d: number): [number, number] => [x + sx * a * u, y + sy * d * u];
+    c.beginPath(); c.moveTo(...p(0.4, 0.4)); c.lineTo(...p(13, 0.4)); c.quadraticCurveTo(...p(5.6, 2.6), ...p(4.6, 4.6)); c.quadraticCurveTo(...p(2.6, 5.6), ...p(0.4, 13)); c.closePath(); c.fill();
+    const [dx, dy] = p(7.4, 7.4); c.beginPath(); c.moveTo(dx, dy - 2.5 * u); c.lineTo(dx + 2.5 * u, dy); c.lineTo(dx, dy + 2.5 * u); c.lineTo(dx - 2.5 * u, dy); c.closePath(); c.fill();
+  }
+
+  /* 名牌 */
+  const ny = H - 45 * u, cx = W / 2;
+  c.strokeStyle = gilt(c, W, H, 0.85); c.lineWidth = 0.7 * u;
+  c.beginPath(); c.moveTo(16 * u, ny); c.lineTo(cx - 7 * u, ny); c.moveTo(cx + 7 * u, ny); c.lineTo(W - 16 * u, ny); c.stroke();
+  c.fillStyle = gilt(c, W, H); c.beginPath(); c.moveTo(cx, ny - 3.4 * u); c.lineTo(cx + 3.4 * u, ny); c.lineTo(cx, ny + 3.4 * u); c.lineTo(cx - 3.4 * u, ny); c.closePath(); c.fill();
+  c.globalAlpha = 1;
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = '#fff8ea';
+  let px = 18.5 * u; c.font = serif(px); while (px > 12 * u && c.measureText(o.name).width > W - 26 * u) { px -= u; c.font = serif(px); }
+  c.fillText(fit(c, o.name, W - 24 * u), cx, H - 25 * u);
+  c.fillStyle = `hsl(${o.hue} 60% 84%)`; c.font = sans(9 * u); c.fillText(fit(c, o.role, W - 28 * u), cx, H - 11.4 * u);
+  c.restore();
 }
 
 /** 书脊上竖着的书名：汉字一个个往下排，字母数字躺着 */

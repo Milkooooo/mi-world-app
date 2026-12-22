@@ -76,6 +76,7 @@ if (PART === 'shelf' || PART === 'space') { // 时间线胶片、资料柜、纵
   DB.event_characters = [1, 2, 3, 4, 5, 6].map((i) => ({ event_id: 'e1', character_id: 'c0' + i }));
   DB.chapters = Array.from({ length: 36 }, (_, i) => ({ id: 'ch' + i, project_id: i < 34 ? 'p1' : 'p2', world_id: 'w1', title: `第${i + 1}章 潮声`, chapter_type: i % 3 ? '正史章节' : '番外', story_order: i, summary: '灯塔的灯闪了三下，有人在对岸回应。' }));
   DB.plot_threads = [{ id: 't1', project_id: 'p1', title: '对岸回应的人是谁', detail: '还没有交代。', thread_status: '未回收' }];
+  DB.relationship_members = ['c01', 'c02', 'c01', 'c03'].map((character_id, i) => ({ id: 'm' + i, relationship_id: 'r' + (1 + (i >> 1)), character_id }));
 }
 const VIEWS = {
   v_character_reference_index: () => DB.character_reference_images.filter((r) => !r.archived),
@@ -940,6 +941,8 @@ check('书房进来是宇宙：一个项目一团星系', (await ready('home')) 
 const f0 = (await sc()).frames;
 check('画面在动', await until((f) => window.__miScene.probe().frames - f > 4, f0), (await sc()).frames - f0);
 await settle(1200); await shot('m9-1-universe');
+await page.evaluate(() => { window.__miScene.stage.nextFall = 1e9; window.__miScene.stage.falls = []; }); await page.touchscreen.tap(20, 130);
+check('点空的地方：划过一颗流星，什么也没选中', (await until(() => window.__miScene.stage.falls.length > 0, null, 3000)) && !(await sc()).on);
 await tapScene('p1'); await settle(900);
 check('点一团星系，报上名字', (await card()) === '星海旅人', await card());
 await page.click('.sc-main');
@@ -970,10 +973,27 @@ check('最后回到书房，页面能点了', !(await page.$('.space')) && (awai
 await page.click('.hero .lookaround'); await ready('home');
 await go('peoplePage');
 check('人物是卡牌塔', (await ready('people')) && (await sc()).count === 22, JSON.stringify(await sc()));
-await settle(500);
+const plate = () => page.evaluate(() => document.querySelector('.plate-who b')?.textContent || null);
+check('正前方是谁，下面写着谁', !!(await plate()) && /1 \/ 22/.test((await texts('.plate-who small'))[0]), (await texts('.plate-who'))[0]);
+const rail = await page.evaluate(() => { const r = document.querySelector('.lift').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y, h: r.height }; }), n0 = await plate();
+await page.mouse.move(rail.x, rail.y + 20); await page.mouse.down(); await page.mouse.move(rail.x, rail.y + rail.h * 0.6, { steps: 4 });
+check('按住电梯：旁边报出是谁', !!(await page.$('.lift-say'))); await page.mouse.up();
+check('电梯停到那一层', await until((n) => { const p = window.__miScene.probe(), i = Number(document.querySelector('.lift').getAttribute('aria-valuenow')); return i > 8 && document.querySelector('.plate-who b')?.textContent !== n && Math.abs(p.speed || 0) < 9; }, n0, 6000), await plate());
+await page.click('.plate-luck');
+check('抽一张：塔转起来，停下就飞出一张', (await until(() => window.__miScene.probe().rolling, null, 3000)) && (await until(() => window.__miScene.probe().on && !window.__miScene.probe().rolling, null, 9000)) && !!(await card()), JSON.stringify(await sc()));
+await settle(600);
+const drag = async (dx, dy) => { await page.mouse.move(206, 330); await page.mouse.down(); for (let i = 1; i <= 6; i++) await page.mouse.move(206 + (dx * i) / 6, 330 + (dy * i) / 6); await page.mouse.up(); };
+const o1 = (await sc()).on; await drag(-130, 0); check('手里这张往左划：换下一张', await until((o) => { const p = window.__miScene.probe(); return p.on && p.on !== o; }, o1, 3000));
+await drag(0, 150); check('往下一划：放回塔上', (await until(() => !window.__miScene.probe().on, null, 3000)) && !!(await until(() => document.querySelector('.plate'))));
+await settle(700);
 await tapScene(); await settle(900);
 check('点一张卡，飞到眼前', !!(await sc()).on && /角色|客人|艾伦/.test(await card()), await card());
 await shot('m9-4-tower');
+await page.evaluate(() => window.__miScene.stage.scene.focus(null)); await page.evaluate(() => { const st = window.__miScene.stage.scene; st.jump(0); }); await settle(300);
+for (let i = 0; i < 22 && !(await page.$('.kin button')); i++) { await page.evaluate(() => window.__miScene.stage.scene.step(1)); await settle(120); }
+const k1 = await page.evaluate(() => document.querySelector('.kin button')?.dataset.kin); if (k1) await page.click('.kin button');
+check('点“有关的人”：换成 TA 的卡，也飞过来', !!k1 && (await until((k) => window.__miScene.probe().on === k, k1, 3000)), k1);
+await settle(700);
 const on = (await sc()).on; await page.click('.sc-turn[aria-label="下一个"]'); await settle(700);
 check('左右换一张', (await sc()).on !== on && !!(await sc()).on);
 await page.click('.sc-side:has-text("拿起来看")'); check('能接着拿起来鉴赏', await until(() => document.querySelector('dialog.cardstage[open]'))); await settle(500); await back(); await until(() => !document.querySelector('dialog[open]'));
@@ -999,6 +1019,14 @@ check('回档案模式，停在刚才那一栏', (await active()) === 'archivePa
 /* 动效关掉也能用；没有显卡就老实说 */
 await page.evaluate(() => { document.documentElement.dataset.miMotion = 'off'; });
 await page.click('.page.active .lookaround'); check('从档案馆直接进图书馆', await ready('archive')); await page.click('.sc-exit'); await until(() => !document.querySelector('.space'));
+/* 手机不认某种光效：少画一种，别的照常；整个画不下去：退回档案模式，不留黑屏 */
+await page.evaluate(() => { const P = WebGL2RenderingContext.prototype, src = P.shaderSource; window.__src = src; P.shaderSource = function (s, t) { return src.call(this, s, /uTurn|uHole/.test(t) ? t + '坏' : t); }; });
+await page.click('.page.active .lookaround'); await ready('archive'); const f2 = (await sc()).frames;
+check('手机不认的光效就不画，别的照常', await until((f) => window.__miScene.probe().frames - f > 3, f2));
+const errs = errors.length;
+await page.evaluate(() => { WebGL2RenderingContext.prototype.shaderSource = window.__src; window.__miScene.stage.scene.draw = () => { throw new Error('试一下半路出错'); }; });
+check('半路画不下去：说一声，回档案模式', (await toast(/没画出来/)) && (await until(() => !document.querySelector('.space'))) && (await active()) === 'archivePage'); errors.length = errs;
+await settle(500);
 await page.evaluate(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...x) { return k === 'webgl2' ? null : get.call(this, k, ...x); }; });
 await page.click('.page.active .lookaround');
 check('手机画不了就留在档案模式，说一声', (await toast(/档案模式/)) && !(await page.$('.space')) && (await active()) === 'archivePage');

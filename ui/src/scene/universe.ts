@@ -2,7 +2,7 @@
 import type { Archive, Project } from '../data/types';
 import { projectCounts, projectHue, projectLabel, projectsInOrder } from '../lib/derive';
 import { splitName } from '../lib/format';
-import { cross, hsl, makeMesh, makeProg, norm, rng, seedOf, type Mesh, type V3 } from './gl';
+import { cross, frame4, hsl, mulS, makeMesh, makeProg, norm, rng, seedOf, type Mesh, type V3 } from './gl';
 import { fitDist, Orbit } from './orbit';
 import { ease, type Host, type Scene, type Stage } from './stage';
 
@@ -37,7 +37,7 @@ void main(){float g=a.y+uRot;vec3 p=uO+(uX*cos(g)*a.x+uY*sin(g)*a.x+uN*a.z)*uS;v
   const cam = new Orbit({ yaw: 0.3, pitch: 0.2, dist: fitDist(st, far) * 1.02, from: 1.6 }, { near: 1.6, far: fitDist(st, far) * 1.5, low: -1.1, high: 1.3 });
   cam.drift = 0.03;
   const home = cam.toDist;
-  let on: string | null = null;
+  let on: string | null = null, seen = 0;
 
   const scene: Scene = {
     mood: { c1: hsl(272, 0.62, 0.36), c2: hsl(218, 0.7, 0.3), base: [0.018, 0.014, 0.045], k: 0.7 },
@@ -51,7 +51,12 @@ void main(){float g=a.y+uRot;vec3 p=uO+(uX*cos(g)*a.x+uY*sin(g)*a.x+uN*a.z)*uS;v
         prog.use().m4('uV', st.V).m4('uP', st.P).v3('uO', x.pos).v3('uX', x.X).v3('uY', x.Y).v3('uN', x.N).v3('uC1', x.c1).v3('uC2', x.c2).v3('uC3', x.c3).f('uS', x.size).f('uTime', t).f('uPx', (st.h * st.dpr) / st.tan / 2).f('uA', x.k * st.fade * 0.9).f('uRot', t * x.turn);
         gl.bindVertexArray(x.shape.vao); gl.drawArrays(gl.POINTS, 0, x.shape.n);
         st.glow(x.pos, x.size * 0.3, x.c1, 0.75 * x.k, 2.8);
+        st.flare(x.pos, x.size * (0.62 + 0.07 * Math.sin(t * 1.7 + x.h)) * (on === x.p.id ? 1.5 : 1), x.c1, 0.75 * x.k);
       }
+      // 选中的那座：外面套一圈星盘，跟着星系的盘面躺着
+      seen = ease(seen, on ? 1 : 0, dt, on ? 2.2 : 6);
+      const g = on && list.find((x) => x.p.id === on);
+      if (g && seen > 0.02) { const r = g.size * (1.32 + 0.1 * (1 - seen)); st.sigil(frame4(mulS(g.X, r), mulS(g.Y, r), g.N, g.pos), g.c1, 0.42 * seen, { spin: t * 0.12, grow: seen * 1.15, star: 0, hole: 0.68 }); }
       if (!on) scene.labels = labels;
     },
     pan: (dx, dy) => cam.pan(dx, dy), fling: (x, y) => cam.fling(x, y), down: () => cam.down(), up: () => cam.up(),
@@ -59,11 +64,14 @@ void main(){float g=a.y+uRot;vec3 p=uO+(uX*cos(g)*a.x+uY*sin(g)*a.x+uN*a.z)*uS;v
     tap(x, y) {
       let best: string | null = null, near = Infinity;
       for (const g of list) { const p = st.project(g.pos); if (p.z < 0.1) continue; const d = Math.hypot(p.x - x, p.y - y), r = Math.max(34, (g.size * 0.75) / st.perPx(p.z)); if (d < r && d / r < near) { near = d / r; best = g.p.id; } }
-      if (best && best === on) host.enter('worlds', best); else host.pick(best ? { table: 'projects', id: best } : null);
+      if (best && best === on) return host.enter('worlds', best);
+      if (!best && !on) return st.meteor(x, y); // 点空的地方：划过一颗流星
+      host.pick(best ? { table: 'projects', id: best } : null);
     },
     focus(i) {
       on = i;
       const g = list.find((x) => x.p.id === i);
+      if (g && st.frames) st.burst(g.pos, g.c1, g.size * 1.1);
       cam.toAt = g ? g.pos : [0, 0, 0]; cam.toDist = g ? g.size * 4.1 : home; cam.toShift = g ? 0.34 : 0.07;
       labels = list.map((x, k) => ({ id: x.p.id, text: x.name, sub: `${x.n.worlds} 条世界线 · ${x.n.people} 人`, pos: x.pos, dy: 26, rank: 100 - k, hue: x.h, hide: !!g, big: k === 0 }));
       scene.labels = labels;

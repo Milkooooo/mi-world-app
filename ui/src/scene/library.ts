@@ -64,20 +64,28 @@ export function library(st: Stage, host: Host, a: Archive, pid: string, id?: str
   const prog = makeProg(gl, `layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in vec4 p;layout(location=3) in vec4 s;layout(location=4) in vec4 c;uniform mat4 uV,uP,uM;out vec3 l;out vec3 w;flat out vec3 n;flat out vec3 fn;flat out vec4 S;flat out vec4 K;
 void main(){l=a*s.xyz;vec3 q=l;float g=p.w;if(g!=0.){q.y+=s.y*.5;q=vec3(q.x*cos(g)-q.y*sin(g),q.x*sin(g)+q.y*cos(g),q.z);q.y-=s.y*.5;}vec4 v=uM*vec4(q+p.xyz,1.);w=v.xyz;n=b;fn=normalize((uM*vec4(b,0.)).xyz);S=s;K=c;gl_Position=uP*uV*v;}`,
     NOISE + `in vec3 l;in vec3 w;flat in vec3 n;flat in vec3 fn;flat in vec4 S;flat in vec4 K;uniform sampler2D uT;uniform vec3 uE;uniform float uDim,uA,uTime;uniform vec2 uCell;out vec4 o;
-void main(){vec3 c=K.rgb;float sh=0.;vec3 gold=vec3(.95,.76,.42);
-if(S.w<.5){if(n.z>.5){float u=l.x/S.x*2.,v=l.y/S.y;c*=1.18-.62*pow(abs(u),2.6);float bd=smoothstep(.012,.006,abs(abs(v)-.43))+smoothstep(.008,.003,abs(abs(v)-.405));c=mix(c,gold*(1.-.5*u*u),bd*.7);
- if(K.w>=0.){float hh=S.y*.76;vec2 t=vec2(l.x/(hh*uCell.y)+.5,.5-l.y/hh);if(t.x>0.&&t.x<1.&&t.y>0.&&t.y<1.){float col=mod(K.w,51.),row=floor(K.w/51.);vec4 q=texture(uT,(vec2(col,row)+t)/vec2(51.,8.));c=c*(1.-q.a)+q.rgb*1.05;}}sh=.25;}
+void main(){vec3 c=K.rgb;float sh=0.,gl=0.;vec3 gold=vec3(.95,.76,.42);
+if(S.w<.5){if(n.z>.5){float u=l.x/S.x*2.,v=l.y/S.y;c*=1.18-.62*pow(abs(u),2.6);float bd=smoothstep(.012,.006,abs(abs(v)-.43))+smoothstep(.008,.003,abs(abs(v)-.405));c=mix(c,gold*(1.-.5*u*u),bd*.7);gl=bd*.6;
+ if(K.w>=0.){float hh=S.y*.76;vec2 t=vec2(l.x/(hh*uCell.y)+.5,.5-l.y/hh);if(t.x>0.&&t.x<1.&&t.y>0.&&t.y<1.){float col=mod(K.w,51.),row=floor(K.w/51.);vec4 q=texture(uT,(vec2(col,row)+t)/vec2(51.,8.));c=c*(1.-q.a)+q.rgb*1.05;gl=max(gl,q.a);}}sh=.25;}
  else if(n.y>.5){c=vec3(.86,.79,.64)*(.75+.25*sin(l.x*900.));if(abs(l.x)>S.x*.5-.012||l.z<-S.z*.5+.01)c=K.rgb;}else c*=.8;}
 else if(S.w<1.5){vec3 q=S.y>S.x?w.yxz:w;float g=vn(vec3(q.x*2.2,q.y*34.,q.z*30.))*.6+vn(vec3(q.x*7.,q.y*90.,q.z*80.))*.4;c*=.55+.8*g;}
+else if(S.w>3.5){c*=.9+.9*smoothstep(-.5,.5,l.y/S.y);}
 else if(S.w<2.5){c=vec3(.93,.88,.76)*(.86+.14*sin((n.x!=0.?l.z:l.z)*1500.));}
 else{float e=min(S.x*.5-abs(l.x),S.y*.5-abs(l.y));if(abs(n.z)>.5){c*=.86+.3*vn(vec3(l.xy*60.,1.));float f=smoothstep(.006,.002,abs(e-.045))+smoothstep(.004,.001,abs(e-.06));float d=length(l.xy);f+=smoothstep(.006,.002,abs(d-.16))+smoothstep(.006,.002,abs(abs(l.x)+abs(l.y)-.12));c=mix(c,gold,clamp(f,0.,1.)*.8);}}
 vec3 lp=vec3((floor(w.x/${P.toFixed(2)})+.5)*${P.toFixed(2)},(floor(w.y/${LAMP.toFixed(1)})+.5)*${LAMP.toFixed(1)},.34),L=lp-w;float ld=length(L);float lit=max(0.,dot(fn,L/ld)*.7+.3)*1.5/(1.+ld*ld*1.15);vec3 E=uE-w;float ed=length(E);float hand=(.28+.72*max(0.,dot(fn,E/ed)))*1.55/(1.+ed*ed*.055);
 float occ=S.w<1.5&&S.w>.5?1.:smoothstep(-${DEEP.toFixed(2)},.0,w.z)*.55+.45;
-vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ;col=col*1.22/(1.+col*.42);col=mix(col*uDim,vec3(.022,.018,.05),smoothstep(5.,15.,ed));o=vec4(col*uA,uA);}`);
+vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ;col=col*1.22/(1.+col*.42);float sw=fract((w.x*.8-w.y)*.11-uTime*.075);col+=vec3(1.,.8,.45)*gl*(pow(max(0.,1.-abs(sw-.5)*9.),2.)*1.5+.1);col=mix(col*uDim,vec3(.022,.018,.05),smoothstep(5.,15.,ed));o=vec4(col*uA,uA);}`);
   const I = trs([0, 0, 0]);
   const drawBox = (m: typeof box, M: M4, dim: number) => { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlas); prog.use().m4('uV', st.V).m4('uP', st.P).m4('uM', M).i('uT', 0).v3('uE', st.eye).f('uDim', dim).f('uA', st.fade).f('uTime', st.time).v2('uCell', 0, SPINE[0] / SPINE[1]); gl.bindVertexArray(m.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, m.count); };
   const solo = (M: M4, size: V3, kind: number, c: V3, slot = -1, dim = 1) => { one.set(1, new Float32Array([0, 0, 0, 0, ...size, kind, ...c, slot])); one.count = 1; drawBox(one, M, dim); };
   const dust = dotCloud(gl, 420, 63, (r) => ({ p: [(r() - 0.5) * 7, (r() - 0.5) * 7, (r() - 0.5) * 7], s: 0.01 + Math.pow(r(), 5) * 0.035, c: [1, 0.82, 0.55] }));
+
+  /* ---------- 飘着的蜡烛：一根白蜡、一苗火 ---------- */
+  const flame = makeProg(gl, `layout(location=0) in vec2 a;uniform mat4 uV,uP;uniform vec3 uO;uniform float uR;out vec2 p;void main(){p=a;vec4 v=uV*vec4(uO,1.);v.xy+=a*uR*vec2(.55,1.);gl_Position=uP*v;}`,
+    NOISE + `in vec2 p;uniform float uTime,uA;out vec4 o;void main(){float y=p.y*.5+.5;float w=(vn(vec3(p.y*1.4-uTime*2.6,uTime*.7,3.))-.5)*.5*y*y;float x=(p.x+w)/(.62*pow(max(0.,1.-y),.7)*smoothstep(-.06,.3,y)+.001);float b=smoothstep(1.,.2,abs(x))*step(0.,y);float h=smoothstep(.85,.0,length(vec2(p.x*1.6,(y-.3)*1.7)));vec3 c=mix(vec3(1.,.42,.1),vec3(1.,.86,.5),h);c=mix(c,vec3(.25,.4,1.),smoothstep(.16,.0,y)*.7);o=vec4(c*b*(.6+1.4*h)*uA,0.);}`);
+  const candle = (i: number, j: number) => { const z0 = seedOf('c' + i + '/' + j), q = (n: number) => ((z0 >>> n) & 255) / 255; return { p: [(i + 0.2 + q(0) * 0.6) * 1.5, (j + 0.15 + q(8) * 0.7) * 1.7, 0.75 + q(16) * 0.85] as V3, s: 0.8 + q(4) * 0.5, f: q(12) * 6.28 }; };
+  const moon = hsl(222, 0.7, 0.72);
+  let ladder = 0.5 * P, seen = '';
 
   /* ---------- 镜头：人在过道里 ---------- */
   let x = 0, y = 1.75, vx = 0, vy = 0, tx: number | null = 0, ty: number | null = null, z = 4.3, tz = 4.3, held = false, yaw = full ? -1.05 : 0, at = -1, dirty = true, key = '', on: { c: number; b: Book } | null = null, show: { c: number; b: Book } | null = null, k = 0, dragged = 0, want: Book[] = [];
@@ -145,6 +153,13 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
       k = ease(k, on ? 1 : 0, dt, on ? 2.1 : 4.6); if (on && k > 0.995) k = 1;
       gl.enable(gl.DEPTH_TEST);
       drawBox(box, I, 1 - 0.62 * S(k * 1.4));
+      // 靠在书架上的梯子，顺着轨道跟过来，慢半拍
+      ladder = ease(ladder, (Math.round(x / P) + 0.5) * P, dt, 1.6);
+      if (k < 0.98) {
+        const lo = Math.max(0, y - z * 0.75), hi = y + z * 0.75, mid = (lo + hi) / 2, dim = 1 - 0.62 * S(k * 1.4);
+        for (const q of [-1, 1]) solo(trs([ladder + q * 0.2, mid, 0.17]), [0.05, hi - lo, 0.05], 1, [0.5, 0.31, 0.17], -1, dim);
+        for (let i = Math.floor(lo / 0.4); i <= Math.ceil(hi / 0.4); i++) if (i > 0) solo(trs([ladder, i * 0.4, 0.17]), [0.36, 0.04, 0.045], 1, [0.42, 0.25, 0.14], -1, dim);
+      }
       // 灯
       gl.depthMask(false);
       for (let i = c - 3; i <= c + 3; i++) for (let j = Math.floor(y / LAMP) - 1; j <= Math.floor(y / LAMP) + 1; j++) {
@@ -152,7 +167,26 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
         const p: V3 = [(i + 0.5) * P, (j + 0.5) * LAMP, 0.3], f = 0.92 + 0.08 * Math.sin(t * 7 + i * 3 + j) * Math.sin(t * 3.1 + i);
         st.glow(p, 0.95, [1, 0.62, 0.26], 0.42 * f * (1 - 0.6 * k), 2.6); st.glow(p, 0.14, [1, 0.9, 0.66], 1.5 * f * (1 - 0.6 * k), 1.6);
       }
+      // 月光从高窗斜斜照进来
+      gl.disable(gl.DEPTH_TEST);
+      st.shafts(moon, 0.44 * (1 - 0.55 * k), { o: [-0.85, 1.35], spread: 0.95, len: 0.42, turn: -0.42 + x * 0.05 });
+      gl.enable(gl.DEPTH_TEST);
       st.dots(dust, { wrap: [7, 7, 7], drift: 0.05, a: 0.7 });
+      gl.depthMask(true);
+      // 蜡烛：近的走得快、远的走得慢，一眼就有前后
+      const lit: { p: V3; s: number; f: number }[] = [];
+      for (let i = Math.floor(x / 1.5) - 2; i <= Math.floor(x / 1.5) + 2; i++) for (let j = Math.floor(y / 1.7) - 2; j <= Math.floor(y / 1.7) + 2; j++) {
+        if (((i * 7 + j * 13) % 3 + 3) % 3 === 0 || j < 0) continue;
+        const q = candle(i, j); if (q.p[2] > z - 1.2) continue;
+        lit.push({ ...q, p: [q.p[0], q.p[1] + (full ? Math.sin(t * 0.8 + q.f) * 0.04 : 0), q.p[2]] });
+      }
+      if (k < 0.98) for (const q of lit) solo(trs(q.p), [0.034 * q.s, 0.15 * q.s, 0.034 * q.s], 4, [0.95, 0.88, 0.74], -1, 1 - 0.7 * S(k * 1.4));
+      gl.depthMask(false);
+      for (const q of lit) {
+        const o: V3 = [q.p[0], q.p[1] + 0.128 * q.s, q.p[2]], f = (1 - 0.8 * k) * (0.9 + 0.1 * Math.sin(t * 9 + q.f * 7));
+        st.glow(o, 0.5 * q.s, [1, 0.6, 0.25], 0.36 * f, 2.6);
+        flame.use().m4('uV', st.V).m4('uP', st.P).v3('uO', o).f('uR', 0.06 * q.s).f('uTime', t + q.f * 9).f('uA', f * st.fade); gl.bindVertexArray(st.ink.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
       gl.depthMask(true);
       if (!on && k < 0.02 && show) { show = null; dirty = true; }
       if (show) {
@@ -192,11 +226,13 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
         page(page2[1], { kind: [TABLE_TITLE[t], r.memory_type || r.chapter_type || r.entity_type || r.quote_kind || r.rule_scope || r.thread_status || r.source_type].filter(Boolean).join(' · '), title: titleOf(r), text: cardText(leadOf(r), 420) || '这份档案还没写内容', foot: [r.project_id ? pname(a, r.project_id) : '通用资料', r.world_id ? wname(a, r.world_id) : ''].filter(Boolean).join(' · '), hue: TINT[t] ?? 30 });
         putTex(gl, pageTex, page2[0], { mip: true });
       } else if (on) ty = null;
+      if (f && seen !== rid && st.frames) { st.burst([f.c * P + f.b.x, (f.b.row + 0.5) * RH, 0.1], [1, 0.76, 0.38], 0.75); }
+      seen = rid || '';
       on = f;
     },
     step(d) { const c = on ? on.c : at, s = caseAt(c); if (!s?.books.length) return; const i = on ? on.b.i + d : 0; host.pick({ table: s.table, id: String(s.books[(i + s.books.length) % s.books.length].r.id) }); },
     jump(c) { tx = clamp(c, 0, CASES.length - 1) * P; ty = 1.75; vx = vy = 0; if (motionLevel() === 'off') { x = tx; y = 1.75; } },
-    drop() { card.drop(); box.drop(); one.drop(); dust.drop(); gl.deleteProgram(prog.p); gl.deleteTexture(atlas); gl.deleteTexture(pageTex); },
+    drop() { card.drop(); box.drop(); one.drop(); dust.drop(); gl.deleteProgram(prog.p); gl.deleteProgram(flame.p); gl.deleteTexture(atlas); gl.deleteTexture(pageTex); },
     probe: () => { const s = caseAt(Math.max(0, at)); return { kind: 'archive', at, x, y, k, on: on ? String(on.b.r.id) : null, books: s?.books.length || 0, spots: (s?.books || []).slice(0, 60).map((b) => ({ id: String(b.r.id), ...st.project([at * P + b.x, b.row * RH + b.h / 2, 0]) })) }; },
   };
   const count = (table: string) => rowsOf(a, table).filter((r) => pid === 'all' || r.project_id === pid).length;

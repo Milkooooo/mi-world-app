@@ -2,16 +2,17 @@
 // 书房 = 宇宙，世界 = 星系，时间线 = 时光隧道，人物 = 卡牌塔，档案馆 = 图书馆。
 // 这里只管外面这一圈：标题、切换、信息卡、返回；画面都在各自的场景文件里。
 import { buzz } from '../motion/haptic';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../components/Icon';
 import { Portrait } from '../components/Portrait';
 import type { Archive, Character, Project, Row, TimelineEvent, World } from '../data/types';
-import { projectCounts, projectLabel, projectsInOrder } from '../lib/derive';
+import { projectCounts, projectHue, projectLabel, projectsInOrder } from '../lib/derive';
+import { CATS } from '../lib/graph';
 import { cardText, splitName, titleOf } from '../lib/format';
 import { cardIndex } from '../lib/indexes';
 import { rowBy, worldGroupKey } from '../lib/lookup';
-import { deckOf, presentAt, talesOf } from '../lib/people';
+import { deckOf, presentAt, talesOf, tiesOf } from '../lib/people';
 import { THEME_COLOR } from '../lib/theme';
 import { motionLevel } from '../motion/level';
 import { sceneBack, useMi, type View } from '../store';
@@ -29,7 +30,7 @@ const NAME: Record<Kind, [string, string]> = {
   home: ['宇宙', '拖着转 · 双指推近 · 点一座星系'],
   worlds: ['星系', '拖着转 · 双指推近 · 点一颗星球'],
   timeline: ['时光隧道', '往上推，往前飞；甩一下飞得更远'],
-  people: ['卡牌塔', '左右转塔 · 上下升降 · 点一张卡'],
+  people: ['卡牌塔', '左右走一级 · 上下换一层 · 点一张拿下来'],
   archive: ['图书馆', '左右走 · 上下爬 · 抽一本出来'],
 };
 /** 星系、隧道一次只看一个项目；没指定就挑内容最多的那个 */
@@ -72,7 +73,7 @@ function Space({ view }: { view: View }) {
   // 画布只开一张，换场景不换画布
   useEffect(() => {
     let st: Stage;
-    try { st = new Stage(canvas.current!, tags.current!, () => { closeOverview(); notify('画面被系统收走了，再点一次「纵览」就回来', 'info'); }); }
+    try { st = new Stage(canvas.current!, tags.current!, () => { closeOverview(); notify('画面被系统收走了，再点一次「纵览」就回来', 'info'); }, () => { closeOverview(); notify('这个画面在这台手机上没画出来，先用档案模式吧', 'bad'); }); }
     catch (e) { closeOverview(); notify((e as Error).message + '，先用档案模式吧', 'bad'); return; }
     stage.current = st;
     (window as unknown as { __miScene?: unknown }).__miScene = { probe: () => ({ ...st.scene?.probe?.(), fade: st.fade, frames: st.frames, w: st.w, h: st.h }), stage: st };
@@ -86,6 +87,8 @@ function Space({ view }: { view: View }) {
       if (meta) meta.content = THEME_COLOR[useMi.getState().theme];
     };
   }, [closeOverview, notify]);
+
+  const tall = useCallback((px: number) => { const sc = stage.current?.scene; if (sc) sc.low = px; }, []);
 
   // 换场景
   useEffect(() => {
@@ -148,9 +151,11 @@ function Space({ view }: { view: View }) {
       </header>
       {view.kind === 'timeline' && <Threads a={a} pid={pid} id={view.id} onPick={(id) => openOverview({ kind: 'timeline', pid, id })} />}
       {view.kind === 'archive' && !pick && <Cases at={at.at} onPick={(i) => stage.current?.scene?.jump?.(i)} />}
-      {!pick && !touched && <p className="sc-tip">{tip}</p>}
+      {view.kind === 'people' && <Lift a={a} pid={pid} at={at.at} hide={!!pick} onJump={(i) => { setTouched(true); stage.current?.scene?.jump?.(i); }} />}
+      {view.kind === 'people' && !pick && <Plate a={a} pid={pid} at={at.at} tip={touched ? '' : tip} onPick={(id) => { buzz('tap'); choose({ table: 'characters', id }); }} onLucky={() => { setTouched(true); stage.current?.scene?.lucky?.(); }} onTall={tall} />}
+      {!pick && !touched && view.kind !== 'people' && <p className="sc-tip">{tip}</p>}
       {pick && <Info key={view.kind === 'timeline' ? 'line' : pick.table + pick.id} a={a} x={pick} at={at} kind={view.kind}
-        step={(d) => stage.current?.scene?.step?.(d)} jump={(k) => stage.current?.scene?.jump?.(k)} close={() => choose(null)} go={go} />}
+        step={(d) => stage.current?.scene?.step?.(d)} jump={(k) => stage.current?.scene?.jump?.(k)} close={() => choose(null)} go={go} choose={(id) => { buzz('tap'); choose({ table: pick.table, id }); }} />}
     </section>
   );
 }
@@ -170,9 +175,46 @@ function Cases({ at, onPick }: { at: number; onPick: (i: number) => void }) {
   return <div className="sc-chips" ref={box} role="group" aria-label="书架">{CASES.map((c, i) => <button key={c.key} className={i === at ? 'on' : ''} aria-pressed={i === at} data-case={c.key} onClick={() => onPick(i)}>{c.title}</button>)}</div>;
 }
 
+/* ---------- 卡牌塔：正前方那位的名牌、右边的电梯 ---------- */
+const deckIn = (a: Archive, pid: string) => deckOf(a, pid).map((id) => rowBy<Character>(a, 'characters', id)).filter(Boolean) as Character[];
+function Plate({ a, pid, at, tip, onPick, onLucky, onTall }: { a: Archive; pid: string; at: number; tip: string; onPick: (id: string) => void; onLucky: () => void; onTall: (px: number) => void }) {
+  const list = useMemo(() => deckIn(a, pid), [a, pid]), c = list[at], box = useRef<HTMLDivElement>(null);
+  // 名牌占了多高（字号大的手机更高）：告诉画面，标签别落进来。横屏时它在左边，不挡
+  useLayoutEffect(() => { const e = box.current; if (e) onTall(e.offsetWidth > window.innerWidth * 0.6 ? e.offsetHeight + 14 : 60); }, [c?.id, tip, onTall]);
+  if (!c) return <p className="sc-tip still">这里还没有人物</p>;
+  const [name, also] = splitName(titleOf(c)), p = rowBy<Project>(a, 'projects', String(c.project_id || ''));
+  return (
+    <div className="plate" ref={box}>
+      <button className="plate-who" onClick={() => onPick(c.id)} aria-label={'拿下来看：' + name}>
+        <small>{String(at + 1).padStart(String(list.length).length, '0')} / {list.length}{pid === 'all' && p ? ' · ' + projectLabel(p) : ''}</small>
+        <b key={c.id}>{name}</b>
+        <em>{tip || c.role_label || also || '人物档案'}</em>
+      </button>
+      <button className="plate-luck" onClick={onLucky}><Icon name="spark" size={17} /><span>抽一张</span></button>
+    </div>
+  );
+}
+/** 右边的电梯：一格一段世界，按住拖就飞过去 */
+function Lift({ a, pid, at, hide, onJump }: { a: Archive; pid: string; at: number; hide: boolean; onJump: (i: number) => void }) {
+  const list = useMemo(() => deckIn(a, pid), [a, pid]), n = list.length, box = useRef<HTMLDivElement>(null), [drag, setDrag] = useState<number | null>(null), last = useRef(-1);
+  const parts = useMemo(() => { const out: { id: string; from: number; n: number; hue: number }[] = []; list.forEach((c, i) => { const p = String(c.project_id || ''); if (out[out.length - 1]?.id !== p) { const r = rowBy<Project>(a, 'projects', p); out.push({ id: p, from: i, n: 0, hue: r ? projectHue(r) : 262 }); } out[out.length - 1].n++; }); return out; }, [a, list]);
+  if (n < 10) return null;
+  const now = drag ?? at, who = list[Math.min(now, n - 1)], p = rowBy<Project>(a, 'projects', String(who?.project_id || ''));
+  const move = (e: React.PointerEvent) => { const r = box.current!.getBoundingClientRect(), i = Math.round(Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * (n - 1)); setDrag(i); if (i !== last.current) { last.current = i; onJump(i); } };
+  return (
+    <div className={'lift' + (drag !== null ? ' drag' : '') + (hide ? ' hide' : '')} style={{ ['--at' as string]: n > 1 ? now / (n - 1) : 0 }}
+      role="slider" tabIndex={hide ? -1 : 0} aria-label="电梯：第几位" aria-orientation="vertical" aria-valuemin={1} aria-valuemax={n} aria-valuenow={now + 1} aria-valuetext={who ? splitName(titleOf(who))[0] : ''}
+      onKeyDown={(e) => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (d) { e.preventDefault(); onJump(Math.max(0, Math.min(n - 1, now + d))); } }}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); last.current = -1; move(e); }} onPointerMove={(e) => { if (drag !== null) move(e); }} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}>
+      <div className="lift-rail" ref={box}>{parts.map((x) => <i key={x.id} style={{ flexGrow: x.n, ['--h' as string]: x.hue }} />)}<span className="lift-car" /></div>
+      {drag !== null && who && <output className="lift-say"><b>{splitName(titleOf(who))[0]}</b><small>{p ? projectLabel(p) : ''}</small></output>}
+    </div>
+  );
+}
+
 /* ---------- 下面那张信息卡 ---------- */
-type InfoProps = { a: Archive; x: Item; at: { at: number; total: number }; kind: Kind; step: (d: number) => void; jump: (k: number) => void; close: () => void; go: (k: Kind, pid: string, id?: string) => void };
-function Info({ a, x, at, kind, step, jump, close, go }: InfoProps) {
+type InfoProps = { a: Archive; x: Item; at: { at: number; total: number }; kind: Kind; step: (d: number) => void; jump: (k: number) => void; close: () => void; go: (k: Kind, pid: string, id?: string) => void; choose: (id: string) => void };
+function Info({ a, x, at, kind, step, jump, close, go, choose }: InfoProps) {
   const openRecord = useMi((s) => s.openRecord), openDeck = useMi((s) => s.openDeck), leave = useMi((s) => s.closeOverview), goPage = useMi((s) => s.go);
   const row = rowBy(a, x.table, x.id);
   if (!row) return null;
@@ -197,9 +239,10 @@ function Info({ a, x, at, kind, step, jump, close, go }: InfoProps) {
     );
   }
   if (x.table === 'characters') {
-    const c = row as Character, n = talesOf(a, c);
+    const c = row as Character, n = talesOf(a, c), kin = tiesOf(a, c, 12);
     return (
-      <Card close={close} kind={c.role_label || '人物档案'} title={name} also={also} text={`${n.events} 段剧情 · ${n.worlds} 条世界线 · ${n.memories} 份记载`}>
+      <Card close={close} kind={c.role_label || '人物档案'} title={name} also={also} text={`${n.events} 段剧情 · ${n.worlds} 条世界线 · ${n.memories} 份记载`}
+        more={kin.length > 0 && <div className="kin" role="group" aria-label="和 TA 有关的人">{kin.map((k) => <button key={k.who.id} data-kin={k.who.id} style={{ ['--c' as string]: `hsl(${CATS[k.cat].hue} ${CATS[k.cat].sat}% 70%)` }} onClick={() => choose(k.who.id)} aria-label={`${CATS[k.cat].label}：${titleOf(k.who)}`}><Portrait id={k.who.id} name={titleOf(k.who)} size="s" /><small>{splitName(titleOf(k.who))[0]}</small><i>{CATS[k.cat].label}</i></button>)}</div>}>
         {read}<button className="sc-side" onClick={() => openDeck({ ids: deckOf(a, pid), at: c.id })}>拿起来看</button>{turn}
       </Card>
     );
@@ -208,13 +251,14 @@ function Info({ a, x, at, kind, step, jump, close, go }: InfoProps) {
   return <Card close={close} slim>{read}<button className="sc-side" onClick={close}>放回去</button>{turn}</Card>;
 }
 
-function Card({ close, kind, title, also, text, slim, children }: { close: () => void; kind?: string; title?: string; also?: string; text?: string; slim?: boolean; children: React.ReactNode }) {
+function Card({ close, kind, title, also, text, slim, more, children }: { close: () => void; kind?: string; title?: string; also?: string; text?: string; slim?: boolean; more?: React.ReactNode; children: React.ReactNode }) {
   return (
     <aside className={'sc-card' + (slim ? ' slim' : '')}>
       {!slim && <button className="sc-x" aria-label="放回去" onClick={close}><Icon name="close" size={16} /></button>}
       {kind && <div className="sc-kind">{kind}</div>}
       {title && <h2>{title}{also && <small>{also}</small>}</h2>}
       {text && <p>{text}</p>}
+      {more}
       <div className="sc-acts">{children}</div>
     </aside>
   );

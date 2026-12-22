@@ -6,7 +6,7 @@ import { projectHue } from '../lib/derive';
 import { cardIndex } from '../lib/indexes';
 import { isMainWorld, rowBy, rowsOf, WORLD_GROUPS, worldGroupKey } from '../lib/lookup';
 import { moonsOf } from '../components/Planet';
-import { add, dotCloud, hsl, mixV, mulS, seedOf, rng, type V3 } from './gl';
+import { add, dotCloud, frame4, hsl, mixV, mulS, seedOf, rng, type V3 } from './gl';
 import { fitDist, Orbit } from './orbit';
 import { lookOf, makePlanets, type Look } from './planets';
 import { ease, type Host, type Label, type Scene, type Stage } from './stage';
@@ -47,6 +47,10 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
   cam.roll = st.w < st.h ? 0.92 : 0;
   const home = cam.toDist;
   const dust = dotCloud(gl, 900, seedOf(pid), (r) => { const g = r() * Math.PI * 2, d = 0.9 + Math.pow(r(), 0.8) * far * 1.15, k = r(); return { p: [Math.cos(g) * d, (r() - 0.5) * 0.22 * (1 + d * 0.14), Math.sin(g) * d], s: 0.006 + Math.pow(r(), 6) * 0.03, c: k > 0.6 ? hsl(hue, 0.7, 0.72) : k > 0.3 ? [1, 0.92, 0.8] : hsl((hue + 40) % 360, 0.5, 0.7) }; });
+  // 小行星带：夹在两圈轨道中间的碎石头，慢慢跟着转
+  const rows = [...new Set(outer.map((b) => b.orbit))], belt = rows.length > 1 ? (rows[rows.length - 1] + rows[rows.length - 2]) / 2 : q + 0.25, wide = rows.length > 1 ? (rows[rows.length - 1] - rows[rows.length - 2]) * 0.2 : 0.14;
+  const rocks = dotCloud(gl, 1100, seedOf(pid) + 7, (r) => { const g = r() * Math.PI * 2, d = belt + (r() + r() - 1) * wide, k = r(); return { p: [Math.cos(g) * d, (r() - 0.5) * 0.05, Math.sin(g) * d], s: 0.012 + Math.pow(r(), 5) * 0.035, c: mulS(k > 0.75 ? hsl(hue, 0.5, 0.75) : k > 0.35 ? [0.9, 0.78, 0.62] : [0.62, 0.62, 0.72], 0.75) }; });
+  let seen = 0;
   let on: Body | null = null, clock = rng(seedOf(pid))() * 60;
   const sunC = sun ? hsl(sun.look.h, 0.95, 0.62) : hsl(hue, 0.7, 0.6);
 
@@ -55,7 +59,7 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
   settle();
 
   const scene: Scene = {
-    mood: { c1: hsl(hue, 0.6, 0.34), c2: hsl((hue + 50) % 360, 0.6, 0.28), base: [0.016, 0.014, 0.04], k: 0.62 },
+    mood: { c1: hsl(hue, 0.6, 0.34), c2: hsl((hue + 50) % 360, 0.6, 0.28), base: [0.018, 0.015, 0.046], k: 0.85 },
     draw(t, dt) {
       clock += dt * (on ? 0.12 : 1);
       settle();
@@ -63,7 +67,8 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
       cam.step(dt); cam.aim(st);
       st.sky(1);
       gl.disable(gl.DEPTH_TEST);
-      st.dots(dust, { a: 0.75 });
+      st.dots(dust, { a: 0.75, spin: clock * 0.012 });
+      st.dots(rocks, { a: 0.8 * (on ? 0.5 : 1), spin: clock * 0.05 });
       // 轨道和拖尾
       for (const b of all) {
         b.k = ease(b.k, on && on !== b && b.from !== on && on.from !== b ? 0.35 : 1, dt, 4);
@@ -74,7 +79,10 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
       // 从哪条线分出来的：选中时连一道光
       if (on?.from) st.arc(on.from.pos, add(mulS(add(on.from.pos, on.pos), 0.5), [0, 0.5 + on.orbit * 0.16, 0]), on.pos, { c: hsl(on.look.h, 0.8, 0.74), a: 0.9, w: 1.5, flow: 3, speed: 0.5, ends: 0.08 });
       if (on) for (const b of all) if (b.from === on) st.arc(on.pos, add(mulS(add(on.pos, b.pos), 0.5), [0, 0.35, 0]), b.pos, { c: hsl(b.look.h, 0.7, 0.7), a: 0.55, flow: 3, speed: 0.5, ends: 0.08 });
-      if (sun) { st.glow(sun.pos, 3.4, sunC, 0.34 * sun.k, 2.6); st.glow(sun.pos, 1.5, hsl(sun.look.h, 1, 0.72), 0.62 * sun.k, 2.2); } else st.glow([0, 0, 0], 1.5, sunC, 0.5, 2.4);
+      if (sun) {
+        const near = on === sun ? 0.55 : 1;
+        st.glow(sun.pos, 3.4, sunC, 0.34 * sun.k * near, 2.6); st.corona(sun.pos, sun.r, sunC, hsl(sun.look.h - 8, 1, 0.7), sun.k * near, 2.9);
+      } else st.glow([0, 0, 0], 1.5, sunC, 0.5, 2.4);
       gl.enable(gl.DEPTH_TEST);
       const sorted = all.map((b) => ({ b, z: st.project(b.pos).z })).filter((x) => x.z > 0.12).sort((x, y) => y.z - x.z), O: V3 = [0, 0.05, 0];
       const mark = on ? st.project(on.pos).z : 0;
@@ -92,6 +100,10 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
         gl.depthMask(true);
       }
       gl.disable(gl.DEPTH_TEST);
+      if (sun) st.flare(sun.pos, sun.r * 3.4, sunC, 0.3 * sun.k * (0.9 + 0.1 * Math.sin(t * 1.3)) * (on === sun ? 0.4 : 1), 0.12);
+      // 选中的那颗：迎面一圈星盘把它框住
+      seen = ease(seen, on ? 1 : 0, dt, on ? 2.4 : 6);
+      if (on && seen > 0.02) { const r = on.r * (on.look.ring ? 2.75 : on === sun ? 1.62 : 1.75) * (1.12 - 0.12 * seen); st.sigil(frame4(mulS(st.R, r), mulS(st.U, r), mulS(st.F, -1), on.pos), hsl(on.look.h, Math.max(0.4, on.look.s), 0.76), 0.5 * seen, { spin: t * 0.1, grow: seen * 1.15, star: 0, hole: 0.7 }); }
       for (let j = 0; j < all.length; j++) { const l = labels[j], b = all[j]; l.pos = b.pos; l.dy = (b.r * (b.look.ring ? 1.3 : 1.05)) / st.perPx(Math.max(0.2, st.project(b.pos).z)) + 5; }
     },
     pan: (dx, dy) => cam.pan(dx, dy), fling: (x, y) => cam.fling(x, y), down: () => cam.down(), up: () => cam.up(),
@@ -99,10 +111,13 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
     tap(x, y) {
       let best: Body | null = null, near = Infinity;
       for (const b of all) { const p = st.project(b.pos); if (p.z < 0.1) continue; const d = Math.hypot(p.x - x, p.y - y), r = Math.max(26, (b.r * 1.15) / st.perPx(p.z)); if (d < r && d / r < near) { near = d / r; best = b; } }
+      if (!best && !on) return st.meteor(x, y);
       host.pick(best ? { table: 'worlds', id: best.w.id } : null);
     },
     focus(i) {
-      on = (i && by.get(i)) || null;
+      const was = on;
+      on = (i && by.get(i)) || null; if (on !== was) seen = 0;
+      if (on && on !== was && st.frames) st.burst(on.pos, hsl(on.look.h, Math.max(0.5, on.look.s), 0.72), on.r * 2.6);
       cam.toAt = on ? on.pos : [0, 0, 0]; cam.toDist = on ? Math.max(on.r * (on.look.ring ? 6.4 : 4.6), 0.8) : home; cam.toShift = on ? 0.36 : 0;
       // 绕到被太阳照亮的那一面
       cam.toYaw = on && on !== sun ? Math.atan2(-on.pos[0], -on.pos[2]) + 1.05 : null; cam.toPitch = on ? 0.3 : 0.62;
@@ -110,7 +125,7 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
       scene.labels = labels;
     },
     step(d) { const i = on ? all.indexOf(on) : -1, b = all[(i + d + all.length) % all.length]; if (b) host.pick({ table: 'worlds', id: b.w.id }); },
-    drop() { pl.drop(); dust.drop(); },
+    drop() { pl.drop(); dust.drop(); rocks.drop(); },
     probe: () => ({ kind: 'worlds', count: all.length, on: on?.w.id || null, spots: all.map((b) => ({ id: b.w.id, ...st.project(b.pos) })) }),
   };
   let labels: Label[] = [];
