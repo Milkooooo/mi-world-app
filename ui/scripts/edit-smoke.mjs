@@ -1,6 +1,6 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|big|shelf|space]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|leaf|big|shelf|space|unfold]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -10,8 +10,8 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space'];
-const NEWER = PART === 'touch' || PART === 'cover'; // 这两段共用一套假数据
+const HEAVY = ['big', 'space', 'unfold'];
+const NEWER = ['touch', 'cover', 'leaf', 'unfold'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -22,7 +22,7 @@ if (!PART) {
     c.on('close', (code) => ok({ code, out }));
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
-  await all(['shelf', 'cards', 'things', 'cover', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
+  await all(['shelf', 'cards', 'things', 'cover', 'leaf', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
   await all([...HEAVY], 1);
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
@@ -70,7 +70,7 @@ if (PART === 'cards' || PART === 'things' || NEWER) {
   DB.event_characters = [{ event_id: 'e1', character_id: 'c01' }, { event_id: 'e2', character_id: 'c01' }];
   DB.quotes = [{ id: 'q1', project_id: 'p1', speaker: '角色01', quote_text: '灯还亮着，我就还在。' }];
 }
-if (PART === 'shelf' || PART === 'space') { // 时间线胶片、资料柜、纵览：每样都多放一些
+if (['shelf', 'space', 'unfold'].includes(PART)) { // 时间线胶片、资料柜、纵览：每样都多放一些
   DB.worlds[1].parent_world_id = 'w1'; DB.worlds[0].world_kind = '正史';
   DB.timeline_events = [...Array.from({ length: 40 }, (_, i) => ['w1', i + 1]), ...[1, 2, 3, 4].map((i) => ['w2', i])].map(([w, i]) => ({ id: (w === 'w1' ? 'e' : 'f') + i, project_id: 'p1', world_id: w, title: '节点 ' + i, story_order: i, summary: '节点 ' + i + ' 的摘要', location_name: '灯塔' }));
   DB.event_characters = [1, 2, 3, 4, 5, 6].map((i) => ({ event_id: 'e1', character_id: 'c0' + i }));
@@ -1189,10 +1189,161 @@ await back(); await until(() => !document.querySelector('dialog.cover-pick[open]
 
 };
 
+/* ---------- 11 翻开档案、翻页、合上 ---------- */
+const nameNow = () => page.evaluate(() => document.querySelector('dialog.record[open] .dtitle')?.textContent.trim());
+const turned = (n) => until((n) => document.querySelector('dialog.record[open] .dtitle')?.textContent.trim() !== n, n, 3000);
+/** 翻完了：替身都收走，面板上没有剩下的动作 */
+const flat = () => until(() => !document.querySelector('.flight') && !document.querySelector('dialog.record[open]')?.getAnimations().length, null, 6000);
+/** 在档案面板上横着划。up=false：先不松手 */
+const flick = async (dx, { dy = 0, y = 520, up = true, steps = 10, gap = 16 } = {}) => {
+  const x = dx < 0 ? 320 : 70;
+  await touch('touchStart', x, y);
+  for (let i = 1; i <= steps; i++) { await touch('touchMove', x + (dx * i) / steps, y + (dy * i) / steps); await settle(gap); }
+  if (up) await touch('touchEnd');
+};
+const pager = () => page.evaluate(() => { const n = document.querySelector('dialog.record .turns'); return n && { at: n.querySelector('span')?.textContent.replace(/\s/g, ''), off: [...n.querySelectorAll('button')].map((b) => b.disabled) }; });
+
+PARTS.leaf = async () => {
+await page.evaluate(() => localStorage.setItem('mi_turn_tip', '9'));
+await page.click('.bottom .nav[data-go="peoplePage"]');
+await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelector('.page.active [data-char="c01"]'));
+const ids = await order('.page.active [data-char]', 'char');
+await page.click(`.page.active [data-char="${ids[0]}"]`); await page.waitForSelector('dialog.record[open] .turns'); await flat();
+const n0 = await nameNow(), p0 = await pager();
+check('档案最下面写着这是第几份', /^1\/\d+$/.test(p0.at) && p0.off.join() === 'true,false', JSON.stringify(p0));
+await flick(-150, { up: false });
+check('往左划，整页跟着手指掀起来，旁边写着下一份是谁', await page.evaluate(() => /matrix3d/.test(getComputedStyle(document.querySelector('dialog.record')).transform) && !!document.querySelector('.turn-hint.next.lit b')?.textContent), (await texts('.turn-hint')).join());
+await shot('m11-1-turning');
+await touch('touchEnd');
+check('松手就翻到下一份', (await turned(n0)) && (await pager()).at.startsWith('2/'), await nameNow());
+check('翻完收拾干净，停在最上面', (await flat()) && (await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) === 0);
+const n1 = await nameNow();
+await flick(-34, { steps: 8, gap: 40 }); await settle(500);
+check('划一点点就松手：页面落回去，还是这一份', (await flat()) && (await nameNow()) === n1);
+await flick(40, { dy: -260 }); await settle(500);
+check('往上翻看内容，不会误翻页', (await nameNow()) === n1 && (await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) > 40);
+await flick(150);
+check('往右划翻回上一份', (await turned(n1)) && (await nameNow()) === n0); await flat();
+await flick(150, { up: false });
+check('翻到头了会说一声', /到头了/.test((await texts('.turn-hint'))[0] || ''), (await texts('.turn-hint'))[0]);
+await touch('touchEnd'); await settle(400);
+check('到头了就翻不动', (await flat()) && (await nameNow()) === n0);
+await page.evaluate(() => { const b = document.querySelectorAll('dialog.record .turns button')[1]; b.scrollIntoView(); b.click(); });
+check('最下面的按钮也能翻', (await turned(n0)) && (await nameNow()) === n1); await flat();
+for (let i = 2; i < Math.min(ids.length, 9); i++) { const n = await nameNow(); await flick(-150); await turned(n); await flat(); }
+const at = Number((await pager()).at.split('/')[0]), who = await nameNow();
+await back(); await until(() => !document.querySelector('dialog[open]')); await settle(200);
+check('合上以后，列表也走到了刚才那位跟前', await until((id) => { const r = document.querySelector(`.page.active [data-char="${id}"]`)?.getBoundingClientRect(); return !!r && r.top > 0 && r.bottom < innerHeight; }, ids[at - 1]), at + ' ' + who);
+
+/* 叠在上面看大图时，左右划是换图，底下那份档案不能跟着翻 */
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 0; });
+await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .photo-tile .photo-frame'); await flat(); const n9 = await nameNow();
+await page.click('.photo-tile:nth-child(1) .photo-frame'); await page.waitForSelector('.lightbox-stage img'); await settle(400);
+await flick(-150, { y: 400 }); await settle(400);
+check('看大图时左右划，底下的档案不跟着翻', (await nameNow()) === n9 && !(await page.$('.flight.turning')) && /2 \/ /.test((await texts('.lightbox-nav'))[0] || ''), (await texts('.lightbox-nav'))[0]);
+await back(); await until(() => document.querySelectorAll('dialog[open]').length === 1); await back(); await until(() => !document.querySelector('dialog[open]'));
+
+/* 往里走了一层再翻页：退回来还是原来那份 */
+await page.evaluate(() => { document.querySelector('.page.active').scrollTop = 0; });
+await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .turns'); await flat();
+const c1 = await nameNow();
+const link = await page.evaluate(() => { const b = [...document.querySelectorAll('dialog.record [data-table="timeline_events"], dialog.record .record-body button')].find((x) => /节点/.test(x.textContent)); b?.scrollIntoView({ block: 'center' }); b?.click(); return !!b; });
+if (link) {
+  await page.waitForSelector('dialog.record.deep'); await flat();
+  const e1 = await nameNow(), pg = await pager(), dir = pg?.off[1] ? 150 : -150;
+  await flick(dir); check('剧情也能一段一段翻', await turned(e1), JSON.stringify(pg)); await flat();
+  await back(); check('翻过页再返回，还是原来那个人', await until((n) => document.querySelector('dialog.record[open] .dtitle')?.textContent.trim() === n, c1), await nameNow());
+} else check('剧情也能一段一段翻', false, '没找到剧情入口');
+await back(); await until(() => !document.querySelector('dialog[open]'));
+
+/* 动效调小、关掉：没有花样，照样翻得动 */
+for (const lv of ['soft', 'off']) {
+  await page.evaluate((v) => { document.documentElement.dataset.miMotion = v; }, lv);
+  await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .turns');
+  await page.evaluate(() => document.querySelectorAll('dialog.record .turns button')[1].click());
+  check((lv === 'soft' ? '动效调小' : '动效关掉') + '也能翻页', (await turned(c1)) && !(await page.$('.flight')), await nameNow());
+  await back(); await until(() => !document.querySelector('dialog[open]'));
+}
+await page.evaluate(() => { document.documentElement.dataset.miMotion = 'full'; });
+/* 头两回会自己掀一下角 */
+await page.evaluate(() => localStorage.removeItem('mi_turn_tip'));
+await page.click('.page.active [data-char="c01"]');
+check('第一次打开，页角自己掀一下提示能翻', await until(() => /往左划/.test(document.querySelector('.turn-hint.show')?.textContent || '')));
+await flick(-150); check('手一碰提示就让开，照样翻过去', (await turned(c1)) && (await page.evaluate(() => localStorage.getItem('mi_turn_tip'))) === '9'); await flat();
+await back(); await until(() => !document.querySelector('dialog[open]'));
+};
+
+PARTS.unfold = async () => {
+await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); localStorage.setItem('mi_flip_hint', '1'); });
+const sc = () => page.evaluate(() => { const p = window.__miScene?.probe(); if (p) delete p.spots; return p; });
+const ready = (kind) => until((k) => { const p = window.__miScene?.probe(); return p && p.kind === k && p.fade === 1 && !window.__miScene.stage.swap; }, kind, 8000);
+const go = (id) => page.click(`.bottom .nav[data-go="${id}"]`);
+/** 盯着看：翻开时有没有封面，合上时有没有往回收（动作很快，边发生边记） */
+await page.evaluate(() => {
+  window.__saw = new Set();
+  new MutationObserver(() => { const f = document.querySelector('.flight.folder:not(.turning)'), d = document.querySelector('dialog.record'); if (f) window.__saw.add(f.querySelector('.fo-face') ? 'cover' : 'orb'); if (d?.dataset.enter === 'leaf') window.__saw.add('leaf'); if (d?.classList.contains('folding')) window.__saw.add('folding'); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-enter'] });
+});
+const saw = () => page.evaluate(() => { const s = [...window.__saw]; window.__saw.clear(); return s; });
+const opens = async (label, kind) => {
+  await page.waitForSelector('dialog.record[open]'); const ok = await flat(), s = await saw();
+  check(label, ok && s.includes(kind) && s.includes('leaf'), s.join());
+};
+const closes = async (label) => {
+  await until(() => !document.querySelector('dialog[open]')); const ok = await until(() => !document.querySelector('.flight'), null, 6000), s = await saw(), f = (await sc()).frames;
+  check(label, ok && s.includes('folding') && ((await sc()).kind === 'timeline' || !!(await sc()).on) && (await until((f) => window.__miScene.probe().frames - f > 2, f)), s.join() + ' ' + JSON.stringify(await sc()));
+};
+await page.click('.hero .lookaround'); await ready('home');
+await go('peoplePage'); await ready('people');
+await page.click('.plate-who'); await until(() => window.__miScene.probe().on); await settle(900); await saw();
+await page.click('.sc-main'); await opens('卡牌塔：手里的卡当场翻开成档案', 'cover');
+const a = (await sc()).on, n = await nameNow();
+await flick(-150); check('在档案里翻到下一位', await turned(n)); await flat(); const n2 = await nameNow(); await saw();
+await back(); await closes('合上：缩回手里，封面盖上');
+check('手里换成了刚才翻到的那位', (await sc()).on !== a && (await page.evaluate(() => document.querySelector('.sc-card h2')?.firstChild.textContent)) === n2, n2);
+
+/* 往上拎 */
+await settle(700);
+await touch('touchStart', 200, 400); for (let i = 1; i <= 8; i++) { await touch('touchMove', 200, 400 - i * 15); await settle(24); }
+check('往上拎够了，按钮变成“松手翻开”', await until(() => document.querySelector('.space').hasAttribute('data-armed')));
+await shot('m11-2-lift');
+for (let i = 1; i <= 8; i++) { await touch('touchMove', 200, 280 + i * 15); await settle(24); } check('放低一点就算了', await until(() => !document.querySelector('.space').hasAttribute('data-armed'))); await touch('touchEnd'); await settle(500);
+check('放回去不会翻开', !(await dialogs()) && !!(await sc()).on);
+await saw();
+await touch('touchStart', 200, 400); for (let i = 1; i <= 8; i++) { await touch('touchMove', 200, 400 - i * 16); await settle(24); } await touch('touchEnd');
+await opens('松手，档案就翻开', 'cover');
+/* 拽下去合上 */
+const g = await center('dialog.record .grab');
+await touch('touchStart', g.x, g.y); for (let i = 1; i <= 10; i++) { await touch('touchMove', g.x, g.y + i * 34); await settle(16); } await touch('touchEnd');
+check('把面板拽下去：卡弹回手里', (await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.flight'), null, 6000)) && (await saw()).includes('cover') && !!(await sc()).on);
+/* 手快：刚翻开就返回、连点两下 */
+await settle(500); await page.evaluate(() => { const b = document.querySelector('.sc-main'); b.click(); b.click(); }); await page.waitForSelector('dialog.record[open]'); await back();
+check('刚翻开就返回，也收得回来', (await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.flight'), null, 6000)) && !!(await sc()).on && (await page.evaluate(() => !document.querySelector('dialog.record').style.transformOrigin)));
+/* 拿起来看，再从手里翻开 */
+await page.click('.sc-side:has-text("拿起来看")'); await page.waitForSelector('dialog.cardstage[open] .cs-card'); await settle(900);
+await page.touchscreen.tap(195, 380); await until(() => { const b = document.querySelector('.cs-open')?.getBoundingClientRect(); return !!b && !!document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)?.closest('.cs-open'); }); await settle(500); await saw();
+await page.click('.cs-open'); await opens('卡牌鉴赏里的卡，也是当场翻开', 'cover'); await back(); await until(() => !document.querySelector('dialog[open]')); await until(() => !document.querySelector('.flight'));
+
+await go('worldPage'); await ready('worlds'); await settle(900);
+await page.evaluate(() => window.__miScene.stage.scene.step(1)); await until(() => window.__miScene.probe().on); await settle(1200); await saw();
+await page.click('.sc-main'); await opens('星球：光从球心漫开，档案在光里', 'orb'); await back(); await closes('合上：缩回球里');
+
+await go('archivePage'); await ready('archive'); await settle(700);
+await page.evaluate(() => window.__miScene.stage.scene.step(1)); await until(() => window.__miScene.probe().k > 0.98); await saw();
+await page.click('.sc-main'); await opens('图书馆：书页翻开成全文', 'cover');
+const b0 = await nameNow(), pb = await pager(); if (pb && !pb.off[1]) { await flick(-150); check('翻到下一本', await turned(b0)); await flat(); await saw(); } else check('翻到下一本', false, JSON.stringify(pb));
+await back(); await closes('合上：回到手里那本');
+
+await go('timelinePage'); await ready('timeline'); await settle(900); await saw();
+await page.click('.ride .sc-main'); await opens('时光隧道：票根往上掀开', 'cover');
+const t0 = (await sc()).at, e0 = await nameNow(); await flick(-150); check('翻到下一段剧情', await turned(e0)); await flat(); await saw();
+await back(); await closes('合上：票根盖回去'); check('隧道也跟着走到了那一段', await until((t) => window.__miScene.probe().at === t + 1, t0), JSON.stringify(await sc()));
+check('震动跟得上：翻开、翻页、合上都有', ((b) => ['tap', 'thud', 'tick'].every((k) => b.includes(k)))(await page.evaluate(() => window.__buzz)));
+};
+
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 4).join(' ')); await shot('m4-crash-' + PART); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

@@ -78,6 +78,8 @@ type State = {
   back: () => boolean;
   setParams: (params: Record<string, string>) => void;
   openRecord: (table: string, id: string) => void;
+  /** 翻页：最上面这一份换成另一份，不多叠一层 */
+  turnRecord: (table: string, id: string) => void;
   closeRecord: (all?: boolean) => void;
   toggleFavorite: (table: string, id: string) => boolean;
   /** at：从屏幕上哪一点荡开 */
@@ -135,6 +137,15 @@ let uidSeq = 0;
 const HOME: Route = { page: 'home', uid: 0 };
 
 export const useMi = create<State>((set, get) => {
+  /** 看过的记进“最近看过” */
+  const sawRecord = (table: string, id: string) => {
+    const { archive, session } = get(), row = rowBy(archive, table, id), owner = session?.user.id;
+    if (!row || !owner) return;
+    const item: ShelfItem = { table, id, title: titleOf(row), project_id: (row.project_id as string) || null, at: Date.now() };
+    const recent = [item, ...get().recent.filter((x) => !(x.table === table && x.id === id))].slice(0, 18);
+    set({ recent });
+    saveShelf(owner, 'recent', recent);
+  };
   const setSession = (s: Session | null) => {
     set({ session: s });
     const name = displayNameOf(s?.user);
@@ -275,18 +286,18 @@ export const useMi = create<State>((set, get) => {
     },
 
     openRecord(table, id) {
-      const { records, archive, session } = get();
+      const { records } = get();
       const top = records[records.length - 1];
       if (top?.table === table && top.id === id) return;
       set({ records: [...records, { table, id }] });
-      const row = rowBy(archive, table, id);
-      const owner = session?.user.id;
-      if (row && owner) {
-        const item: ShelfItem = { table, id, title: titleOf(row), project_id: (row.project_id as string) || null, at: Date.now() };
-        const recent = [item, ...get().recent.filter((x) => !(x.table === table && x.id === id))].slice(0, 18);
-        set({ recent });
-        saveShelf(owner, 'recent', recent);
-      }
+      sawRecord(table, id);
+    },
+
+    turnRecord(table, id) {
+      const { records } = get();
+      if (!records.length) return;
+      set({ records: [...records.slice(0, -1), { table, id }] });
+      sawRecord(table, id);
     },
 
     closeRecord(all) {

@@ -1,6 +1,6 @@
 // 档案弹层：可以从人物点进关系、再点进剧情……返回键（或左上角 ‹）一层层退回去。
 import { useShallow } from 'zustand/react/shallow';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from '../components/Dialog';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { CardContext } from '../components/Fields';
@@ -11,35 +11,62 @@ import { hueOf } from '../components/Monogram';
 import { Portrait } from '../components/Portrait';
 import type { Archive, Character, Relationship, Row, TimelineEvent, World } from '../data/types';
 import { EDITABLE } from '../lib/editing';
-import { friendly, titleOf } from '../lib/format';
+import { friendly, splitName, titleOf } from '../lib/format';
 import { catOf } from '../lib/graph';
 import { cardIndex } from '../lib/indexes';
 import { frameStyle, useCover } from '../lib/covers';
 import { rowBy, storyOrder, TABLE_TITLE } from '../lib/lookup';
+import { nearOf } from '../lib/neighbors';
 import { deckOf } from '../lib/people';
 import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { spinPlanet } from '../motion/feel';
 import { arrive, glowBack } from '../motion/flight';
+import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type Side } from '../motion/unfold';
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
 
 export function RecordHost() {
   const { records, archive, closeRecord, favorites, toggleFavorite } = useMi(useShallow((s) => ({ records: s.records, archive: s.archive, closeRecord: s.closeRecord, favorites: s.favorites, toggleFavorite: s.toggleFavorite })));
-  const top = records[records.length - 1];
+  // 收起的那一小会儿，里面的字还得在：不然看见的是一张白板在往回缩
+  const live = records.at(-1), [ghost, setGhost] = useState(live);
+  if (live && live !== ghost) setGhost(live);
+  const top = live || ghost;
   const row = top && archive ? rowBy(archive, top.table, top.id) : null;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.closest('dialog')?.scrollTo({ top: 0 }); }, [top?.table, top?.id]);
 
   // 往里走一层：头像、星球从点的地方飞过来；全部收起：原来那张卡亮一下
-  const seen = useRef<typeof records>([]);
+  const seen = useRef<typeof records>([]), first = useRef('');
   useEffect(() => {
     const was = seen.current, d = body.current?.closest('dialog') as HTMLDialogElement | null;
     seen.current = records;
-    if (d && records.length > was.length) arrive(d, records[records.length - 1].table, !was.length);
-    if (was.length && !records.length) glowBack(was[0].table, was[0].id);
+    const now = records[records.length - 1];
+    if (!was.length && now) first.current = now.id;
+    if (d && records.length > was.length && (was.length || !unfold(d, now.table, now.id))) arrive(d, now.table, !was.length);
+    if (was.length && !records.length) glowBack(was[0].table, was[0].id, was[0].id !== first.current);
   }, [records]);
+
+  /* 左右划翻页：前后是谁，跟着从哪儿翻开的走（纵览里的先后，或者列表页的先后） */
+  const turnRecord = useMi((s) => s.turnRecord);
+  const near = useMemo(() => {
+    if (!top || !row || !archive) return null;
+    const n = (records.length < 2 && handNear(top.table, top.id)) || nearOf(archive, top.table, row);
+    if (!n) return null;
+    const page = (id: string | undefined, label: string) => { const r = id ? rowBy(archive, top.table, id) : null; return r ? { id: String(r.id), label, name: splitName(titleOf(r))[0] } : null; };
+    return { at: n.at, total: n.total, prev: page(n.prev, '上一份'), next: page(n.next, '下一份') };
+  }, [archive, top?.table, top?.id, records.length]);
+  const pages = useRef(near);
+  pages.current = near;
+  const turn = useCallback((dir: Side, from = 0) => {
+    const d = body.current?.closest('dialog'), to = dir > 0 ? pages.current?.next : pages.current?.prev, t = useMi.getState().records.at(-1)?.table;
+    if (d && to && t) turnPage(d, dir, () => turnRecord(t, to.id), from);
+  }, [turnRecord]);
+  const onReady = useCallback((d: HTMLDialogElement, calm: () => void) => pageable(d, () => ({ calm, turn, near: (dir): Page | null => (dir > 0 ? pages.current?.next : pages.current?.prev) || null })), [turn]);
+  const exit = useCallback((d: HTMLDialogElement, dragged: boolean) => foldBack(d, seen.current[0], dragged), []);
+  const opened = records.length === 1;
+  useEffect(() => { const d = body.current?.closest('dialog'); return opened && d ? peek(d, pages.current?.next || null) : undefined; }, [opened]);
 
   const openEdit = useMi((s) => s.openEdit);
   const openDeck = useMi((s) => s.openDeck);
@@ -76,7 +103,7 @@ export function RecordHost() {
   ) : undefined;
 
   return (
-    <Dialog open={!!top} onClose={() => closeRecord(false)} title={title} wide className={look} head={head}
+    <Dialog open={!!live} onClose={() => closeRecord(false)} title={title} wide className={look} head={head} exit={exit} onGone={() => setGhost(undefined)} onReady={onReady}
       closeText={deep ? '‹' : '×'} closeLabel={deep ? '返回上一层' : '关闭'}>
       <div ref={body} className="record-body" key={top ? top.table + top.id : 'none'}>
         {top && !row && <p className="muted">这条档案在本机找不到了，可能已被删除或还没同步。</p>}
@@ -101,6 +128,13 @@ export function RecordHost() {
           </CardContext>
         )}
       </div>
+      {near && (
+        <nav className="turns" aria-label="翻页">
+          <button disabled={!near.prev} onClick={() => turn(-1)}><small>‹ 上一份</small><b>{near.prev?.name || '到头了'}</b></button>
+          <span>{near.at + 1}<i>/</i>{near.total}</span>
+          <button disabled={!near.next} onClick={() => turn(1)}><small>下一份 ›</small><b>{near.next?.name || '到头了'}</b></button>
+        </nav>
+      )}
       {deep && <button className="textbtn close-all" onClick={() => closeRecord(true)}>全部收起</button>}
     </Dialog>
   );

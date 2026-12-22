@@ -1,6 +1,7 @@
 // 舞台：管画布、镜头、手势、文字标签和换场。每个场景（宇宙、星系、隧道、卡牌塔、图书馆）只管自己画什么。
 import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
+import type { Held, Near } from '../motion/unfold';
 import { makePost, type Post } from './post';
 import { add, dotCloud, dot, hsl, lookAt, makeInks, mul4, mulS, nebulaTex, norm, persp, sub, cross, type Inks, type M4, type Mesh, type V3 } from './gl';
 
@@ -18,10 +19,17 @@ export interface Scene {
   fling?(vx: number, vy: number): void;
   pinch?(k: number, x: number, y: number): void;
   down?(x: number, y: number): void;
-  up?(): void;
+  /** off：不算数（第二根手指按下来了，或者被系统打断） */
+  up?(off?: boolean): void;
   tap?(x: number, y: number): void;
-  /** 选中 / 放回去（null） */
-  focus(id: string | null): void;
+  /** 选中 / 放回去（null）。now：别飞，直接就位（在档案里翻到了别人，合上时手里得已经是这位） */
+  focus(id: string | null, now?: boolean): void;
+  /** 手里拿着的是不是它；是的话，它在屏幕上什么样 */
+  held?(id: string): Held | null;
+  /** 手里这件借去翻开了：先别画，还回来再画 */
+  lend?(on: boolean): void;
+  /** 按这个场景里的先后，它的上一份、下一份 */
+  near?(id: string): Near | null;
   /** 上一个 / 下一个 */
   step?(d: number): void;
   jump?(k: number): void;
@@ -36,6 +44,8 @@ export type Host = {
   pick(x: Item | null): void;
   /** 选中之后又点了一下：翻开它的档案 */
   open(x: Item): void;
+  /** 手里的正被往上拎：0…1，到 1 就是松手会翻开 */
+  arm?(k: number): void;
   /** 走到哪儿了（时间线第几段、图书馆哪个书架） */
   tell(x: { at: number; total?: number }): void;
   /** 换到另一个场景 */
@@ -352,7 +362,7 @@ export class Stage {
       at.set(e.pointerId, p);
       try { cv.setPointerCapture(e.pointerId); } catch { /* 有的浏览器不让 */ }
       if (at.size === 1) { moved = 0; two = false; t0 = last = e.timeStamp; vx = vy = 0; this.scene?.down?.(p.x, p.y); }
-      else { two = true; const [a, c] = [...at.values()]; gap = Math.hypot(a.x - c.x, a.y - c.y); this.scene?.up?.(); }
+      else { two = true; const [a, c] = [...at.values()]; gap = Math.hypot(a.x - c.x, a.y - c.y); this.scene?.up?.(true); }
     };
     const move = (e: PointerEvent) => {
       const p = at.get(e.pointerId);
@@ -378,7 +388,7 @@ export class Stage {
       if (!p) return;
       at.delete(e.pointerId);
       if (at.size) return;
-      this.scene?.up?.();
+      this.scene?.up?.(two || e.type === 'pointercancel');
       if (two || e.type === 'pointercancel' || this.swap?.make) return; // 换场时，新画面一露出来就能点
       // 时间一律看手指真正按下、松开的那一刻：画面卡住时处理得晚，也不会把“点一下”当成长按丢掉
       if (moved < 7) { if (e.timeStamp - t0 < 600) { if (motionLevel() !== 'off') this.taps.push({ x: p.x, y: p.y, t: 0 }); this.scene?.tap?.(p.x, p.y); } }

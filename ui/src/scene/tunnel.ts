@@ -44,11 +44,9 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
     if (s.i === i) return s.tex;
     return null;
   };
-  const paint = (i: number) => {
-    const e = rows[i], s = slots[i % SLOTS];
-    ticket(c2, { no: String(i + 1), title: e.title, tag: [orderLabel(e), e.objective_time_label].filter(Boolean).join(' · '), text: cardText(e.summary, 120), hue: (hue + (i * 7) % 24 - 16 + 360) % 360 });
-    putTex(gl, s.tex, cv, { mip: true }); s.i = i;
-  };
+  let palm: { x: number; y: number; w: number } | null = null, lent = false;
+  const stub = (i: number) => { const e = rows[i]; return { no: String(i + 1), title: e.title, tag: [orderLabel(e), e.objective_time_label].filter(Boolean).join(' · '), text: cardText(e.summary, 120), hue: (hue + (i * 7) % 24 - 16 + 360) % 360 }; };
+  const paint = (i: number) => { const s = slots[i % SLOTS]; ticket(c2, stub(i)); putTex(gl, s.tex, cv, { mip: true }); s.i = i; };
   const tell = (force = false) => {
     const i = clamp(Math.round(pos), 0, n - 1);
     if (!n || i === cur || (!force && Math.abs(v) > 6 && st.time - told < 0.12)) return;
@@ -109,6 +107,7 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
         // 卡片朝着镜头，还没飞到的稍微侧着身
         const F = norm(sub(e, p)), sway = (1 - near) * 0.5 * Math.sin(i * TURN + 1.1), X = norm([F[2] * Math.cos(sway) + F[0] * Math.sin(sway), 0, -F[0] * Math.cos(sway) + F[2] * Math.sin(sway)]), Z = norm([F[0], F[1] * 0.5, F[2]]), Y: V3 = norm([Z[1] * X[2] - Z[2] * X[1], Z[2] * X[0] - Z[0] * X[2], Z[0] * X[1] - Z[1] * X[0]]);
         const w = 0.68 + near * 0.05, h = w * TICKET[1] / TICKET[0], bob = Math.sin(t * 0.9 + i) * 0.02;
+        if (i === cur) { const q = st.project(add(p, [0, bob, 0])); palm = { x: q.x, y: q.y, w: (w * 2) / st.perPx(Math.max(0.2, q.z)) }; if (lent) continue; }
         card.draw(st.V, st.P, e, frame4(mulS(X, w), mulS(Y, h), Z, add(p, [0, bob, 0])), tex, { size: [w, h], c: mulS(ink, 0.5 + 0.35 * near), a: k * st.fade, rad: 0.05, edge: 0.0045 + near * 0.0015, foil: near * 0.5, time: t, lit: 0.62 + near * 0.38 });
       }
     },
@@ -121,7 +120,10 @@ export function tunnel(st: Stage, host: Host, a: Archive, pid: string, id?: stri
       if (hit >= 0) { if (hit === Math.round(pos)) host.open({ table: 'timeline_events', id: rows[hit].id }); else to = hit; return; }
     },
     // 时间线上总有一张是当前的，“选中”就是飞到那一张
-    focus(i) { const k = rows.findIndex((e) => e.id === i); if (k >= 0 && k !== cur) to = k; },
+    focus(i, now) { const k = rows.findIndex((e) => e.id === i); if (k < 0) return; if (now) { pos = to = k; v = 0; rang = k; cur = k; host.tell({ at: k, total: n }); } else if (k !== cur) to = k; },
+    held(i) { return n && rows[cur]?.id === i && palm && Math.abs(pos - cur) < 0.4 ? { ...palm, h: (palm.w * TICKET[1]) / TICKET[0], round: palm.w * 0.035, hue, depth: st.h / 2 / st.tan, hinge: 'top', face: () => { const [c, g] = board(...TICKET); ticket(g, stub(cur)); return c; } } : null; },
+    lend(on) { if (lent && !on && n) { ring = 1; st.burst(add(at(clamp(cur, 0, n - 1)), [0, -0.5, 0.05]), C, 0.8); } lent = on; },
+    near(i) { const k = rows.findIndex((e) => e.id === i); return k < 0 ? null : { prev: rows[k - 1]?.id, next: rows[k + 1]?.id, at: k, total: n }; },
     step(d) { v = 0; to = clamp(Math.round(to) + d, 0, Math.max(0, n - 1)); },
     jump(k) { v = 0; to = clamp(k, 0, Math.max(0, n - 1)); if (motionLevel() === 'off') pos = to; tell(true); },
     drop() { card.drop(); dust.drop(); slots.forEach((s) => gl.deleteTexture(s.tex)); },

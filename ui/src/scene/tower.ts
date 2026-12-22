@@ -20,6 +20,8 @@ import { ease, type Host, type Label, type Scene, type Stage } from './stage';
 const TURN = 9, STEP = (Math.PI * 2) / TURN, RISE = 0.2134, FLOOR = TURN * RISE;
 const R = 2.3, W = 0.5, H = 0.73, CORE = 1.15, MAX = 256;
 const BIG: [number, number] = [620, 905];
+/** 拿着卡往上划这么多像素，松手就翻开（往下是放回去） */
+const PULL = 84;
 const GOLD: V3 = [1, 0.79, 0.45];
 
 /** 越靠近正前方，卡越往外探、越大。卡片和台阶的着色器都要用，算法得一样 */
@@ -53,6 +55,7 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   const n = list.length, last = n ? list[n - 1].y : 0, ground = last - TURN * RISE - H - 0.12, top = H + 1.42;
   if (pid === 'all') for (const p of parts) labels.push({ id: 'g' + p.pid, text: p.name, sub: `${p.to - p.from + 1} 位`, pos: [0, -p.k0 * RISE + FLOOR * 0.62, 0], rank: 50, hue: p.hue, big: true });
   const imgs = new Map<string, HTMLImageElement>();
+  const cardOf = (x: (typeof list)[number]) => ({ ...x, tone: x.part.hue, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) });
 
   /* ---------- 卡面贴图：一人一层，从眼前的画起，一帧画几张 ---------- */
   const [TW, TH] = n <= 90 ? [232, 338] : [184, 268];
@@ -67,7 +70,7 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   let mips = false;
   const paint = (i: number) => {
     const x = list[i];
-    face(c2, TW, TH, { ...x, tone: x.part.hue, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) });
+    face(c2, TW, TH, cardOf(x));
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, TW, TH, 1, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     mips = true;
@@ -79,7 +82,7 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
     if (!b) {
       b = big.filter((x) => x.i < 0 || !fly.some((f) => f.i === x.i)).sort((x, y2) => x.at - y2.at)[0] || big[0];
       const x = list[i];
-      face(bigC, ...BIG, { ...x, tone: x.part.hue, img: imgs.get(x.c.id), frame: idx.frame.get(x.c.id) }); putTex(gl, b.t, bigCv, { mip: true });
+      face(bigC, ...BIG, cardOf(x)); putTex(gl, b.t, bigCv, { mip: true });
       b.i = i;
     }
     b.at = st.frames;
@@ -207,6 +210,9 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
   const full = () => motionLevel() === 'full';
   let yaw = 0, y = 0, ty: number | null = null, tyaw: number | null = null, vy = 0, vyaw = 0, held = false, zoom = 1, tz = 1;
   let on = -1, front = 0, idle = 0, grow = full() ? 0 : 4, up1 = 0, swing = 0, lift = 0, tx = 0, dragged = 0, rose = 0, dim = 1, power = 1, told = 0, hue = parts[0]?.hue ?? 268;
+  /** 手里那张在屏幕上的位置；借出去翻开了没有；往上拎到几成 */
+  let palm: { x: number; y: number; w: number; rx: number; ry: number } | null = null, lent = false, going = false, arm = 0, armed = false;
+  const setArm = (v: number) => { const was = armed; arm = v; armed = v >= 1; host.arm?.(v); if (armed !== was) { buzz('tick'); if (armed) { ring = 0.35; st.blink(GOLD, 0.35); } } };
   let mover = false, wasYaw = 0, speed = 0, ring = 9;
   /** 抽一张：从哪儿转到哪儿 */
   let roll: { t: number; y0: number; w0: number; y1: number; w1: number; i: number } | null = null;
@@ -337,6 +343,7 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
       /* 飞在外面的卡 */
       for (const f of fly) f.u = ease(f.u, f.i === on ? 1 : 0, dt, f.i === on ? 3.8 : 5.4);
       fly = fly.filter((f) => f.i === on || f.u > 0.004);
+      if (!held && !going && arm) setArm(arm < 0.03 ? 0 : ease(arm, 0, dt, 9) * 0.999);
       if (!held) { swing = ease(swing, 0, dt, 6); lift = ease(lift, 0, dt, 6); tx = ease(tx, 0, dt, 6); }
       const z = 2.5, asp = st.w / st.h, w = Math.min(0.355 * z * st.tan * asp * 2, 0.31 * z * st.tan * 2 * (W / H)), room = 0.2;
       const seat = add(e, add(mulS(st.F, z), mulS(st.U, z * st.tan * room)));
@@ -344,15 +351,17 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
         const B = mulS(st.F, -1), back = add(seat, mulS(st.F, 0.5));
         st.sigil(frame4(mulS(st.R, w * 2.12), mulS(st.U, w * 2.12), B, back), GOLD, 0.5 * up1, { spin: t * 0.1, grow: Math.min(1.2, ring), star: 7 });
         st.glow(back, w * 3.1, C, 0.4 * up1, 2);
+        if (arm > 0.02) { st.glow(back, w * 3.6, GOLD, 0.5 * arm * up1, 2.4); st.glow(back, w * 1.9, [1, 0.94, 0.8], (armed ? 0.5 : 0.18) * arm * up1, 1.7); }
       }
       for (const f of [...fly].sort((p, q) => p.u - q.u)) {
         const x = list[f.i], g = x.g, u = f.u * f.u * (3 - 2 * f.u), b = sharp(f.i), mine = f.i === on, o: V3 = [Math.sin(g), 0, Math.cos(g)];
         const from = frame4(mulS([Math.cos(g), 0, -Math.sin(g)], W * 1.15), [0, H * 1.15, 0], o, add(x.pos, add(mulS(o, 0.3), [0, H * 0.15, 0])));
         const sway = full() && mine ? Math.sin(t * 0.8) * 0.13 : 0, ax = sway + (mine ? swing : 0) + st.lean[0] * 0.3 + (1 - u) * Math.PI * 2 * (full() ? f.dir : 0), ay = (mine ? lift * 0.5 : 0) + st.lean[1] * 0.22 + (full() && mine ? Math.sin(t * 0.63 + 1) * 0.05 : 0);
         const B = mulS(st.F, -1), Xr = add(mulS(st.R, Math.cos(ax)), mulS(B, -Math.sin(ax))), Z0 = add(mulS(st.R, Math.sin(ax)), mulS(B, Math.cos(ax))), Yr = add(mulS(st.U, Math.cos(ay)), mulS(Z0, Math.sin(ay))), Zr = add(mulS(Z0, Math.cos(ay)), mulS(st.U, -Math.sin(ay)));
-        const to = frame4(mulS(Xr, w), mulS(Yr, (w * H) / W), norm(Zr), add(seat, add(mulS(st.R, mine ? tx : 0), mulS(st.U, (mine ? -lift * 0.35 : 0) * w))));
+        const to = frame4(mulS(Xr, w), mulS(Yr, (w * H) / W), norm(Zr), add(seat, add(mulS(st.R, mine ? tx : 0), mulS(st.U, (mine ? -lift * 0.42 : 0) * w))));
         const m = mixM(from, to, u), arc = Math.sin(Math.PI * u) * 0.5;
         m[12] += st.R[0] * arc * f.dir * 0.5; m[13] += arc * 0.6; m[14] += st.R[2] * arc * f.dir * 0.5;
+        if (mine) { const q = st.project([m[12], m[13], m[14]]), a2 = ((ax / (Math.PI * 2) + 0.5) % 1 + 1) % 1 - 0.5; palm = { x: q.x, y: q.y, w: (Math.hypot(m[0], m[1], m[2]) * 2) / st.perPx(Math.max(0.2, q.z)), rx: (ay * 180) / Math.PI, ry: a2 * 360 }; if (lent) continue; }
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b.t); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
         cardU(1, 1).m4('uM', m).f('uBigId', f.i).f('uFoil', 0.1 * u).f('uFar', 90);
         gl.bindVertexArray(cards.vao); gl.bindBuffer(gl.ARRAY_BUFFER, cards.buf[1]);
@@ -365,7 +374,7 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
     },
     pan(dx, dy) {
       if (roll) return;
-      if (on >= 0) { swing = clamp(swing + dx * 0.007, -1, 1); tx = clamp(tx + dx * 0.0016, -0.4, 0.4); lift = clamp(lift + dy * 0.006, -1, 1); dragged += dx; rose += dy; return; }
+      if (on >= 0) { swing = clamp(swing + dx * 0.007, -1, 1); tx = clamp(tx + dx * 0.0016, -0.4, 0.4); lift = clamp(lift + dy * 0.006, -1, 1); dragged += dx; rose += dy; const k2 = -rose > Math.abs(dragged) * 1.2 ? clamp(-rose / PULL, 0, 1) : 0; if (k2 !== arm) setArm(k2); return; }
       ty = tyaw = null; mover = true; idle = 0;
       // 横着划：沿楼梯走，转多少降多少；竖着划：原地上下楼
       const g = -dx * 0.0066 * zoom; yaw += g; y += (-g / STEP) * RISE + dy * 0.0066 * zoom;
@@ -377,11 +386,11 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
     },
     pinch(f) { tz = clamp(tz / f, 0.72, 2.3); idle = 0; },
     down() { held = true; vy = vyaw = 0; dragged = rose = 0; idle = 0; },
-    up() {
+    up(off) {
       held = false; idle = 0;
-      if (on < 0) return;
+      if (on < 0 || off) return;
       const id2 = list[on].c.id;
-      if (Math.abs(rose) > Math.abs(dragged) * 1.2 && Math.abs(rose) > 84) { if (rose > 0) host.pick(null); else host.open({ table: 'characters', id: id2 }); } else if (Math.abs(dragged) > 46) scene.step!(dragged < 0 ? 1 : -1);
+      if (Math.abs(rose) > Math.abs(dragged) * 1.2 && Math.abs(rose) > PULL) { if (rose > 0) host.pick(null); else going = true, host.open({ table: 'characters', id: id2 }); } else if (Math.abs(dragged) > 46) scene.step!(dragged < 0 ? 1 : -1);
     },
     tap(x, y0) {
       if (roll) return;
@@ -394,18 +403,29 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
       }
       if (hit >= 0) host.pick({ table: 'characters', id: list[hit].c.id });
     },
-    focus(i) {
+    held(i) {
+      if (on < 0 || list[on].c.id !== i || !palm) return null;
+      const x = list[on];
+      return { ...palm, h: (palm.w * H) / W, round: palm.w * 0.05, hue: x.part.hue, depth: st.h / 2 / st.tan, face: () => { const [c, g] = board(...BIG); face(g, ...BIG, cardOf(x)); return c; } };
+    },
+    lend(v) { if (!v) going = false; if (lent && !v) { ring = 0.5; swing = 0.35; if (on >= 0 && full()) st.burst(add(st.eye, add(mulS(st.F, 2.6), mulS(st.U, 2.6 * st.tan * 0.2))), GOLD, 0.8); setArm(0); } lent = v; },
+    near(i) { const at = list.findIndex((x) => x.c.id === i); return at < 0 ? null : { prev: list[at - 1]?.c.id, next: list[at + 1]?.c.id, at, total: n }; },
+    focus(i, now) {
       const k2 = i ? list.findIndex((x) => x.c.id === i) : -1;
       if (k2 >= 0 && k2 !== on) {
         const dir = on >= 0 && ((k2 - on + n) % n) > n / 2 ? -1 : 1;
+        if (now) fly = [];
         const old = fly.find((f) => f.i === k2);
-        if (!old) fly.push({ i: k2, u: 0, dir });
+        if (!old) fly.push({ i: k2, u: now ? 1 : 0, dir });
         while (fly.length > 2) fly.splice(fly.findIndex((f) => f.i !== k2 && f.i !== on), 1);
         fly.sort((p) => (p.i === k2 ? -1 : 1));
         goTo(k2); ring = 0; mover = false;
         kin = tiesOf(a, list[k2].c, 12).map((x) => list.findIndex((y2) => y2.c.id === x.who.id)).filter((x) => x >= 0);
-        st.blink(hsl(list[k2].part.hue, 0.6, 0.7), 0.35);
-        if (st.frames) st.burst(list[k2].pos, mixGold(list[k2].part.hue), 0.75);
+        if (now) { y = ty!; yaw = wasYaw = tyaw!; front = k2; hue = list[k2].part.hue; }
+        else {
+          st.blink(hsl(list[k2].part.hue, 0.6, 0.7), 0.35);
+          if (st.frames) st.burst(list[k2].pos, mixGold(list[k2].part.hue), 0.75);
+        }
       } else if (k2 < 0) { ty = tyaw = null; kin = []; }
       on = k2; roll = null; idle = 0; mark();
       for (const l of labels) l.hide = on >= 0;

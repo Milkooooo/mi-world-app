@@ -21,7 +21,7 @@ if (typeof document !== 'undefined') document.addEventListener('click', remember
 /** 刚刚那一下点在哪张卡上（只认半秒以内的） */
 export const lastTap = () => (mark && performance.now() - mark.at < 600 ? mark : null);
 
-function layer(): HTMLDivElement {
+export function layer(): HTMLDivElement {
   const d = document.createElement('div');
   d.className = 'flight';
   d.setAttribute('popover', 'manual');
@@ -32,7 +32,7 @@ function layer(): HTMLDivElement {
 }
 
 /** 弹层进场动画播完后的样子里，这个元素在哪 */
-function finalRect(d: HTMLElement, el: Element): DOMRect {
+export function finalRect(d: HTMLElement, el: Element): DOMRect {
   const was = d.style.animation;
   d.style.animation = 'none';
   const r = el.getBoundingClientRect();
@@ -82,7 +82,7 @@ const ENTER: Record<string, string> = { worlds: 'portal', timeline_events: 'unfo
 export function arrive(d: HTMLDialogElement, table: string, first: boolean) {
   const m = lastTap();
   mark = null;
-  delete d.dataset.enter;
+  if (first) delete d.dataset.enter; else d.dataset.enter = 'stay'; // 往里走一层：面板不用再滑一遍
   if (!m || !moving()) return;
   if (first && ENTER[table]) {
     const r = finalRect(d, d);
@@ -97,9 +97,11 @@ export function arrive(d: HTMLDialogElement, table: string, first: boolean) {
 }
 
 /** 关掉档案后，原来那张卡亮一下：刚才看的是它 */
-export function glowBack(table: string, id: string) {
-  if (!moving()) return;
+/** bring：在档案里翻到了别人才合上，列表也跟着走到那张卡跟前 */
+export function glowBack(table: string, id: string, bring = false) {
   const el = document.querySelector<HTMLElement>(`.page.active [data-flip="${table}:${CSS.escape(id)}"], .page.active [data-table="${table}"][data-id="${CSS.escape(id)}"]`);
+  if (bring && el) { const r = el.getBoundingClientRect(); if (r.top < 90 || r.bottom > innerHeight - 110) el.scrollIntoView({ block: 'center', behavior: 'instant' }); }
+  if (!moving()) return;
   const r = el?.getBoundingClientRect();
   if (!el || !r || r.bottom < 60 || r.top > innerHeight - 60) return;
   el.classList.remove('came-back');

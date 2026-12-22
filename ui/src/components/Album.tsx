@@ -132,9 +132,9 @@ export function Album({ c }: { c: Character }) {
       {gone && <p className="notice small undo-bar"><span>「{photoTitle(gone)}」移出相册了，原图还在云端。</span><button className="textbtn" onClick={() => putBack(gone)}><Icon name="undo" size={14} />放回来</button></p>}
       {state === 'ready' && !rows.length && !gone && <div className="album-none"><Rice kind={filtered ? 'search' : 'photo'} /></div>}
       <div className="photo-grid" role="list" aria-busy={state === 'loading'}>
-        {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-skeleton" aria-hidden="true" />)}
+        {state === 'loading' && !rows.length && Array.from({ length: 4 }, (_, i) => <div key={i} className="photo-tile blank" aria-hidden="true" style={{ ['--i' as string]: i }}><div className="photo-skeleton" /><i /><i /></div>)}
         {rows.map((r, i) => (
-          <article key={r.id} className="photo-tile" role="listitem">
+          <article key={r.id} className="photo-tile" role="listitem" style={{ ['--i' as string]: i % PAGE }}>
             <button className="photo-frame" aria-label={'放大查看' + photoTitle(r)} onClick={(e) => { const im = e.currentTarget.querySelector('img'); from.current = im?.naturalWidth ? { r: im.getBoundingClientRect(), src: im.currentSrc || im.src, nat: im.naturalWidth / im.naturalHeight } : null; setViewer(i); }}>
               <Thumb r={r} owner={owner} offline={state === 'offline'} />
               {r.is_primary && <span className="photo-primary"><Icon name="star" size={12} />重点</span>}

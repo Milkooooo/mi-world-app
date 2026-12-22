@@ -5,6 +5,7 @@ import './styles/app.css';
 import './styles/cards.css';
 import './styles/shelves.css';
 import './styles/scene.css';
+import './styles/unfold.css';
 import './styles/touches.css';
 
 function mount() {

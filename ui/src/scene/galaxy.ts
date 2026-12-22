@@ -114,6 +114,9 @@ export function galaxy(st: Stage, host: Host, a: Archive, pid: string, id?: stri
       if (!best && !on) return st.meteor(x, y);
       host.pick(best ? { table: 'worlds', id: best.w.id } : null);
     },
+    held(i) { if (!on || on.w.id !== i) return null; const q = st.project(on.pos), r = (on.r * 2) / st.perPx(Math.max(0.2, q.z)); return q.z > 0.2 && q.x > 0 && q.x < st.w ? { x: q.x, y: q.y, w: r, h: r, hue: on.look.h } : null; },
+    lend(v) { if (!v && on && seen > 0.9) { seen = 0.4; st.burst(on.pos, hsl(on.look.h, Math.max(0.5, on.look.s), 0.72), on.r * 2.2); } },
+    near(i) { const k = all.findIndex((b) => b.w.id === i); return k < 0 ? null : { prev: all[k - 1]?.w.id, next: all[k + 1]?.w.id, at: k, total: all.length }; },
     focus(i) {
       const was = on;
       on = (i && by.get(i)) || null; if (on !== was) seen = 0;

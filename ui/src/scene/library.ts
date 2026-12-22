@@ -89,6 +89,7 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
 
   /* ---------- 镜头：人在过道里 ---------- */
   let x = 0, y = 1.75, vx = 0, vy = 0, tx: number | null = 0, ty: number | null = null, z = 4.3, tz = 4.3, held = false, yaw = full ? -1.05 : 0, at = -1, dirty = true, key = '', on: { c: number; b: Book } | null = null, show: { c: number; b: Book } | null = null, k = 0, dragged = 0, want: Book[] = [];
+  let palm: { x: number; y: number; w: number; h: number; ry: number } | null = null, lent = false;
   const tall = (c: number) => (caseAt(c)?.high || 7) * RH;
   const find = (rid: string) => { for (let c = 0; c < CASES.length; c++) { const b = caseAt(c)!.books.find((v) => String(v.r.id) === rid); if (b) return { c, b }; } return null; };
   if (full) { x = -1.6; tx = 0; }
@@ -200,7 +201,8 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
         solo(mul4(M, trs([0, 0, -d / 2])), [w, h, 0.014], 3, b.c);
         // 书脊（竖着贴在左边）
         solo(mul4(M, trs([-w / 2 - 0.004, 0, 0], -Math.PI / 2)), [d + 0.012, h, 0.012], 0, b.c, slotOf.get(String(b.r.id)) ?? -1);
-        if (p3 > 0) card.draw(st.V, st.P, e, mul4(M, trs([0.004, 0, d / 2 + 0.001], 0, 0, 0, [w * 0.485, h * 0.485, 1])), pageTex, { size: [w, h], c: [0.6, 0.5, 0.4], a: st.fade, rad: 0.012, edge: 0, lit: 0.55 + 0.45 * p3 });
+        { const q = st.project([pos[0], M[13], pos[2] + d / 2]), u = st.perPx(Math.max(0.2, q.z)); palm = { x: q.x, y: q.y, w: (w * 0.97) / u, h: (h * 0.97) / u, ry: full ? Math.sin(t * 0.7) * 0.03 * p3 * 57.3 : 0 }; }
+        if (p3 > 0 && !lent) card.draw(st.V, st.P, e, mul4(M, trs([0.004, 0, d / 2 + 0.001], 0, 0, 0, [w * 0.485, h * 0.485, 1])), pageTex, { size: [w, h], c: [0.6, 0.5, 0.4], a: st.fade, rad: 0.012, edge: 0, lit: 0.55 + 0.45 * p3 });
         solo(mul4(M, mul4(trs([-w / 2, 0, d / 2 + 0.004], -p3 * 2.75), trs([w / 2, 0, 0.007]))), [w, h, 0.014], 3, b.c);
       }
       const top = y + st.tan * z * 0.7;
@@ -217,16 +219,22 @@ vec3 col=c*(vec3(1.,.72,.44)*lit*1.12+vec3(1.,.9,.78)*hand+vec3(.10,.11,.2))*occ
       const b = s?.rows[Math.floor(hy / RH)]?.find((v) => Math.abs(c * P + v.x + (v.lean ? 0.05 : 0) - hx) < v.t / 2 + 0.006 + v.lean * 0.3);
       if (b) host.pick({ table: s!.table, id: String(b.r.id) });
     },
-    focus(rid) {
+    held(rid) {
+      if (!on || String(on.b.r.id) !== rid || !palm || k < 0.6) return null;
+      return { ...palm, round: 4, hue: TINT[CASES[on.c].table] ?? 30, depth: st.h / 2 / st.tan, face: () => { const [c, g] = board(...PAGE); g.drawImage(page2[0], 0, 0); return c; } };
+    },
+    lend(v) { lent = v; },
+    near(rid) { const f = on && String(on.b.r.id) === rid ? on : find(rid), xs = f ? caseAt(f.c)!.books : []; return f && xs.length > 1 ? { prev: xs[f.b.i - 1] && String(xs[f.b.i - 1].r.id), next: xs[f.b.i + 1] && String(xs[f.b.i + 1].r.id), at: f.b.i, total: xs.length } : null; },
+    focus(rid, now) {
       const f = rid ? (at >= 0 && caseAt(at)?.books.some((b) => String(b.r.id) === rid) ? { c: at, b: caseAt(at)!.books.find((b) => String(b.r.id) === rid)! } : find(rid)) : null;
       if (f) {
-        if (show && show.b !== f.b) k = 0.12; show = f; dirty = true; tx = f.c * P; ty = clamp((f.b.row + 0.5) * RH + 0.1, 1.35, Math.max(1.75, tall(f.c) - 1.1)); vx = vy = 0;
+        if (now) k = 1; else if (show && show.b !== f.b) k = 0.12; show = f; dirty = true; tx = f.c * P; ty = clamp((f.b.row + 0.5) * RH + 0.1, 1.35, Math.max(1.75, tall(f.c) - 1.1)); vx = vy = 0; if (now) { x = tx; y = ty; }
         const { r } = f.b, t = CASES[f.c].table;
         if (!slotOf.has(rid!)) letter(f.b);
         page(page2[1], { kind: [TABLE_TITLE[t], r.memory_type || r.chapter_type || r.entity_type || r.quote_kind || r.rule_scope || r.thread_status || r.source_type].filter(Boolean).join(' · '), title: titleOf(r), text: cardText(leadOf(r), 420) || '这份档案还没写内容', foot: [r.project_id ? pname(a, r.project_id) : '通用资料', r.world_id ? wname(a, r.world_id) : ''].filter(Boolean).join(' · '), hue: TINT[t] ?? 30 });
         putTex(gl, pageTex, page2[0], { mip: true });
       } else if (on) ty = null;
-      if (f && seen !== rid && st.frames) { st.burst([f.c * P + f.b.x, (f.b.row + 0.5) * RH, 0.1], [1, 0.76, 0.38], 0.75); }
+      if (f && !now && seen !== rid && st.frames) { st.burst([f.c * P + f.b.x, (f.b.row + 0.5) * RH, 0.1], [1, 0.76, 0.38], 0.75); }
       seen = rid || '';
       on = f;
     },

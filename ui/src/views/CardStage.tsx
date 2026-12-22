@@ -22,6 +22,7 @@ import { markBusy } from '../motion/busy';
 import { closeModal, openModal } from '../motion/modals';
 import { moving } from '../motion/level';
 import { clamp, rubber, Spring } from '../motion/spring';
+import { openFrom } from '../motion/unfold';
 import { useMi } from '../store';
 
 export function CardStage() {
@@ -205,7 +206,20 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
 
   if (!a) return null;
   const c = rowBy<Character>(a, 'characters', ids[i]);
-  const open = () => { const id = ids[i]; openDeck(null); openRecord('characters', id); };
+  // 手里这张当场翻开成档案；要是本来就是从档案里拿起来的，收起卡牌就行
+  const open = () => {
+    const id = ids[i], go = () => { openDeck(null); openRecord('characters', id); };
+    if (useMi.getState().records.length) return go();
+    openFrom({
+      held: () => {
+        const el = hand.current, box = el?.parentElement, r = box?.getBoundingClientRect();
+        if (!el?.isConnected || !r) return null;
+        const back = Math.abs(Math.round(s.turn.x / 180)) % 2 === 1;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, rx: s.rx.x + s.gy, ry: s.ry.x + s.gx, round: 20, hue: 262, depth: 1100, face: () => { const f = document.createElement('div'), c = el.firstElementChild!.cloneNode(true) as HTMLElement; f.className = 'fo-deck' + (back ? ' back' : ''); f.append(c); return f; } };
+      },
+      lend: (on) => { if (hand.current) hand.current.style.visibility = on ? 'hidden' : ''; },
+    }, 'characters', id, go);
+  };
   return (
     <>
       <div ref={table} className="cs-table" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={(e) => { if (spent.current) { spent.current = false; e.stopPropagation(); } }}>

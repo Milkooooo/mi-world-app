@@ -1,7 +1,6 @@
 // 纵览模式：和平时的“档案模式”并排的另一种看法。底部五个栏目各有一个三维场景：
 // 书房 = 宇宙，世界 = 星系，时间线 = 时光隧道，人物 = 卡牌塔，档案馆 = 图书馆。
 // 这里只管外面这一圈：标题、切换、信息卡、返回；画面都在各自的场景文件里。
-import { buzz } from '../motion/haptic';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Icon } from '../components/Icon';
@@ -14,7 +13,9 @@ import { cardIndex } from '../lib/indexes';
 import { rowBy, worldGroupKey } from '../lib/lookup';
 import { deckOf, presentAt, talesOf, tiesOf } from '../lib/people';
 import { THEME_COLOR } from '../lib/theme';
+import { buzz } from '../motion/haptic';
 import { motionLevel } from '../motion/level';
+import { forget, openFrom, type Hand } from '../motion/unfold';
 import { sceneBack, useMi, type View } from '../store';
 import { galaxy } from './galaxy';
 import { hsl } from './gl';
@@ -64,11 +65,20 @@ function Space({ view }: { view: View }) {
   const [at, setAt] = useState({ at: 0, total: 0 });
   const [touched, setTouched] = useState(false);
   const pid = useMemo(() => (a ? settle(a, view) : 'all'), [a, view]);
+  const space = useRef<HTMLElement>(null);
   const live = useRef({ pick, pid, view });
   live.current = { pick, pid, view };
 
   const go = (kind: Kind, p: string, id?: string) => { trail.current.push({ ...live.current.view, pid: live.current.pid, id: live.current.pick?.id }); openOverview({ kind, pid: p, id }); };
   const choose = (x: Item | null) => { setPick(x); stage.current?.scene?.focus(x?.id || null); };
+  // 翻开档案：手里的卡、书、票根自己翻开，档案从里面长出来；合上时收回手里
+  const hand = useRef<Hand>({
+    held: (_, id) => stage.current?.scene?.held?.(id) || null,
+    lend: (on) => stage.current?.scene?.lend?.(on),
+    follow: (table, id) => { if (live.current.view.kind !== 'timeline') setPick({ table, id }); stage.current?.scene?.focus(id, true); },
+    near: (_, id) => stage.current?.scene?.near?.(id) || null,
+  }).current;
+  const read = useCallback((table: string, id: string) => openFrom(hand, table, id, () => openRecord(table, id)), [hand, openRecord]);
 
   // 画布只开一张，换场景不换画布
   useEffect(() => {
@@ -81,7 +91,7 @@ function Space({ view }: { view: View }) {
     root.toggleAttribute('data-overview', true);
     if (meta) meta.content = '#0b0915';
     return () => {
-      st.drop(); stage.current = null;
+      forget(); st.drop(); stage.current = null;
       delete (window as unknown as { __miScene?: unknown }).__miScene;
       root.removeAttribute('data-overview');
       if (meta) meta.content = THEME_COLOR[useMi.getState().theme];
@@ -99,7 +109,8 @@ function Space({ view }: { view: View }) {
     setPick(null); setAt({ at: 0, total: 0 });
     const host: Host = {
       pick: (x) => { buzz('tap'); setTouched(true); setPick(x); st.scene?.focus(x?.id || null); },
-      open: (x) => openRecord(x.table, x.id),
+      open: (x) => read(x.table, x.id),
+      arm: (k) => { const e = space.current; if (!e) return; e.style.setProperty('--arm', k.toFixed(3)); e.toggleAttribute('data-armed', k >= 1); },
       tell: (x) => setAt((o) => (o.at === x.at && o.total === (x.total || 0) ? o : { at: x.at, total: x.total || 0 })),
       enter: go as Host['enter'],
     };
@@ -131,7 +142,7 @@ function Space({ view }: { view: View }) {
   const p = rowBy<Project>(a, 'projects', pid), [name, tip] = NAME[view.kind];
   const swap = (next: string) => { trail.current = []; openOverview({ kind: view.kind, pid: next }); };
   return (
-    <section className={'space space-' + view.kind} aria-label={'纵览 · ' + name} data-scene={view.kind}>
+    <section ref={space} className={'space space-' + view.kind} aria-label={'纵览 · ' + name} data-scene={view.kind}>
       <canvas ref={canvas} aria-hidden="true" onPointerDown={() => setTouched(true)} />
       <div className="sc-tags" ref={tags} aria-hidden="true" />
       <header className="sc-head">
@@ -155,7 +166,7 @@ function Space({ view }: { view: View }) {
       {view.kind === 'people' && !pick && <Plate a={a} pid={pid} at={at.at} tip={touched ? '' : tip} onPick={(id) => { buzz('tap'); choose({ table: 'characters', id }); }} onLucky={() => { setTouched(true); stage.current?.scene?.lucky?.(); }} onTall={tall} />}
       {!pick && !touched && view.kind !== 'people' && <p className="sc-tip">{tip}</p>}
       {pick && <Info key={view.kind === 'timeline' ? 'line' : pick.table + pick.id} a={a} x={pick} at={at} kind={view.kind}
-        step={(d) => stage.current?.scene?.step?.(d)} jump={(k) => stage.current?.scene?.jump?.(k)} close={() => choose(null)} go={go} choose={(id) => { buzz('tap'); choose({ table: pick.table, id }); }} />}
+        step={(d) => stage.current?.scene?.step?.(d)} jump={(k) => stage.current?.scene?.jump?.(k)} close={() => choose(null)} go={go} choose={(id) => { buzz('tap'); choose({ table: pick.table, id }); }} read={read} />}
     </section>
   );
 }
@@ -213,13 +224,13 @@ function Lift({ a, pid, at, hide, onJump }: { a: Archive; pid: string; at: numbe
 }
 
 /* ---------- 下面那张信息卡 ---------- */
-type InfoProps = { a: Archive; x: Item; at: { at: number; total: number }; kind: Kind; step: (d: number) => void; jump: (k: number) => void; close: () => void; go: (k: Kind, pid: string, id?: string) => void; choose: (id: string) => void };
-function Info({ a, x, at, kind, step, jump, close, go, choose }: InfoProps) {
-  const openRecord = useMi((s) => s.openRecord), openDeck = useMi((s) => s.openDeck), leave = useMi((s) => s.closeOverview), goPage = useMi((s) => s.go);
+type InfoProps = { a: Archive; x: Item; at: { at: number; total: number }; kind: Kind; step: (d: number) => void; jump: (k: number) => void; close: () => void; go: (k: Kind, pid: string, id?: string) => void; choose: (id: string) => void; read: (table: string, id: string) => void };
+function Info({ a, x, at, kind, step, jump, close, go, choose, read: open }: InfoProps) {
+  const openDeck = useMi((s) => s.openDeck), leave = useMi((s) => s.closeOverview), goPage = useMi((s) => s.go);
   const row = rowBy(a, x.table, x.id);
   if (!row) return null;
   const [name, also] = splitName(titleOf(row)), pid = String(row.project_id || '');
-  const read = <button className="sc-main" onClick={() => openRecord(x.table, x.id)}>{x.table === 'characters' || x.table === 'worlds' ? '翻开档案' : '看全文'}</button>;
+  const read = <button className={'sc-main' + (x.table === 'characters' ? ' liftable' : '')} onClick={() => open(x.table, x.id)}>{x.table === 'characters' ? <><span className="arm-rest">翻开档案</span><span className="arm-go" aria-hidden="true">松手翻开</span></> : x.table === 'worlds' ? '翻开档案' : '看全文'}</button>;
   const turn = <><button className="sc-turn" aria-label="上一个" onClick={() => step(-1)}>‹</button><button className="sc-turn" aria-label="下一个" onClick={() => step(1)}>›</button></>;
   if (x.table === 'projects') {
     const n = projectCounts(a, x.id);
@@ -247,7 +258,7 @@ function Info({ a, x, at, kind, step, jump, close, go, choose }: InfoProps) {
       </Card>
     );
   }
-  if (x.table === 'timeline_events' && kind === 'timeline') return <Ride a={a} e={row as TimelineEvent} at={at} jump={jump} step={step} />;
+  if (x.table === 'timeline_events' && kind === 'timeline') return <Ride a={a} e={row as TimelineEvent} at={at} jump={jump} step={step} read={open} />;
   return <Card close={close} slim>{read}<button className="sc-side" onClick={close}>放回去</button>{turn}</Card>;
 }
 
@@ -265,15 +276,15 @@ function Card({ close, kind, title, also, text, slim, more, children }: { close:
 }
 
 /** 时间线的操纵台：在场的人、拖一下就飞过去的刻度尺 */
-function Ride({ a, e, at, jump, step }: { a: Archive; e: TimelineEvent; at: { at: number; total: number }; jump: (k: number) => void; step: (d: number) => void }) {
-  const openRecord = useMi((s) => s.openRecord), who = useMemo(() => presentAt(a, e.id), [a, e.id]);
+function Ride({ a, e, at, jump, step, read }: { read: (table: string, id: string) => void; a: Archive; e: TimelineEvent; at: { at: number; total: number }; jump: (k: number) => void; step: (d: number) => void }) {
+  const who = useMemo(() => presentAt(a, e.id), [a, e.id]);
   const max = Math.max(0, at.total - 1), k = Math.min(at.at, max);
   return (
     <aside className="sc-card ride">
       <div className="ride-top">
         <span className="ride-no"><b>{k + 1}</b><small>/ {at.total}</small></span>
         <span className="ride-who">{who.slice(0, 5).map((c: Row) => <Portrait key={String(c.id)} id={String(c.id)} name={titleOf(c)} size="s" />)}{who.length > 5 && <em>+{who.length - 5}</em>}{!who.length && <small>{String(e.location_name || '在场的人还没记')}</small>}</span>
-        <button className="sc-main" onClick={() => openRecord('timeline_events', e.id)}>看全文</button>
+        <button className="sc-main" onClick={() => read('timeline_events', e.id)}>看全文</button>
       </div>
       <div className="ride-bar">
         <button className="sc-turn" aria-label="上一段" disabled={k <= 0} onClick={() => step(-1)}>‹</button>

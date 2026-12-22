@@ -5,17 +5,27 @@ import { animate, m, useDragControls, useMotionValue, type PanInfo } from 'motio
 import { markBusy } from '../motion/busy';
 import { motionLevel } from '../motion/level';
 import { closeModal, openModal } from '../motion/modals';
+import type { Fold } from '../motion/unfold';
 
-type Props = { open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean; closeLabel?: string; closeText?: string; head?: React.ReactNode; className?: string };
+type Props = {
+  /** 自己有一套收场的动作（比如缩回手里那张卡）；返回 null 就照常滑下去 */
+  exit?: (d: HTMLDialogElement, dragged: boolean) => Fold | null;
+  /** 真的关好了 */
+  onGone?: () => void;
+  /** 面板刚装好：给别的手势（左右翻页）一个入口，calm 是“别再把面板往下拽了” */
+  onReady?: (d: HTMLDialogElement, calm: () => void) => () => void;
+  open: boolean; onClose: () => void; title: string; children: React.ReactNode; wide?: boolean; closeLabel?: string; closeText?: string; head?: React.ReactNode; className?: string };
 
 const CLOSE_MS = 190;
 
-export function Dialog({ open, onClose, title, children, wide, closeLabel = '关闭', closeText = '×', head, className }: Props) {
+export function Dialog({ open, onClose, title, children, wide, closeLabel = '关闭', closeText = '×', head, className, exit, onGone, onReady }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const y = useMotionValue(0);
   const drag = useDragControls();
   const dragged = useRef(false);
-  const [closing, setClosing] = useState(false);
+  const [closing, setClosing] = useState<'' | 'closing' | 'folding'>('');
+  const own = useRef({ exit, onGone, onReady });
+  own.current = { exit, onGone, onReady };
 
   useEffect(() => {
     const d = ref.current;
@@ -23,20 +33,26 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
     if (open) {
       dragged.current = false;
       y.set(0);
-      setClosing(false);
+      setClosing('');
       if (!d.open) { markBusy(450); openModal(d); }
       return;
     }
     if (!d.open) return;
-    if (dragged.current || motionLevel() === 'off') { closeModal(d); y.set(0); return; }
-    setClosing(true);
-    const t = setTimeout(() => { closeModal(d); setClosing(false); y.set(0); }, CLOSE_MS);
-    return () => clearTimeout(t);
+    const fold = own.current.exit?.(d, dragged.current), ms = fold ? fold.ms : dragged.current || motionLevel() === 'off' ? 0 : CLOSE_MS;
+    const shut = () => { closeModal(d); setClosing(''); y.set(0); fold?.end(); own.current.onGone?.(); };
+    if (!ms) return shut();
+    setClosing(fold ? 'folding' : 'closing');
+    const t = setTimeout(shut, ms);
+    return () => { clearTimeout(t); fold?.end(); };
   }, [open, y]);
+  useEffect(() => { const d = ref.current; return d ? own.current.onReady?.(d, () => { drag.cancel(); y.set(0); }) : undefined; }, [drag, y]);
 
   useLayoutEffect(() => { const d = ref.current; return () => { if (d) closeModal(d); }; }, []);
 
+  // 用鼠标拽的时候，别把一路上的字都选蓝了
+  const still = (on: boolean) => { if (on) getSelection()?.removeAllRanges(); if (ref.current) ref.current.style.userSelect = on ? 'none' : ''; };
   function onDragEnd(_: unknown, info: PanInfo) {
+    still(false);
     const h = ref.current?.offsetHeight || 400;
     if (info.offset.y > Math.min(140, h * 0.28) || info.velocity.y > 700) {
       dragged.current = true;
@@ -50,11 +66,11 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
   };
 
   return (
-    <m.dialog ref={ref} className={[wide ? 'wide' : '', className || '', closing ? 'closing' : ''].join(' ').trim() || undefined} aria-label={title}
-      style={{ y }} drag="y" dragListener={false} dragControls={drag} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.85 }} dragMomentum={false}
+    <m.dialog ref={ref} className={[wide ? 'wide' : '', className || '', closing].join(' ').trim() || undefined} aria-label={title}
+      style={{ y }} drag="y" dragListener={false} dragControls={drag} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.85 }} dragMomentum={false} onDragStart={() => still(true)}
       onDragEnd={onDragEnd}
       onCancel={(e) => { if (e.target !== e.currentTarget) return; /* 里面选文件点了取消，不是要关面板 */ e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      onClick={(e) => { if (e.target === e.currentTarget && Math.abs(y.get()) < 2) onClose(); /* 刚拽完松手也会补一下点击，那不算点在外面 */ }}>
       <div className="grab" aria-hidden="true" onPointerDown={startDrag}><span /></div>
       <button type="button" className={'close' + (closeText === '‹' ? ' back' : '')} aria-label={closeLabel} onClick={onClose}>{closeText}</button>
       <div className="dhead" onPointerDown={startDrag}>{head ?? <div className="dtitle">{title}</div>}</div>

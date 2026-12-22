@@ -1,0 +1,69 @@
+/* 翻开档案：手里那张当场翻开，档案从里面长出来（动作在 motion/unfold.ts，这里只管长相） */
+dialog.record[open][data-enter="leaf"], dialog.record[open][data-enter="turn"], dialog.record[open][data-enter="stay"] { animation: none; }
+dialog.record.folding { pointer-events: none; }
+dialog.record.folding::backdrop { animation: mi-fade-out .4s ease .04s forwards; }
+dialog.record { touch-action: pan-y; }
+.folder { z-index: 100; color: #efe6f6; }
+.fo-wrap { position: absolute; transform-origin: 0 0; }
+.fo-tilt { position: absolute; inset: 0; transform-style: preserve-3d; }
+.fo-leaf { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; }
+.fo-leaf.lid { transform-origin: 50% 0; }
+.fo-face { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: var(--round); box-shadow: 0 18px 44px #0007; }
+.fo-shade { position: absolute; inset: 0; border-radius: var(--round); opacity: 0; background: linear-gradient(90deg, #0a0614b3, #0a061433 60%, #0a061466); pointer-events: none; }
+.fo-leaf.lid .fo-shade { background: linear-gradient(#0a0614b3, #0a061433 60%, #0a061466); }
+/* 封面和里页之间漏出来的那道光 */
+.fo-glow { position: absolute; inset: 0; border-radius: var(--round); opacity: 0; background: linear-gradient(100deg, #fff7e0, #ffe2a4e6 22%, #f3c77a80 52%, #f3c77a1a 86%); -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); }
+.fo-glow.lid { background: linear-gradient(#fff7e0, #ffe2a4e6 22%, #f3c77a80 52%, #f3c77a1a 86%); }
+.fo-glow.orb { opacity: 1; -webkit-mask: none; mask: none; border-radius: 50%; background: radial-gradient(circle, transparent 38%, hsl(var(--hue) 90% 84% / .9) 47%, hsl(var(--hue) 80% 70% / .35) 56%, transparent 70%); inset: -30%; }
+.fo-deck { transform-style: preserve-3d; box-shadow: none; }
+.fo-deck * { animation: none !important; }
+.fo-deck.back { transform: rotateY(180deg); }
+
+/* 翻页 */
+.fo-page, .fo-dim { position: absolute; }
+.fo-page { overflow: hidden; border-radius: 26px 26px 0 0; background: var(--p); color: var(--t); box-shadow: 0 0 40px #0006; backface-visibility: hidden; }
+.fo-page .fo-shade { border-radius: 0; background: linear-gradient(90deg, #0a061400, #0a061440 55%, #0a061480); }
+.fo-dim { border-radius: 26px 26px 0 0; background: #0a061470; }
+.turning *, .turning *::before, .turning *::after { animation: none !important; transition: none !important; }
+.turn-hint { --k: 0; z-index: 101; }
+.turn-hint > div { position: absolute; top: 40%; display: grid; gap: 2px; width: max-content; max-width: 46vw; padding: 11px 15px 12px; border-radius: 16px; color: #efe6ff; background: linear-gradient(150deg, #3a2d62f2, #171029f2); box-shadow: inset 0 0 0 1px #ffffff24, 0 12px 34px #0008; opacity: var(--k); transition: background .16s, color .16s, scale .22s cubic-bezier(.2, 1.6, .4, 1); }
+.turn-hint.next > div { right: 12px; transform: translate3d(calc((1 - var(--k)) * 40px), 0, 0); }
+.turn-hint.prev > div { left: 12px; transform: translate3d(calc((var(--k) - 1) * 40px), 0, 0); }
+.turn-hint small { font-size: calc(11px * var(--hz, 1)); line-height: 1.4; color: #cbbde6; }
+.turn-hint b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 calc(17px * var(--hz, 1))/1.35 var(--serif); }
+.turn-hint.lit > div { color: #20163c; background: linear-gradient(120deg, #f7e5b8, #d9c0fb); scale: 1.05; }
+.turn-hint.lit small { color: #5a4a80; }
+.turn-hint.show { --k: 1; } .turn-hint.show > div { animation: fo-hint .5s cubic-bezier(.2, .8, .3, 1) backwards; }
+@keyframes fo-hint { from { opacity: 0; transform: translate3d(40px, 0, 0); } }
+.turn-hint.bye > div { opacity: 0; transition: opacity .18s; }
+.turns { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--l); }
+.turns button { display: grid; gap: 2px; min-width: 0; padding: 9px 13px 10px; text-align: left; border-radius: 14px; background: var(--soft); }
+.turns button:last-child { text-align: right; }
+.turns button:disabled { opacity: .45; }
+.turns small { font-size: 11px; line-height: 1.4; color: var(--m); }
+.turns b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 calc(14.5px * var(--hz, 1))/1.4 var(--serif); }
+.turns > span { font-size: 11px; color: var(--m); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.turns > span i { margin: 0 3px; font-style: normal; opacity: .6; }
+
+/* 档案打开后，里面的东西一样样浮上来：只动几件小东西，长篇的字不动 */
+:root[data-mi-motion="full"] .record:is([data-enter="leaf"], [data-enter="turn"]) :is(.rhead-face, .rhead-planet, .rhead-knot, .rhead-text, .rhead > .icon, .poster-swap, .lead-tags, .album-head, .album-filters) { animation: fo-rise .46s cubic-bezier(.2, .8, .25, 1) calc(var(--t0) + var(--n, 0) * 45ms) backwards; }
+.record[data-enter="leaf"] { --t0: .27s; } .record[data-enter="turn"] { --t0: .1s; }
+.record .rhead-text { --n: 1; } .record .rhead > .icon { --n: 3; } .record .poster-swap { --n: 4; } .record .lead-tags { --n: 2; } .record .album-head { --n: 3; } .record .album-filters { --n: 4; }
+@keyframes fo-rise { from { opacity: 0; transform: translate3d(0, 22px, 0); } }
+
+/* 相册：空相纸先摆好，照片一张张发上去（占的地方一样大，不会跳一下） */
+.photo-tile.blank .photo-skeleton { border-radius: 4px; background: linear-gradient(100deg, color-mix(in srgb, #a8936c 34%, var(--soft)) 30%, color-mix(in srgb, #d9c49a 44%, var(--p2)) 50%, color-mix(in srgb, #a8936c 34%, var(--soft)) 70%); background-size: 300% 100%; animation-delay: calc(var(--i) * .12s); }
+.photo-tile.blank > i { display: block; height: 12px; margin: 8px 2px 0; border-radius: 6px; background: var(--soft); }
+.photo-tile.blank > i + i { width: 62%; height: 18px; margin-top: 7px; }
+:root[data-mi-motion="full"] .record .photo-tile:not(.blank) { animation: fo-deal .5s cubic-bezier(.2, .85, .3, 1.1) calc(var(--i) * 65ms) backwards; }
+@keyframes fo-deal { from { opacity: 0; transform: translate3d(calc((1 - var(--i)) * 8px), 46px, 0) rotate(7deg) scale(.9); } }
+
+/* 卡牌塔：往上拎，按钮跟着蓄满光；过了线，松手就翻开 */
+.sc-main.liftable { position: relative; overflow: hidden; display: inline-grid; place-items: center; }
+.sc-main.liftable > span { grid-area: 1 / 1; position: relative; transition: opacity .14s, transform .22s cubic-bezier(.2, 1.5, .4, 1); }
+.sc-main.liftable::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, #fffbe9, #ffe6a3 60%, #ffd275); transform: scaleX(var(--arm, 0)); transform-origin: 0 50%; }
+.arm-go { opacity: 0; transform: translateY(10px); }
+.space[data-armed] .arm-go { opacity: 1; transform: none; }
+.space[data-armed] .arm-rest { opacity: 0; transform: translateY(-10px); }
+.space[data-armed] .sc-main.liftable { box-shadow: 0 0 0 2px #fff3cf, 0 0 26px #ffd98a; }
+:root[data-mi-motion="off"] .turn-hint { display: none; }
