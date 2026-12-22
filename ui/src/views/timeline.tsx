@@ -48,12 +48,12 @@ export function TimelineLanes({ projectId, worldId, onWorld }: { projectId: stri
 
 /** 趁手指没在动，从上往下一卷一卷先画好：等滚过去的时候就不用现画了 */
 function useIdleCount(total: number): number {
-  const [n, setN] = useState(0);
+  const [n, setN] = useState(2); // 最上面两卷一进来就看得见，直接画好，别先空一下
   useEffect(() => {
     if (n >= total) return;
     let t = 0;
     const next = () => { if (isBusy()) t = window.setTimeout(next, 160); else startTransition(() => setN(n + 1)); };
-    t = window.setTimeout(next, n ? 50 : 500);
+    t = window.setTimeout(next, n > 2 ? 50 : 500);
     return () => clearTimeout(t);
   }, [n, total]);
   return n;

@@ -350,7 +350,7 @@ await settle(200);
 await page.click('.bottom .nav[data-go="timelinePage"]');
 await waitPage('timelinePage');
 await page.selectOption('#timelinePage select[aria-label="世界项目"]', 'p1');
-await page.waitForFunction(() => document.querySelectorAll('.page.active .lane').length >= 2, null, { timeout: 3000 }).catch(() => {});
+await page.waitForFunction(() => { const l = [...document.querySelectorAll('.page.active .lane')]; return l.length === 2 && l.every((x) => x.querySelector('.event-card h3')); }, null, { timeout: 8000 }).catch(() => {});
 const lanes = await page.$$eval('.page.active .lane', (xs) => xs.map((l) => l.querySelector('h2').textContent + ':' + [...l.querySelectorAll('.event-card h3')].map((h) => h.textContent).join(',')));
 check('时间线按世界分栏、按顺序排、待定排最后', lanes.join('|') === '世界线 1:节点 1,节点 2,节点 3|世界线 2:节点 4', lanes.join('|'));
 check('顺序为空写“顺序待定”', /顺序待定/.test((await text('.event-card[data-event="e3"] .kind'))[0] || ''));
