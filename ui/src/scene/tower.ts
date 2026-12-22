@@ -117,13 +117,15 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   const drawn = new Map<number, string>();
   const markOf = (id: string) => idx.cover.get(id) + JSON.stringify(idx.frame.get(id) || 0);
   const watch = (which: number[]) => {
-    const byCover = new Map(which.map((i) => [idx.cover.get(list[i].c.id), i] as const).filter((x): x is [string, number] => !!x[0]));
+    const byCover = new Map<string, number[]>(); // 联动卡和本尊会用同一张图：一张图可能要发给好几个人
+    for (const i of which) { const c = coverOf(i); if (c) (byCover.get(c) || byCover.set(c, []).get(c)!).push(i); }
     for (const i of which) { const was = drawn.get(i); drawn.set(i, markOf(list[i].c.id)); if (was) { pics.delete(list[i].c.id); todo.add(i); for (const b of big) if (b.i === i) b.i = -1; } }
     return watchCovers(a.ownerId, [...byCover.keys()], (image, src) => {
-      const i = byCover.get(image)!;
-      if (gone || coverOf(i) !== image) return;
-      pics.set(list[i].c.id, src); todo.add(i);
-      for (const b of big) if (b.i === i) b.i = -1;
+      for (const i of byCover.get(image)!) {
+        if (gone || coverOf(i) !== image) continue;
+        pics.set(list[i].c.id, src); todo.add(i);
+        for (const b of big) if (b.i === i) b.i = -1;
+      }
     });
   };
   const stops = [() => deck.drop()];
@@ -470,7 +472,7 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
       roll = { t: 0, y0: y, w0: yaw, y1, w1: w1 + turns * Math.PI * 2, i }; mover = true; vy = vyaw = 0; ty = tyaw = null; tz = 1; buzz('tap');
     },
     drop() { gone = true; for (const f of stops) f(); for (const m of [cards, strays, stairs, core, gemM, dust, bokeh]) m.drop(); for (const p of [cardP, stairP, coreP, gemP]) gl.deleteProgram(p.p); gl.deleteTexture(tex); for (const b of big) gl.deleteTexture(b.t); },
-    probe: () => ({ kind: 'people', count: n, on: on >= 0 ? list[on].c.id : null, front: list[front]?.c.id, yaw, y, rolling: !!roll, kin: kin.length, flying: fly.length, spots: list.map((x) => ({ id: x.c.id, ...st.project(x.pos), front: Math.cos(x.g - yaw) })) }),
+    probe: () => ({ kind: 'people', count: n, on: on >= 0 ? list[on].c.id : null, front: list[front]?.c.id, yaw, y, rolling: !!roll, kin: kin.length, flying: fly.length, spots: list.map((x, i) => ({ id: x.c.id, pic: pics.has(x.c.id) && printed.has(i) && !todo.has(i), ...st.project(x.pos), front: Math.cos(x.g - yaw) })) }),
   };
   if (id) scene.focus(id);
   return scene;

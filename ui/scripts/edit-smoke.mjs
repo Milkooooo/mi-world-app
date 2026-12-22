@@ -10,7 +10,7 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space', 'unfold', 'gl'];
+const HEAVY = ['big', 'space', 'unfold', 'gl', 'kin'];
 const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
@@ -22,7 +22,7 @@ if (!PART) {
     c.on('close', (code) => ok({ code, out }));
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
-  await all(['shelf', 'cards', 'things', 'cover', 'kin', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
+  await all(['shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
   await all([...HEAVY], 1);
   for (const r of runs) process.stdout.write(r.out);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
@@ -1515,6 +1515,11 @@ check('带着“（某某世界）”尾巴的名字也认得，别人的图排�
 await page.click('.poster-swap'); await page.waitForSelector('dialog.cover-pick[open]'); await settle(300);
 check('换封面时，共用的图也能挑', (await page.$$('.cv-thumb[data-image]')).length === 4);
 await back(); await until(() => !document.querySelector('dialog.cover-pick[open]')); await shut();
+
+/* 卡牌塔：好几张卡用同一张封面，谁也不能少 */
+await page.evaluate(() => { const s = document.querySelector('.page.active select'); s.value = s.options[0].value; s.dispatchEvent(new Event('change', { bubbles: true })); }); await page.click('.page.active .lookaround');
+check('卡牌塔里，本尊和联动卡都有封面', await until(() => { const p = window.__miScene?.probe(); const has = (id) => p?.spots?.find((x) => x.id === id)?.pic; return p?.kind === 'people' && has('c01') && has('k1') && has('k2'); }, null, 15000), JSON.stringify(await page.evaluate(() => window.__miScene?.probe()?.spots?.filter((x) => /^(c01|k1|k2)$/.test(x.id)).map((x) => [x.id, x.pic]))));
+await shot('m15-6-tower');
 check('云端一个字也没改', !calls.some((c) => /^(PATCH|DELETE|POST) character/.test(c)) && !bodies.length, calls.filter((c) => !/^GET/.test(c)).slice(0, 4).join());
 };
 
