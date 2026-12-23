@@ -87,6 +87,17 @@
 .dress-slots .on { background: var(--p); box-shadow: 0 0 0 1.5px var(--a), 0 3px 12px #00000018; }
 .dress-slots .on small { color: var(--a); }
 .dress-slots button:disabled { opacity: .45; }
+.dress-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 2px -8px 4px; }
+.dress-bar small { font-size: 12px; line-height: 1.4; color: var(--m); }
+.dress-bar button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--a); font: 600 13px/1.3 var(--sans); }
+.dress-bar button[aria-pressed="true"] { border-radius: 99px; background: var(--as); }
+.fxcell.pen em { padding: 5px; display: grid; }
+.fxcell.pen em svg { display: block; }
+:root[data-mi-motion="full"] .fxcell.pen em { animation: fx-pen .28s cubic-bezier(.3, 1.5, .5, 1) backwards; }
+@keyframes fx-pen { from { opacity: 0; scale: .4; } }
+.dress-name { display: grid; gap: 7px; }
+.dress-name input { width: 100%; min-width: 0; }
+.dress-foot .dress-name small { margin: 0; text-align: left; }
 .dress-top { display: grid; gap: 8px; margin: 14px 0 4px; }
 .dress-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 15px; text-align: left; background: var(--p); border: 1px solid var(--l); }
 .dress-row svg { flex: none; color: var(--a); }
@@ -169,13 +180,31 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 .cast-all[data-sig] { background: none; touch-action: none; }
 .cast-all[data-sig].go { opacity: 1; animation: none; }
 .cast-mark { position: absolute; right: max(18px, calc(50% - 240px)); top: 40%; display: flex; align-items: flex-end; gap: 7px; color: #fff; opacity: 0; pointer-events: none; }
-.cast-mark strong { order: 1; display: flex; flex-direction: column; align-items: center; font: 700 clamp(44px, calc(15vw / var(--tz, 1)), 66px)/1.02 var(--serif); letter-spacing: .06em; text-shadow: 0 2px 14px #000d, 0 0 26px hsl(var(--h) var(--s) 60% / .85); }
+.cast-mark strong { order: 1; display: flex; flex-direction: column; align-items: center; font: 700 clamp(20px, min(calc(15vw / var(--tz, 1)), calc(50vh / var(--len, 2))), 66px)/1.02 var(--serif); letter-spacing: .06em; text-shadow: 0 2px 14px #000d, 0 0 26px hsl(var(--h) var(--s) 60% / .85); }
 .cast-mark strong span { display: inline-block; }
 .cast-mark small { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 13px; line-height: 1.2; color: #ffffffd9; text-shadow: 0 1px 6px #000c; }
 .cast-all.go .cast-mark { animation: cast-mark calc(var(--ms) * .34) ease both; }
 @keyframes cast-mark { 0% { opacity: 0; } 12%, 68% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
 .cast-all.go .cast-mark strong span { animation: cast-ink .34s cubic-bezier(.2, 1.3, .4, 1) calc(var(--ms) * .025 + var(--i) * 110ms) both; }
 .cast-all[data-sig="gaze"].go .cast-mark strong span { animation: cast-fade .9s ease calc(var(--i) * 260ms) both; }
+/* 底下一排：连点三下出彩蛋的三颗小点，和单独的「跳过」 */
+.cast-foot { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 26px); display: flex; align-items: center; gap: 12px; max-width: 520px; min-height: 44px; margin: 0 auto; padding: 0 16px; opacity: 0; pointer-events: none; }
+:root:not([data-mi-motion="full"]) .cast-foot { opacity: 1; }
+.cast-all.go .cast-foot { opacity: 1; transition: opacity .45s ease .25s; }
+.cast-skip { margin-left: auto; min-width: 64px; min-height: 44px; flex: none; padding: 0 16px; border: 1px solid #ffffff38; border-radius: 999px; background: #0a0812a8; color: #ffffffe6; font: 500 14px/1 var(--sans); letter-spacing: .12em; pointer-events: auto; }
+.cast-skip:active { background: #0a0812e6; }
+.cast-pips { display: flex; align-items: center; gap: 12px; padding: 9px 15px; border-radius: 999px; background: #0a0812a8; color: #fff; }
+.cast-pips > span { display: flex; gap: 11px; }
+.cast-pips i { width: 8px; height: 8px; border: 1.5px solid #ffffffb0; rotate: 45deg; transition: background .12s, border-color .12s; }
+.cast-pips i[data-on] { background: hsl(var(--h) var(--s) 78%); border-color: #fff; box-shadow: 0 0 12px hsl(var(--h) var(--s) 66%), 0 0 3px #fff; animation: cast-pip .32s cubic-bezier(.2, 1.7, .4, 1) both; }
+.cast-pips b { font-weight: 500; font-size: 12.5px; letter-spacing: .06em; text-shadow: 0 1px 5px #000a; white-space: nowrap; }
+.cast-pips[data-won] { animation: cast-won .7s cubic-bezier(.2, 1.3, .4, 1) both; }
+@keyframes cast-pip { 0% { transform: scale(.3); } 45% { transform: scale(2.1); } 100% { transform: scale(1.25); } }
+@keyframes cast-won { 0% { transform: scale(1); } 35% { transform: scale(1.22); background: hsl(var(--h) var(--s) 34% / .8); } 100% { transform: scale(1.08); background: hsl(var(--h) var(--s) 34% / .8); } }
+.cast-mark small em { flex: none; margin-bottom: 5px; padding: 3px 4px; border: 1px solid hsl(var(--h) var(--s) 78% / .8); border-radius: 4px; font-style: normal; font-size: 11px; line-height: 1.1; writing-mode: vertical-rl; color: hsl(var(--h) var(--s) 88%); }
+.dress-go { display: flex; gap: 9px; }
+.dress-go .primary { flex: 1; }
+.dress-egg { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--l); border-radius: 999px; background: none; color: inherit; font: inherit; }
 :root.sliced .cast-all { view-transition-name: cast; }
 :root.sliced::view-transition { background: #04020a; }
 :root.sliced::view-transition-group(root), :root.sliced::view-transition-old(root), :root.sliced::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

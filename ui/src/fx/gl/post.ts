@@ -22,14 +22,14 @@ vec3 space(vec2 q){vec3 c=vec3(.004,.003,.012);float m=nz(q*3.+uT*.05)*.55+nz(q*
 void main(){vec2 u=uv,as=vec2(uS.x/uS.y,1.);
 /* 镜头推近、歪一下、甩一下 */{float a=cos(uLe.y),b=sin(uLe.y);vec2 z=(uv-uC)*as;u=uC+vec2(z.x*a-z.y*b,z.x*b+z.y*a)/as*uLe.x+uLe.zw;}
 /* 被划开了：页面那两半由界面去挪，这里管缝里和刀口上的光 */float cg=0.,cd_=9.,cl=0.;if(uCb.w>0.){vec2 z=(uv-uCa.xy)*as;cl=dot(z,uCa.zw);cd_=dot(z,vec2(-uCa.w,uCa.z));float ho=uCb.x;cg=smoothstep(.0015,-.0015,abs(cd_)-ho)*step(.0004,ho);}
-float ws=0.;for(int i=0;i<4;i++)ws+=abs(uW[i].w);for(int i=0;i<4;i++){if(uW[i].w==0.)continue;vec2 d=(uv-uW[i].xy)*as;float l=length(d)+1e-4,g=max(.055,ws*1.25+.02),w=(l-uW[i].z)/g;u-=d/l/as*exp(-w*w)*uW[i].w*(w<0.?1.:.7)*smoothstep(0.,g,l);}
+float ws=0.;for(int i=0;i<4;i++)ws+=abs(uW[i].w);for(int i=0;i<4;i++){if(uW[i].w==0.)continue;vec2 d=(uv-uW[i].xy)*as;float l=length(d)+1e-4,g=max(.055,ws*1.25+.02),w=(l-uW[i].z)/g;u-=d/l/as*exp(-w*w)*uW[i].w*mix(1.,.7,smoothstep(-.8,.8,w))*smoothstep(0.,g,l);}
 if(uHeat>0.){vec2 z=uv*vec2(11.,8.)+vec2(0.,-uT*3.4),zi=floor(z),zf=fract(z);zf=zf*zf*zf*(zf*(zf*6.-15.)+10.);vec4 n=texture(uN,(zi+zf+.5)/256.);u+=(n.rg-.5)*uHeat*.03;}
-vec2 cd=(u-uC)*uCh;vec3 c=vec3(texture(uH,u+cd).r,texture(uH,u).g,texture(uH,u-cd).b);if(uMb>.001){vec3 m=c;float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=1;i<12;i++)m+=min(texture(uH,u-(u-uC)*uMb*(float(i)-j)/11.).rgb,vec3(8.));c=m/12.;}float cov=texture(uH,u).a;
+vec2 cd=(u-uC)*uCh;vec3 c=vec3(texture(uH,u+cd).r,texture(uH,u).g,texture(uH,u-cd).b);if(uMb>.001){vec3 m=c;/* 往两边也各挪一两个点：细线本身一格亮一格暗，直着拖会拖成梯子 */vec2 dr=normalize((u-uC)*as+1e-5),sd=vec2(-dr.y,dr.x)*1.5/uS;float j=rnd(gl_FragCoord.xy*.731+fract(uT)*61.);for(int i=1;i<16;i++)m+=min(texture(uH,u-(u-uC)*uMb*(float(i)-j)/15.+sd*(mod(float(i),3.)-1.+(j-.5)*.8)).rgb,vec3(5.));c=m/16.;}float cov=texture(uH,u).a;
 if(!(c.r+c.g+c.b<999.))c=vec3(0.);vec3 irr=texture(uB,u).rgb*uBl*.8+texture(uAv,uv).rgb*.5;irr/=1.+lum(irr)*.8;vec2 px=vec2(uv.x,1.-uv.y)*uS;
 float man=0.;if(uPk>0.){vec2 e=vec2(.05,.05*as.x);vec2 ld=dirOf(vec2(lum(texture(uAv,uv+vec2(e.x,0.)).rgb)-lum(texture(uAv,uv-vec2(e.x,0.)).rgb),lum(texture(uAv,uv-vec2(0.,e.y)).rgb)-lum(texture(uAv,uv+vec2(0.,e.y)).rgb)));vec4 z=onPic(px,irr,ld);float hot=smoothstep(2.5,6.,max(c.r,max(c.g,c.b)));man=z.a*(1.-.3*hot);c=mix(c,c/(1.+lum(c)*1.4)*.05,man)+z.rgb;cov*=1.-man;}
 c+=(vec3(texture(uB,u+cd*1.6).r,texture(uB,u).g,texture(uB,u-cd*1.6).b)*uBl+texture(uY,uv).rgb*uRa)*(1.-man*.82);
 /* 页面：没动过的地方只往上加光、露出底下真的那一页；动过的地方整个换成这一张 */vec3 sheet=vec3(0.);float mv=0.;if(uPa.x>0.){vec4 P=texture(uPg,u);if(uCh>1e-4||uMb>.001){P.r=texture(uPg,u+cd).r;P.b=texture(uPg,u-cd).b;}
-if(uMb>.001){vec4 m=P;float j=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));for(int i=1;i<8;i++)m+=texture(uPg,u-(u-uC)*uMb*(float(i)-j)/7.);P=m/8.;}
+if(uMb>.001){vec4 m=P;float j=rnd(gl_FragCoord.xy*.517+fract(uT)*43.);for(int i=1;i<11;i++)m+=texture(uPg,u-(u-uC)*uMb*(float(i)-j)/10.);P=m/11.;}
 mv=max(max(P.a,uPa.w),smoothstep(.3,1.5,length((u-uv)*uS)));vec2 q=vec2(u.x,1.-u.y),e=1.6/uS;vec3 a1=textureLod(uMp,q+vec2(e.x,0.),1.).rgb,a2=textureLod(uMp,q-vec2(e.x,0.),1.).rgb,a3=textureLod(uMp,q+vec2(0.,e.y),1.).rgb,a4=textureLod(uMp,q-vec2(0.,e.y),1.).rgb;const vec3 hw=vec3(1.4,.8,0.);vec2 g=vec2(dot(a1-a2,hw),dot(a3-a4,hw));vec2 k=vec2(.05,.05*as.x);vec2 ld=dirOf(vec2(lum(texture(uAv,uv+vec2(k.x,0.)).rgb)-lum(texture(uAv,uv-vec2(k.x,0.)).rgb),lum(texture(uAv,uv-vec2(0.,k.y)).rgb)-lum(texture(uAv,uv+vec2(0.,k.y)).rgb)));
 float bev=clamp(-dot(g,ld),0.,1.);sheet=P.rgb*(uPa.y*mv+irr*uPa.z*1.5*(1.-.72*smoothstep(.25,.95,lum(P.rgb))))+irr*uPa.z*(bev*1.1*(1.-P.a*.6)+.02);sheet*=1.-clamp(cov,0.,1.);}
 float r=length((uv-uC)*as);c+=uTint*(1.-smoothstep(.0,1.05,r))*uDim;c*=uEx*eye;
@@ -54,7 +54,7 @@ else if(uShade==4){float x=distance(px,uC)/uR;s=(1.-smoothstep(.42,.92,px.y/uS.y
 else if(uShade==5){vec2 k=smoothstep(vec2(0.),vec2(70.),min(px,uS-px));s=k.x*k.y;s*=s*(3.-2.*s);}
 else if(uShade==6)s=smoothstep(0.,130.,uS.y-px.y);
 float q=uHole.z>0.?box(px,uHole,uHr):1e3;
-if(uShade==7){float far=uS.x*(.15+.16*uLoud);s=exp(-max(q,0.)/far)*.92+.05;s*=smoothstep(0.,uS.y*.16,uS.y-px.y);}
+if(uShade==7){float far=uS.x*(.15+.16*uLoud);s=mix(exp(-max(q,0.)/far)*.92+.05,1.,uFur*cov*.9);s*=smoothstep(0.,uS.y*.16,uS.y-px.y);}
 if(uDark>.5){vec4 z=onPic(px,irr,ld);float hid=1.-z.a*(.96-.12*uLoud*uLoud);
 /* 暗下去的地方往这一页的底色上靠，像在同一间屋子里 */float l=max(c.r,max(c.g,c.b));c=mix(c,uTone.rgb*l,uTone.a*exp(-l*1.6)*(1.-ek*.7));c*=s;cov*=s;vec3 lit=z.rgb*mix(1.,s,.5);
 /* 贴着卡边：光绕过来一点点，边框自己也被照亮 */if(uCut>0.){float w=smoothstep(-5.,3.,q);c=c*w+irr*(1.-w)*exp(min(q,0.)/3.2)*1.5*s;cov*=w;}

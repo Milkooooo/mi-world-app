@@ -11,6 +11,7 @@ import { SIGPLAY } from './sigs';
 import { idleOf } from './sig-idle';
 import { beast, sky } from './figure';
 import { PLAYS } from './plays';
+import { knocks } from './knock';
 import { rest, wield, type Arm } from './wield';
 import { WINDS, type Cam } from './winds';
 
@@ -20,15 +21,15 @@ export const LET = 0.32;
 export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && id === x.main && sigFor(x) === 'gaze') { /* TA 的光是冷白的，没有温度 */ if (b.day) { b.A = [0.3, 0.45, 0.72]; b.B = [0.24, 0.36, 0.62]; b.W = [0.46, 0.6, 0.84]; } else { b.A = [0.62, 0.78, 1]; b.B = [0.5, 0.63, 0.86]; b.W = [0.95, 0.975, 1]; } } else if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
 
 /* ---------- 平时 ---------- */
-export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number };
+export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number; /** 特效前头那张卡在哪儿（像素）：中心、宽高 */ card?: number[] };
 export function idleScene(b: Scene, x: Cast, o: IdleOpt = {}) {
   const { cx, cy, R } = b, k = o.k ?? 1, own = o.figure !== false && (x.arm?.id ? 'arm' : x.sky ? 'sky' : x.beast ? 'beast' : x.arm?.kind ? 'arm' : '');
   b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip';
   const main = paintInk(b, x.main, x), ch = o.charge || 0;
   b.glow(0, 0, 2.6, 0.12 * k);
   // 有自己平时样子的，不用大家共用的那一套
-  const mine = o.figure !== false && idleOf(x), swing = o.poke ?? -1;
-  if (mine) mine(b, x, { k, g: o.grown ?? 1, arm: clamp((o.grown ?? 1) * 1.4) * (1 - seg(swing, 0, 0.04) * (1 - seg(swing, 0.7, 1))) });
+  const mine = o.figure !== false && idleOf(x);
+  if (mine) { b.furry = true; mine(b, x, { k: k * (1 + ch * 0.3), g: o.grown ?? 1, hit: (o.poke ?? -1) > 0 && o.poke! < 1 ? o.poke! * 1.4 : -1, card: o.card }); paintInk(b, x.main, x); }
   else { b.k = k * (own === 'arm' ? 0.4 : own ? 0.72 : 1) * (1 + ch * 0.6); main.idle(b); b.k = k; }
   if (own && !mine) {
     const g = o.grown ?? 1;
@@ -39,7 +40,7 @@ export function idleScene(b: Scene, x: Cast, o: IdleOpt = {}) {
   }
   if (ch > 0) { b.k = 1; b.bits({ n: 420 * (0.4 + ch), way: 'gather', life: 0.9 - ch * 0.35, r: [1.3, 2.8], w: 2, drag: 2.2, size: [0.008, 0.03], long: 1.8, br: 2.4 * ch, fin: 0.2, fout: 0.15 }).glow(0, 0, 0.5 + ch * 1.4, ch * 1.3, b.W); if (ch > 0.55) crackle(b, { n: 5, r: 1.5, k: (ch - 0.55) * 1.9, every: 0.3, over: true }); }
   const q = o.poke ?? -1;
-  if (q > 0 && q < 1) { const m = paintInk(b, x.main, x); b.k = o.punch ?? 0.9; b.q = q; b.dur = 1.25; b.s = q * 1.25; const t = b.t; b.t = b.s + b.seed * 3; m.hit(b, q); b.t = t; if (own === 'arm') { b.k = 1; wield(b, x.arm!, 1, q); } b.glow(0, 0, 2.2, Math.exp(-b.s * 9) * 1.8, b.W); b.q = -1; b.k = k; b.post.waves = []; }
+  if (q > 0 && q < 1 && !mine) { const m = paintInk(b, x.main, x); b.k = o.punch ?? 0.9; b.q = q; b.dur = 1.25; b.s = q * 1.25; const t = b.t; b.t = b.s + b.seed * 3; m.hit(b, q); b.t = t; if (own === 'arm') { b.k = 1; wield(b, x.arm!, 1, q); } b.glow(0, 0, 2.2, Math.exp(-b.s * 9) * 1.8, b.W); b.q = -1; b.k = k; b.post.waves = []; }
   // 副招：只借它一点味道，缩在角落
   const s = x.sub[0];
   if (s && PLAYS[s] && o.side !== null) { const wide = b.w > b.h * 1.8; b.at(...(o.side || [wide ? cx - R * 2.5 : b.w * 0.2, wide ? cy : b.h * 0.2, R * (wide ? 0.62 : 0.5)] as [number, number, number])); const d = b.dense; b.dense = d * 0.5; b.k = k * 0.55; paintInk(b, s, x).idle(b); b.dense = d; b.k = k; b.at(cx, cy, R); paintInk(b, x.main, x); }
@@ -81,7 +82,8 @@ function signature(b: Scene, x: Cast, id: ReturnType<typeof sigOf> & string, p: 
   S.cast(b, p, x);
   const e = 1 - b.k; b.amb += (1 - b.amb) * e;
 }
-export function castScene(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms?: number } = {}) {
+export function castScene(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms?: number } = {}) { play(b, x, id, p0, o); if (b.knock.length) { paintInk(b, id, x); knocks(b, id, b.knock, 1 - seg(p0, 0.92, 0.995)); } }
+function play(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms?: number }) {
   // 放招用自己的钟，从零走起：不少转速是边转边变的，拿开机以来的总时间去乘，app 开久了就会乱转
   const own_ = sigOf(x, id);
   if (own_) return signature(b, x, own_, p0, o);

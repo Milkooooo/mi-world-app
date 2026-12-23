@@ -11,7 +11,7 @@ import { rolldown } from 'rolldown';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-shader-')), entry = '\0shader-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; window.fx = { SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
+const bundle = await rolldown({ input: entry, moduleTypes: { '.webp': 'dataurl' }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; window.fx = { SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
 const file = path.join(tmp, 'fx.js');
 await bundle.write({ file, format: 'iife' });
 
@@ -43,8 +43,9 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
     return set.call(this, s, code.slice(0, k) + head + code.slice(k));
   };
 };
-const draw = ({ from, step, few, pairs = [], RUB = 0 }) => {
+const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
   const { Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
+  for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain']) lab.art(id); await lab.settle(); // 素材齐了再画
   const H = lab.buf('main', 60, 132), a = new Float32Array(H.w * H.h * 4);
   let layers = 0, lit = 0;
   const run = (tag) => {
@@ -72,7 +73,7 @@ const draw = ({ from, step, few, pairs = [], RUB = 0 }) => {
     if (sig) {
       const b = blankPics(plan); lab.givePage(b.pic, b.map); lab.giveRub(new Uint8Array(RUB).fill(120));
       for (const combo of [1, 3]) for (let p = 0.03; p < 1; p += combo > 1 ? 0.12 : 0.055) {
-        s.begin(412, 915, 5 + p * 4, 0.37); s.plan = plan; s.fake = false; s.combo = combo; s.beat = [0, 0.3, 0.5, 1]; s.touch = [{ x: 0.2, y: -0.3, s: 0.1 }, { x: 0.3, y: -0.35, s: 0.4 }];
+        s.begin(412, 915, 5 + p * 4, 0.37); s.plan = plan; s.fake = false; s.combo = combo; s.beat = [0, 0.3, 0.5, 1]; s.knock = combo > 1 ? [{ x: -0.3, y: 0.7, s: 0.05, i: 1 }, { x: 0.4, y: -0.8, s: 0.3, i: 2 }, { x: 0, y: 0, s: 0.8, i: 3 }] : []; s.touch = [{ x: 0.2, y: -0.3, s: 0.1 }, { x: 0.3, y: -0.35, s: 0.4 }];
         castScene(s, who, id, p, { ms: SIGS[sig].ms }); run(SIGS[sig].title + '·放招');
       }
       lab.givePage(null); s.plan = null;
@@ -94,8 +95,8 @@ const draw = ({ from, step, few, pairs = [], RUB = 0 }) => {
   return { layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
-const last = ({ pairs }) => {
-  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = [];
+const last = async ({ pairs }) => {
+  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = []; for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain']) lab.art(id); await lab.settle();
   const g = new OffscreenCanvas(112, 160).getContext('2d'); g.fillStyle = '#7a86c8'; g.fillRect(0, 0, 112, 160); g.fillStyle = '#e8c9b0'; g.beginPath(); g.arc(56, 60, 26, 0, 7); g.fill(); g.fillStyle = '#33304a'; g.fillRect(20, 96, 72, 64);
   lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
   let shots = 0, lit = 0;

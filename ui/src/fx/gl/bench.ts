@@ -11,6 +11,7 @@ import type { Rub } from '../rub';
 import { sigOf, SIGS } from '../sig';
 import { castScene, idleScene, paintInk, type Cast } from './direct';
 import { Scene } from './scene';
+import { KNOCK_S } from './knock';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
 
 export type Cel = {
@@ -57,7 +58,7 @@ export class Bench {
       const d = s.dense; s.dense = d * 0.8; idleScene(s, x, { k: 0.95 * k, figure: false, side: null, poke: q }); s.dense = d;
     } else {
       s.touch = c.taps.filter((p) => t - p.t < TAP_S).map((p) => { const a = s.on(p.x, p.y); return { x: a[0], y: a[1], s: t - p.t }; });
-      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
+      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, card: L.card || (L.shade === 'around' || L.shade === 'edge' ? L.hole : undefined), grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
       if (c.taps.length) { c.taps = c.taps.filter((p) => t - p.t < TAP_S); paintInk(s, L.aura.main, x); sparks(s, c.taps, t); }
     }
     s.need.add('cell');
@@ -116,6 +117,9 @@ export class Bench {
     }
     this.wet = true;
   }
+  /** 点过的地方 */
+  private taps: { x: number; y: number; t: number; i: number }[] = []; private nth = 0;
+  knock(x: number, y: number) { this.taps.push({ x, y, t: this.now, i: ++this.nth }); if (this.taps.length > 5) this.taps.shift(); }
   private stage(o: Show, x: Cast, p: number, sec: number) {
     const { s } = this;
     s.begin(o.w, o.h, sec + o.seed * 97, o.seed); s.day = false;
@@ -123,6 +127,7 @@ export class Bench {
     s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
     s.plan = this.plan; s.fake = this.fake; s.combo = o.combo || 0; s.beat = o.beat; s.touch = [];
     if (this.plan) for (const q of this.trail) { const e = this.now - q.t; if (e < 1.6) { const a = s.on(q.x, q.y); s.touch.push({ x: a[0], y: a[1], s: e }); } }
+    s.knock = this.taps.map((q) => { const a = s.on(q.x, q.y); return { x: a[0], y: a[1], s: this.now - q.t, i: q.i }; }).filter((q) => q.s < KNOCK_S);
     castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
   }
   /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
@@ -133,11 +138,12 @@ export class Bench {
     let off = false, t0 = 0, last = 0, seen = 0, slow = 0, flying = 0;
     const born = performance.now();
     // 专属大招要拿这一页来折腾；没拓到就给它几块空框
-    this.trail = []; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
+    this.trail = []; this.taps = []; this.nth = 0; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
     if (!o.lite && sigOf(o.aura, o.move)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
     page?.pic.close(); page?.map.close();
     s.need.clear();
     for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);
+    if (!o.lite) { this.knock(o.w / 2, o.h / 2); this.now = 0.12; this.stage(o, x, 0.5, 2); this.now = 0.9; this.stage(o, x, 0.5, 2); this.taps = []; this.nth = 0; this.now = 0; } // 点一下要用的颜料也先备着
     for (const k of s.need) need.add(k);
     const show = (p: number, sec: number) => { this.now = sec; if (this.wet) { lab.giveRub(this.mark); this.wet = false; } this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
     const frame = () => {

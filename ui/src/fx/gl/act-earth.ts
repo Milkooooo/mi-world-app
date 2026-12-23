@@ -1,0 +1,71 @@
+// 土：裂地。跺两脚，一轮比人还大的刀盘从地底下锯上来，页面跟着裂成两半；它在半空停成一弯月亮，然后整个砸下去。土板一块块翻起来，再一拍一拍落回去。
+import { back, inn, io, out, TAU } from '../kit';
+import { along, burst, clamp, cloud, flat, go, hero, jolt, lerp, safe, shafts, span, type CloudOpt } from './stage';
+import { hump, seg, turn, type Scene, type Solid, type V3 } from './scene';
+import { trail, type Play } from './sig-kit';
+
+const SOIL: V3 = [0.93, 0.66, 0.24], SAND: V3 = [1, 0.86, 0.52], UMB: V3 = [0.5, 0.33, 0.14], KEY: V3 = [1.28, 1.08, 0.8], EDGE: V3 = [1.1, 0.66, 0.28], GRIT: [V3, V3, V3] = [[1, 0.88, 0.6], SOIL, UMB], SPK: [V3, V3, V3] = [[1, 0.96, 0.82], [1, 0.76, 0.32], [0.95, 0.45, 0.12]], ROCK = ['rock0', 'rock1', 'rock2', 'rock3'] as const;
+const stone = (i: number): V3 => ([[0.62, 0.52, 0.42], [0.48, 0.4, 0.33], [0.7, 0.57, 0.42]] as V3[])[i % 3];
+/** 土板一块块落回去的拍子。平时六拍；你在屏幕上敲过节奏，就按你的来 */
+export const falls = (beat?: number[]) => (beat && beat.length > 2 ? beat.slice(0, 8).map((v) => 0.635 + 0.205 * v) : [0.635, 0.676, 0.717, 0.758, 0.799, 0.84]);
+/** 扬起来的土：真的烟团，染成土色，被暖光照着 */
+export const dirt = (b: Scene, s: number, o: CloudOpt) => cloud(b, s, { ash: [0.60, 0.53, 0.44], sun: [1.12, 1.0, 0.82], ...o });
+/** 刀盘，带着链子。rz 转到哪儿，link 链子另一头在哪儿 */
+export function saw(b: Scene, x: Parameters<Play['cast']>[2], o: { at: V3; size: number; rx?: number; ry?: number; rz: number; fast?: number; k?: number; link?: V3; slack?: number; sweep?: number; flash?: number; shadow?: V3; blur?: number; dis?: number }) {
+  const m = turn(o.rx || 0, o.ry || 0, o.rz), f = o.fast || 0, k = o.k ?? 1, z = o.size, off = (rz: number, M = turn(o.rx || 0, o.ry || 0, rz)): V3 => along(M, o.at, -0.17 * z);
+  if (o.link) { const H = along(m, o.at, -1.15 * z, 0.05 * z), n = 26, P: V3[] = []; for (let i = 0; i <= n; i++) { const u = i / n, w = Math.sin(u * Math.PI), q = go(H, o.link, u); q[1] -= w * (o.slack ?? 0.2); q[0] += w * 0.05 * Math.sin(b.t * 6 + u * 9) * (0.3 + f); P.push(q); } b.band(P, { wide: () => 0.062, mat: 7, k, len: Math.hypot(H[0] - o.link[0], H[1] - o.link[1]) * 5.2 }); }
+  hero(b, x, 'disc', { size: z, m, at: off(o.rz), k, tone: [0.78, 0.77, 0.78], sweep: o.sweep, flash: o.flash, shadow: o.shadow, key: KEY, met: 0.75, deep: 0.12, rim: 0.2, em: 0.06, blur: o.blur, dis: o.dis, ghosts: f > 0.1 ? Array.from({ length: 9 }, (_, i) => { const a = o.rz + (i + 1) * 0.13 * f; return { m: turn(o.rx || 0, o.ry || 0, a), at: off(a), k: 0.13 * f * (1 - i / 9) }; }) : undefined });
+  // 转起来：刃口在空中拉出几圈光
+  if (f > 0.15) for (let i = 0; i < 4; i++) { const r = z * (0.83 - 0.05 * i), a0 = o.rz + 1.2 + i * 1.7, M = turn(o.rx || 0, o.ry || 0, 0); b.band(Array.from({ length: 30 }, (_, j) => { const a = a0 + (j / 29) * 2.1; return along(M, o.at, Math.sin(a) * r, Math.cos(a) * r, 0.03); }), { wide: (u) => 0.05 * (1 - u), mat: 0, k: 1.1 * f * k, fade: (u) => (1 - u) ** 1.5, a: SOIL, w: [1, 0.95, 0.84], over: true }); }
+}
+
+export const stomp: Play = {
+  cast(b, p, x) {
+    const D = b.dur, t = b.t, F = falls(b.beat), h1 = 0.045, h2 = 0.115, slam = 0.5, yank = Math.max(0.868, F[F.length - 1] + 0.026), far = Math.hypot(b.w, b.h), dn = b.down, S = (p - slam) * D; b.A = SOIL; b.B = UMB; b.W = SAND; b.key = KEY; b.edge = EDGE; b.sun = [-0.5, 0.85, 0.7];
+    const dark = 0.6 * span(p, 0, 0.1, 0.86, 0.97), landed = F.filter((f) => p >= f).length, L0 = (p - (F[landed - 1] ?? 9)) * D, back_ = (landed - (landed ? Math.exp(-L0 * 16) : 0)) / F.length;
+    // 沟从页底往上裂，刀盘压着裂口走；然后砸出一个坑
+    const run = io(seg(p, 0.19, 0.355)), head = b.h + 30 - run * (b.h * 0.86), way = (q: number): V3 => [0.05 + 0.1 * Math.sin(q * 5), lerp(-dn - 1.3, 0.95, q), 0.35], C: V3 = [0.02, -0.62, 0.0], cp = b.px(C);
+    b.amb = 1 - dark * (S > 0 ? 0.62 : 1); b.post.front = clamp(dark * 3); b.post.tint = [0.03 * dark, 0.016 * dark, 0.004 * dark];
+    b.sheet('quake', [cp[0], cp[1], S > 0 ? 0.02 + out(clamp(S * 5)) * (1 + 0.25 * Math.exp(-S * 6) * Math.sin(S * 30)) : 0, far * 0.33], [b.w * 0.52, head, (run > 0 ? 0.35 + 0.65 * seg(run, 0, 0.5) : 0) * (1 - seg(p, slam + 0.05, 0.66)), b.w * 0.3], [clamp(back_ * 1.02), 0.75 * span(p, 0.03, 0.2, 0.8, 0.95), 0, 0]);
+    shafts(b, 0.5 * dark, { n: 5, lean: 0.3, wide: 0.42, c: [1, 0.78, 0.45], seed: 21 }); b.dust(1.1 * dark, 90);
+    // 跺脚：地皮一震，土从页底扑上来，小石子跟着跳
+    ([[h1, 0.8], [h2, 1.25]] as const).forEach(([h, k], i) => { const s = (p - h) * D; if (s <= 0) return; jolt(b, s, 1.1 * k, 10); dirt(b, s, { at: [0, -dn + 0.02, 0.4], n: 9, wide: 1.25 * b.ex, v: 0.55 * k, size: 0.62 * k, life: 1.3, up: 0.25, seed: i, k: 0.95 }); burst(b, [...ROCK], s, { n: 9 + 6 * i, at: [0, -dn + 0.05, 0.4], box: [b.ex, 0.05, 0.3], dir: [0, 1, 0.2], cone: 0.35, v: [1.6, 4 * k], size: [0.03, 0.12], mat: 'rock', c: stone, grav: 7, drag: 0.6, life: 1.15, seed: i + 2, edge: EDGE }); b.bits({ n: 260, age: s, life: 1.1, at: [0, -dn + 0.02, 0.2], box: [b.ex, 0.03, 0.3], dir: [0, 1, 0.3], cone: 0.5, v: [0.4, 4 * k], drag: 1.6, grav: 5, size: [0.005, 0.02], br: 1.3, c: GRIT, seed: i * 7 }).wave(seg(s, 0, 0.5), 3.4, { at: [0, -dn], w: 0.07, push: 0.05 * k, k: 0.1 }); });
+
+    // 悬在半空的石头：它停住的那一下，整片碎石跟着浮起来
+    const lift = io(seg(p, 0.33, 0.45)) * (1 - inn(seg(p, 0.475, slam))); if (lift > 0.01) { const R: Solid[] = Array.from({ length: 17 }, (_, i) => { const r = (j: number) => b.r(i, 270 + j), sd = i % 2 ? 1 : -1, z = (r(0) - 0.45) * 1.8, y = lerp(-dn * 0.95, 1.5, r(1)); return { id: ROCK[i % 4], at: [sd * (0.55 + 0.75 * r(2)), lerp(-dn - 0.6, y, lift) + 0.04 * Math.sin(t * 1.3 + i), z] as V3, size: 0.05 + 0.17 * r(3) ** 2, rot: [0.6 * Math.sin(t * 0.7 + r(4) * 6), 0.6 * Math.sin(t * 0.5 + r(5) * 6), r(6) * 6 + t * 0.2 * (r(4) - 0.5)] as V3, mat: 'rock' as const, c: stone(i), blur: Math.abs(z - 0.3) * 1.2, seed: r(7) * 9 }; }); b.solids(R.sort((a, c) => a.at[2] - c.at[2]), { edge: EDGE }); }
+
+    // 刀盘的走位
+    const hand: V3 = [1.5, -dn - 0.2, 0.9], up = io(seg(p, 0.355, 0.43)), drop = inn(seg(p, 0.472, slam)), wind = hump(p, 0.44, 0.468, 0.49), out_ = inn(seg(p, yank, yank + 0.07));
+    if (p > 0.135 && out_ < 1) {
+      const spin = lerp(26, 0, io(seg(p, 0.33, 0.43))), rise = seg(p, 0.135, 0.19); let at: V3 = p < 0.19 ? go([0.05, -dn - 1.9, 0.35], way(0), out(rise)) : way(run), rz = 0, size = 1.16, rx = 0.0, ry = 0.62;
+      // 转多快是慢慢收住的：角度是一段积分，停下来的时候月牙正好朝上
+      { const T0 = (Math.min(p, 0.33) - 0.135) * D * 26, u = seg(p, 0.33, 0.43), dT = 0.1 * D * 26 * (u - (u ** 3 - u ** 4 / 2)); const end = 0.195 * D * 26 + 0.1 * D * 26 * 0.5, stop = Math.round((end - 5.68) / TAU) * TAU + 5.68; rz = -((T0 + dT) * stop) / end; }
+      at = go(at, [0.02, 0.36, 0.55], up); size = lerp(size, 1.2, up); ry = lerp(ry, -0.3, up) + 0.05 * Math.sin(t * 0.9) * up; rx = lerp(rx, -0.14, up); at[1] += 0.03 * Math.sin(t * 1.4) * up + 0.42 * wind; rz -= 0.5 * wind;
+      if (p > 0.468) { rz = lerp(0.6 - 0.5 * wind, Math.PI / 2 + 0.16 - TAU, drop); at = go(at, [C[0], C[1] + 0.5, 0.16], drop); ry = lerp(ry, 0.36, drop); rx = lerp(rx, -0.2, drop); size = lerp(size, 1.26, drop); }
+      if (S > 0) { rz += 0.05 * Math.sin(S * 46) * Math.exp(-S * 6); }
+      if (out_ > 0) { at = go(at, [0.9, b.up + 1.9, 1.1], out_); rz += out_ * 9; }
+      const fast = clamp(spin / 20) * +(p < 0.43) + (drop > 0 && drop < 1 ? 0.7 : 0) + (out_ > 0 ? 0.8 : 0); if (up > 0.1 && S < 0) b.glow(0, 0.42, 2.3, 0.4 * up * (1 - drop), [1, 0.62, 0.24]);
+      saw(b, x, { at, size, rx, ry, rz, fast, link: p < 0.415 || (drop > 0 && drop < 1) || out_ > 0.02 ? undefined : hand, slack: 0.1 + 0.3 * up * (1 - drop) + (S > 0 ? 0.35 * (1 - out_) : 0), sweep: p < 0.36 ? undefined : -1.3 + 2.6 * seg(p, 0.4, 0.475), flash: S > 0 ? 0.5 * Math.exp(-S * 8) : 0, shadow: S > 0 ? [0.1, -0.12, 0.6] : undefined, blur: 0 });
+      // 锯过去的地方：火星朝后喷，土石两边翻
+      if (p > 0.16 && p < 0.37) { const c = flat(at), k = 1 - seg(p, 0.33, 0.37); b.bits({ n: 420, at: [at[0], at[1] - 0.6, 0.35], life: 0.55, box: [0.5, 0.2, 0.1], dir: [0.5, -0.9, 0.5], cone: 0.55, v: [1.4, 7.5], drag: 1.8, grav: 4, size: [0.005, 0.019], long: 2, br: 2.7 * k, c: SPK, seed: 3 }).glow(c[0], c[1] - 0.75, 0.9, 0.7 * k, [1, 0.6, 0.2]); }
+    }
+    for (let i = 0; i < 6; i++) { const f = (i + 0.4) / 6, h = 0.19 + 0.165 * (0.12 + 0.8 * f), s = (p - h) * D, a = way(0.1 + f * 0.86); a[2] = 0.15; if (s > 0) { dirt(b, s, { at: a, n: 4, wide: 0.35, v: 0.8, size: 0.6, life: 1.25, up: 0.1, seed: 5 + i, k: 0.85 }); burst(b, [...ROCK], s, { n: 7, at: a, box: [0.2, 0.1, 0.1], dir: [0, 0.7, 0.6], cone: 0.9, v: [1, 4], size: [0.03, 0.14], mat: 'rock', c: stone, grav: 5, life: 1.1, toward: 1.3, seed: 8 + i, edge: EDGE }); if (s < 0.4) jolt(b, s, 0.35, 16); } }
+
+    // 砸下来
+    if (S > 0) { const c = flat(C); jolt(b, S, 2.3, 8); b.post.flash = Math.max(b.post.flash, 0.22 * Math.exp(-S * 14)); b.post.chroma += 0.006 * Math.exp(-S * 7); b.star(c[0], c[1], 1.0, 2 * Math.exp(-S * 13), SAND).wave(seg(S, 0, 0.6), 4, { at: [c[0], c[1]], w: 0.06, push: 0.09, k: 0.12 });
+      dirt(b, S, { at: [C[0], C[1] - 0.1, 0.1], n: 15, ring: true, v: 2.3, size: 0.95, life: 1.25, up: 0.1, seed: 20 }); b.bits({ n: 1300, age: S, life: 1.4, at: [C[0], C[1], 0.1], dir: [0, 0.5, 0.5], v: [0.6, 7], drag: 1.7, grav: 4.2, size: [0.005, 0.022], long: 1.2, br: 1.9, c: GRIT, seed: 5 });
+      burst(b, [...ROCK], S, { n: 40, at: [C[0], C[1] - 0.1, 0.1], box: [0.5, 0.2, 0.1], v: [1.4, 5.4], dir: [0, 0.8, 0.8], size: [0.04, 0.27], mat: 'rock', c: stone, grav: 5, drag: 0.8, life: 1.5, toward: 1.6, seed: 30, edge: EDGE, spin: 3 });
+      // 坑边堆起来的石头，压住刀盘的下半截
+      const g = back(clamp(S * 6)) * (1 - inn(seg(p, yank + 0.01, yank + 0.07))); if (g > 0.01) b.solids(Array.from({ length: 24 }, (_, i) => { const r = (j: number) => b.r(i, 285 + j), u = ((i * 0.618) % 1) - 0.5, row = i % 3, q_ = Math.sqrt(1 - 3.2 * u * u), z = 0.12 + 0.16 * row + 0.1 * r(0); return { id: ROCK[(i * 3) % 4], at: [C[0] + u * (1.75 + 0.25 * row), C[1] - 0.14 - (0.1 + 0.13 * row) * q_ - 0.06 * r(1) - (1 - g) * 0.8, z] as V3, size: (0.1 + 0.16 * r(2)) * (1.2 - Math.abs(u) * 1.1) * g, rot: [r(3) - 0.5, r(4) - 0.5, r(5) * 6] as V3, mat: 'rock' as const, c: stone(i), seed: r(6) * 9 }; }).sort((q, w) => q.at[2] - w.at[2]), { edge: EDGE, shadow: [0.05, -0.08, 0.5] }); }
+    // 土板按拍子落回去，一拍一口土
+    F.forEach((f, i) => { const s = (p - f) * D; if (s <= 0 || s > 1.1) return; jolt(b, s, i === F.length - 1 ? 0.9 : 0.45, 14); const a = (i * 2.4 + 0.5) % TAU, r = 1.5 - 0.9 * (i / F.length), at: V3 = [Math.cos(a) * r * 0.8, C[1] + Math.sin(a) * r * 1.3, 0.15]; dirt(b, s, { at, n: 4, wide: 0.5, v: 0.5, size: 0.5, life: 1.0, up: 0.1, seed: 40 + i, k: 0.7 }); b.bits({ n: 120, age: s, life: 0.8, at, box: [0.5, 0.3, 0.05], v: [0.3, 2], dir: [0, 0.4, 0.4], drag: 2, grav: 3, size: [0.005, 0.018], br: 1.2, c: GRIT, seed: 50 + i }); });
+    { const s = (p - yank) * D; if (s > 0) { jolt(b, s, 0.8, 14); dirt(b, s, { at: [C[0], C[1], 0.3], n: 6, wide: 0.4, v: 1, size: 0.6, life: 0.7, up: 0.8, seed: 60, k: 0.8 }); } }
+    b.lens.zoom += 0.07 * up * (1 - drop) + 0.05 * hump(p, slam, 0.58, 0.66); b.lens.roll += 0.03 * up * (1 - drop); b.post.bloom = 0.85; safe(b); trail(b, { c: GRIT });
+  },
+  lite(b, p, x) {
+    const D = 1.9, hit = 0.56, s = (p - hit) * D, s0 = (p - 0.05) * D, e = io(seg(p, 0.06, 0.4)), dr = inn(seg(p, 0.46, hit)), f = 1 - seg(p, 0.86, 0.98); b.A = SOIL; b.W = SAND; b.key = KEY; b.edge = EDGE;
+    dirt(b, s0, { at: [0, -1.1, 0.1], n: 5, wide: 1, v: 0.4, size: 0.42, life: 1, seed: 1, k: 0.8 });
+    const at: V3 = [0, lerp(lerp(-2.4, 0.35, e), -0.3, dr), 0.2 + 0.2 * e], rz = lerp(lerp(0, 0.6 - TAU * 3, 1 - (1 - e) ** 2), Math.PI / 2 + 0.16 - TAU * 4, dr); saw(b, x, { at, size: 0.74, rx: -0.15, ry: lerp(0.6, -0.25, e) + 0.5 * dr, rz: rz + (s > 0 ? 0.05 * Math.sin(s * 46) * Math.exp(-s * 6) : 0), fast: e < 0.95 ? 0.8 * (1 - e) + 0.2 : dr > 0 && dr < 1 ? 0.6 : 0, link: e > 0.9 && (dr <= 0 || dr >= 1) ? [0.9, -2, 0.4] : undefined, slack: 0.2, sweep: -1.3 + 2.6 * seg(p, 0.36, 0.5), k: f, flash: s > 0 ? 0.4 * Math.exp(-s * 8) : 0 });
+    if (s > 0) { b.star(0, -0.75, 0.5, 1.8 * Math.exp(-s * 12), SAND).wave(seg(s, 0, 0.4), 1.8, { at: [0, -0.75], w: 0.06, push: 0.03, k: 0.1 }); dirt(b, s, { at: [0, -0.8, 0.3], n: 9, ring: true, v: 0.9, size: 0.5, life: 0.85, seed: 3 }); burst(b, [...ROCK], s, { n: 20, at: [0, -0.8, 0.3], box: [0.3, 0.1, 0.1], dir: [0, 0.8, 0.5], v: [0.9, 3.4], size: [0.03, 0.13], mat: 'rock', c: stone, grav: 5, life: 0.85, toward: 1.3, seed: 4, edge: EDGE }); b.bits({ n: 260, age: s, life: 0.8, at: [0, -0.8, 0.2], dir: [0, 0.8, 0.3], v: [0.4, 3.6], drag: 1.8, grav: 4, size: [0.005, 0.018], br: 1.6, c: GRIT, seed: 5 }); }
+  },
+};

@@ -21,6 +21,8 @@ export type Say =
   | { k: 'cast'; n: number; canvas: OffscreenCanvas; show: Show; still: boolean; /** 拓下来的那一页 */ page?: Rub }
   /** 放招时手指在屏幕上划 */
   | { k: 'drag'; n: number; x: number; y: number }
+  /** 放招时手指点了一下 */
+  | { k: 'knock'; n: number; x: number; y: number }
   | { k: 'hush'; n?: number };
 export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number };
 
@@ -147,6 +149,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     const b = gpu(), n = m.n;
     if (b) stop = b.cast(m.canvas, m.show, m.still, m.show.ms || castMs(m.show.move), (k) => { if (k === 'end' && show === n) show = 0; tell({ k, n }); }, next, m.page);
     else cast(n, m.canvas, m.show, m.still);
-  } else if (m.k === 'drag') { if (show === m.n) bench?.drag(m.x, m.y); }
+  } else if (m.k === 'drag') { if (show === m.n) bench?.drag(m.x, m.y);
+  } else if (m.k === 'knock') { if (show === m.n) bench?.knock(m.x, m.y); }
   else if (m.k === 'hush') { if (m.n && m.n !== show) return; show = 0; stop?.(); stop = null; }
 };

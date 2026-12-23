@@ -10,8 +10,8 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'kin'], GPU = PART === 'gl' || PART === 'sig';
-const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'kin'].includes(PART); // 这几段共用一套假数据
+const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'egg', 'kin'], GPU = ['gl', 'sig', 'egg'].includes(PART);
+const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -75,7 +75,7 @@ if (PART === 'kin') { // 同一个人在另外两个故事里也有卡：一张�
 }
 if (PART === 'fx' || GPU) { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
   Object.assign(DB.characters[0], { role_label: '天蝎座守门人', abilities: '绝技：赤潮一击（Red Tide）、霜环（Frost Ring）。用毒针刺中要害。' });
-  if (PART === 'sig') Object.assign(DB.characters[3], { role_label: '雷系术士', abilities: '操控雷电。绝招：落雷（Thunderfall）。', profile_facets: { ...DB.characters[3].profile_facets, 专属武器: '长鞭' } }); // 元素和兵器都对得上：有专属大招
+  if (PART === 'sig' || PART === 'egg') Object.assign(DB.characters[3], { role_label: '雷系术士', abilities: '操控雷电。绝招：落雷（Thunderfall）。', profile_facets: { ...DB.characters[3].profile_facets, 专属武器: '长鞭' } }); // 元素和兵器都对得上：有专属大招
   Object.assign(DB.characters[1], { role_label: '金系元素使／黑客', abilities: '金元素：操控金属。擅长电脑技术、破解密码。' });
   DB.relationship_stage_history = ['初识', '第一次争吵', '和解', '心动', '告白'].map((stage_name, i) => ({ id: 'h' + i, relationship_id: 'r1', story_order: i + 1, stage_name, stage_detail: '这一步的经过 ' + (i + 1), emotional_change: '心情 ' + (i + 1), active: i === 2 }));
 }
@@ -212,7 +212,7 @@ if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(n
 if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__said = []; const post = Worker.prototype.postMessage;
-  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast|drag)$/.test(m.k)) window.__said.push({ page: m.page?.plan && { blocks: m.page.plan.blocks, hero: m.page.plan.hero, lines: m.page.plan.lines.length, ok: !!(m.page.pic?.width && m.page.map?.width) }, combo: m.show?.combo, k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush }); return post.call(this, m, ...rest); };
+  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast|drag|knock)$/.test(m.k)) window.__said.push({ page: m.page?.plan && { blocks: m.page.plan.blocks, hero: m.page.plan.hero, lines: m.page.plan.lines.length, ok: !!(m.page.pic?.width && m.page.map?.width) }, combo: m.show?.combo, k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush, x: m.x, y: m.y }); return post.call(this, m, ...rest); };
 });
 if (PART === 'fx') await ctx.addInitScript(() => { window.__launched = 0; new MutationObserver(() => { if (document.querySelector('.launch') && !window.__launched) window.__launched = 1; }).observe(document, { childList: true, subtree: true }); });
 const page = await ctx.newPage();
@@ -1590,8 +1590,9 @@ await page.click('.dress .fxcell[data-move="sea"]');
 check('点一个就换上，记在手机里', (await until(() => document.querySelector('.fxcell[data-move="sea"]').classList.contains('on'))) && (await page.evaluate(() => Object.keys(localStorage).some((k) => /_fx$/.test(k) && JSON.parse(localStorage[k]).c01 === 'sea'))));
 await shot('m13-4-dress');
 await page.click('.dress .dress-foot .primary'); await until(() => document.querySelector('.cast-all.go'));
-check('换上之前能先放一招看看', (await casting()) === 'sea', await casting()); await settle(320); await page.mouse.click(200, 300);
-check('点一下就跳过', await until(() => !document.querySelector('.cast-all'), null, 1500));
+check('换上之前能先放一招看看', (await casting()) === 'sea', await casting()); await settle(320); await page.mouse.click(200, 300); await settle(250);
+check('随手点一下不会把招点没', await page.evaluate(() => !!document.querySelector('.cast-all'))); await page.click('.cast-skip');
+check('点「跳过」就收', await until(() => !document.querySelector('.cast-all'), null, 1500)); await settle(420);
 await page.click('.dress .dress-row >> nth=1');
 await back(); await until(() => !document.querySelector('dialog.dress[open]'));
 check('选了不要特效，这张就素着', (await until(() => !document.querySelector('dialog.record .fx-poster canvas') && document.querySelectorAll('dialog.record .skill').length === 0)) && /加/.test((await texts('dialog.record .skill-swap'))[0]), (await texts('dialog.record .skill-swap')).join());
@@ -1729,36 +1730,65 @@ await settle(1400); await page.evaluate(() => { window.__said.length = 0; }); aw
 check('选了“安静点”就不自己放了', !(await said('poke')).length && (await lit('.page.active [data-char="c01"] .fx')), (await said('poke')).length);
 };
 /* ---------- 专属大招：冲着眼前这一页来的 ---------- */
-PARTS.sig = async () => {
+const sigKit = async () => {
 const said = (k) => page.evaluate((k) => window.__said.filter((m) => m.k === k), k);
 const casting = () => page.evaluate(() => !!document.querySelector('.cast-all'));
 const tap = async () => { const [x, y] = await page.evaluate(() => { const d = document.querySelector('dialog.record[open]').getBoundingClientRect(); return [d.left + d.width * 0.55, d.top + 40]; }); await page.touchscreen.tap(x, y); };
 await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('#peoplePage select', 'p1');
 check('走的是显卡那套', await until(() => document.documentElement.dataset.miFx === 'gl', null, 15000));
 await page.click('.page.active [data-char="c04"]'); await page.waitForSelector('dialog.record[open] .skill');
-check('专属大招有自己的招名', /长鞭·合闸/.test((await texts('dialog.record .skill')).join()) && /落雷/.test((await texts('dialog.record .skill')).join()), (await texts('dialog.record .skill')).join());
 await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await settle(500);
 // 点一下换一招：轮到另一招时先让它过去，再点
-const skip = async () => { await settle(420); await page.touchscreen.tap(200, 600); return until(() => !document.querySelector('.cast-all'), null, 1500); };
+const skip = async () => { await until(() => document.querySelector('.cast-all.go .cast-skip'), null, 4000); const at = await page.evaluate(() => { const r = document.querySelector('.cast-skip')?.getBoundingClientRect(); return r && [r.left + r.width / 2, r.top + r.height / 2]; }); if (at) await page.touchscreen.tap(at[0], at[1]); const ok = await until(() => !document.querySelector('.cast-all'), null, 1500); await settle(420); return ok; };
 const sigGo = async (press) => { for (let i = 0; i < 5; i++) { await press(); if (!(await until(() => document.querySelector('.cast-all.go'), null, 20000))) continue; if (await page.evaluate(() => document.querySelector('.cast-all')?.dataset.sig === 'circuit')) return true; await skip(); } return false; };
-check('点海报，放的是专属大招', await sigGo(tap));
 const sent = async () => (await said('cast')).at(-1);
+return { said, casting, tap, skip, sigGo, sent };
+};
+PARTS.sig = async () => {
+const { said, casting, tap, skip, sigGo, sent } = await sigKit();
+check('专属大招有自己的招名', /长鞭·雷影/.test((await texts('dialog.record .skill')).join()) && /落雷/.test((await texts('dialog.record .skill')).join()), (await texts('dialog.record .skill')).join());
+check('点海报，放的是专属大招', await sigGo(tap));
 check('把眼前这一页拓下来交给显卡了：有框、有字、有海报', await until(() => { const p = window.__said.filter((m) => m.k === 'cast').at(-1)?.page; return p && p.ok && p.blocks.length >= 3 && p.lines > 5 && p.hero; }), JSON.stringify(await sent()).slice(0, 300));
 const mark = await page.evaluate(() => { const m = document.querySelector('.cast-mark'), L = [...m.querySelectorAll('strong span')].map((e) => { return [e.offsetTop, e.offsetTop + e.offsetHeight, m.getBoundingClientRect().right]; }); return { say: m.querySelector('strong').textContent, L, ok: L.length === 2 && L[1][0] >= L[0][1] - 1 && L.every((r) => r[2] <= innerWidth) }; });
-check('招名竖着写在边上，字不叠、不出屏', mark.say === '合闸' && mark.ok, JSON.stringify(mark));
+check('招名竖着写在边上，字不叠、不出屏', mark.say === '雷影' && mark.ok, JSON.stringify(mark));
 await shot('m14-6-sig');
 if (!(await casting())) await sigGo(tap);
 await touch('touchStart', 120, 500); for (let i = 1; i <= 8; i++) await touch('touchMove', 120 + i * 16, 500 + i * 6); await touch('touchEnd');
 check('手指划过去是搭把手，不会把招划没', (await until(() => window.__said.filter((m) => m.k === 'drag').length >= 3, null, 3000)) && !!(await page.evaluate(() => window.__said.filter((m) => m.k === 'cast').length)));
 await until(() => !document.querySelector('.cast-all'), null, 15000); await calm();
 check('放完，档案原样还在', (await dialogs()) === 1 && !(await casting()));
-await sigGo(tap); check('点一下就跳过', (await skip()) && (await dialogs()) === 1);
-await sigGo(tap); check('连着放，算得出是第几次', (await sent()).combo >= 2, JSON.stringify((await said('cast')).map((m) => m.combo)));
-await skip();
 await page.click('dialog.record .rhead-face'); await page.waitForSelector('.cs-table .cs-card[data-who="c04"]'); await settle(900);
 check('拿在手里鉴赏时放，折腾的是手里这张卡', (await sigGo(() => page.click('.cs-cast'))) && await page.evaluate(() => { const p = window.__said.filter((m) => m.k === 'cast').at(-1).page, r = document.querySelector('.cs-card[data-who="c04"] .cs-front').getBoundingClientRect(); return p?.ok && p.hero && Math.abs(p.hero[0] - r.left) < 12 && Math.abs(p.hero[2] - r.width) < 24; }), JSON.stringify(await sent()).slice(0, 300));
 await shot('m14-7-deck'); await skip();
 await back(); await settle(500); await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
+};
+/* ---------- 点着玩、彩蛋、自己改招名 ---------- */
+PARTS.egg = async () => {
+const { said, casting, skip, sigGo } = await sigKit(), first = () => page.click('dialog.record .skill >> nth=0');
+await sigGo(first); const spot = await page.evaluate(() => { const r = document.querySelector('.cast-skip').getBoundingClientRect(), p = document.querySelector('.cast-pips').getBoundingClientRect(); return { ok: r.width >= 44 && r.height >= 44 && r.right <= innerWidth && r.bottom <= innerHeight && p.right <= r.left && p.left >= 0, tip: document.querySelector('.cast-pips').textContent }; });
+check('有单独的「跳过」，够大、不出屏；写明白了怎么看彩蛋', spot.ok && /三下/.test(spot.tip), JSON.stringify(spot));
+check('点「跳过」就收，底下的档案没被误碰', (await skip()) && (await dialogs()) === 1);
+await sigGo(first); await page.evaluate(() => { window.__said.length = 0; }); await settle(260);
+for (const at of [[200, 640], [120, 500], [280, 420]]) await page.touchscreen.tap(...at);
+check('点哪儿，哪儿有反应，招不会没', (await until(() => window.__said.some((m) => m.k === 'knock' && Math.abs(m.x - 200) < 3 && Math.abs(m.y - 640) < 3), null, 2000)) && (await casting()), JSON.stringify(await said('knock')).slice(0, 200));
+check('连点三下，彩蛋接着上', !!(await until(() => document.querySelector('.cast-all[data-egg].go') && window.__said.filter((m) => m.k === 'cast').at(-1)?.combo === 3, null, 20000)), JSON.stringify((await said('cast')).map((m) => m.combo)));
+await shot('m15-1-egg'); check('彩蛋也能跳过', (await skip()) && (await dialogs()) === 1);
+await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .dress-egg'); await page.click('.dress .dress-foot .dress-egg');
+check('选特效里能直接看彩蛋', !!(await until(() => document.querySelector('.cast-all[data-egg].go'), null, 20000))); await skip();
+// 改名字
+await page.click('.dress-bar button'); await page.locator('.dress .fxcell').first().click(); await page.waitForSelector('.dress-name input'); await shot('m15-2-name');
+await page.fill('.dress-name input', '长鞭·惊蛰第一声'); await page.click('.dress-name .primary');
+check('招名能自己改，面板上马上换', !!(await until(() => /惊蛰第一声/.test(document.querySelector('.dress-slots b').textContent) && /惊蛰第一声/.test(document.querySelector('.dress .fxcell b').textContent), null, 2000)), (await texts('.dress-slots b')).join());
+await page.click('.dress .fxcell[data-move="sea"]'); await page.fill('.dress-name input', '滔天'); await page.keyboard.press('Enter');
+check('特效库里的也能改，改名时不会误换特效', !!(await until(() => document.querySelector('.fxcell[data-move="sea"] b').textContent === '滔天', null, 2000)) && !(await page.evaluate(() => Object.keys(localStorage).some((k) => /_fx$/.test(k) && JSON.parse(localStorage[k]).c04))));
+await page.click('.dress-bar button'); await back(); await until(() => !document.querySelector('dialog.dress[open]')); await calm();
+check('档案里的招式按钮也跟着叫新名字', /长鞭·惊蛰第一声/.test((await texts('dialog.record .skill')).join()), (await texts('dialog.record .skill')).join());
+await sigGo(first); const long = await page.evaluate(() => { const m = document.querySelector('.cast-mark strong'), r = m.getBoundingClientRect(); return { say: m.textContent, ok: r.top > 0 && r.bottom < innerHeight && r.right <= innerWidth }; });
+check('放招时的大字写新名字，长了会缩小，不出屏；还是 TA 的专属大招', long.say === '惊蛰第一声' && long.ok, JSON.stringify(long)); await skip();
+await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .dress-bar'); await page.click('.dress-bar button'); await page.locator('.dress .fxcell').first().click(); await page.click('.dress-name .dress-egg >> nth=1');
+check('随时能用回原来的', !!(await until(() => document.querySelector('.dress-slots b').textContent === '长鞭·雷影', null, 2000)), (await texts('.dress-slots b')).join());
+await back(); await until(() => !document.querySelector('dialog.dress[open]')); await calm();
+await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
 };
 
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ')); await shot('m4-crash-' + PART); }
@@ -1766,5 +1796,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', sig: '专属大招', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

@@ -6,6 +6,7 @@ import { clearSession, displayNameOf, lastEmail, lastName, legacyLocalArchive, l
 import { absorbPhotos, isUpToDate, pullArchive, pullLight, pullPending, revisionOf } from './data/sync';
 import type { Archive, PendingEdit, SortPref } from './data/types';
 import { applyTheme, loadReadingSize, loadTheme, type Theme } from './lib/theme';
+import { loadFxNames, saveFxNames, tidyName, type FxNames } from './lib/names';
 import { loadFxLevel, loadFxPicks, saveFxLevel, saveFxPick, type FxLevel, type FxPick } from './lib/aura';
 import { saveCoverPick, type CoverPick } from './lib/covers';
 import { loadPeopleView, loadShelf, savePeopleView, saveShelf, type PeopleView, type ShelfItem } from './lib/personal';
@@ -105,10 +106,14 @@ type State = {
   dressing: RecordRef | null;
   setFxLevel: (v: FxLevel) => void;
   setFx: (id: string, pick: FxPick | null) => boolean;
+  /** 自己给招式起的名字；nameFx 传 null 或空的 = 用回原来的 */
+  fxNames: FxNames;
+  nameFx: (slot: string, name: string | null) => boolean;
   openDress: (r: RecordRef | null) => void;
   /** 整屏放一招；n：第几次（同一招连着放也算新的一次） */
-  casting: (RecordRef & { move: string; name: string; n: number }) | null;
-  cast: (c: (RecordRef & { move: string; name: string }) | null) => void;
+  /** egg：这一场是彩蛋 */
+  casting: (RecordRef & { move: string; name: string; egg?: boolean; n: number }) | null;
+  cast: (c: (RecordRef & { move: string; name: string; egg?: boolean }) | null) => void;
   setDisplayName: (name: string) => Promise<void>;
   notify: (text: string, tone?: Toast['tone']) => void;
   /** 换掉档案里的某几类，并在空闲时存进本机 */
@@ -194,6 +199,7 @@ export const useMi = create<State>((set, get) => {
     deck: null,
     covering: null,
     fxLevel: loadFxLevel(),
+    fxNames: {},
     fxOn: loadFxLevel() !== 'off',
     fx: {},
     dressing: null,
@@ -207,7 +213,7 @@ export const useMi = create<State>((set, get) => {
       const s = get().session;
       if (!s) { set({ syncText: '登录后会自动同步。' }); return; }
       const owner = s.user.id;
-      set({ recent: loadShelf(owner, 'recent'), favorites: loadShelf(owner, 'favorites'), fx: loadFxPicks(owner) });
+      set({ recent: loadShelf(owner, 'recent'), favorites: loadShelf(owner, 'favorites'), fx: loadFxPicks(owner), fxNames: loadFxNames(owner) });
       let cached = await readArchive(owner);
       if (!cached) {
         const legacy = legacyLocalArchive<Archive>();
@@ -377,6 +383,14 @@ export const useMi = create<State>((set, get) => {
       if (pick) fx[id] = pick; else delete fx[id];
       set({ fx });
       return ok;
+    },
+    nameFx(slot, name) {
+      const owner = get().session?.user.id;
+      if (!owner) return false;
+      const fxNames = { ...get().fxNames }, say = tidyName(name || '');
+      if (say) fxNames[slot] = say; else delete fxNames[slot];
+      set({ fxNames });
+      return saveFxNames(owner, fxNames);
     },
     openDress(dressing) { set({ dressing }); },
     cast(c) { set({ casting: c && { ...c, n: ++castSeq } }); },

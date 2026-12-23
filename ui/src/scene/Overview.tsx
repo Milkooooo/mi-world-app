@@ -201,7 +201,7 @@ function Aura({ x, stage, away }: { x: Item; stage: React.RefObject<Stage | null
 /** 放一招 */
 function CastBtn({ table, id }: { table: string; id: string }) {
   const c = useCast(table, id);
-  return c && <button className="sc-cast" style={{ ['--h' as string]: c.aura.hue }} aria-label={'放一招：' + c.aura.skills[0]?.name} onClick={c.fire}><Icon name="spark" size={19} /></button>;
+  return c && <button className="sc-cast" style={{ ['--h' as string]: c.aura.hue }} aria-label={'放一招：' + c.said} onClick={c.fire}><Icon name="spark" size={19} /></button>;
 }
 
 function useCenter(on: string | number) {

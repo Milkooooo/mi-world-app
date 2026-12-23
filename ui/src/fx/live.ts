@@ -17,7 +17,7 @@ import { CATALOG, type Aura } from './catalog';
 import type { PicOn } from './gl/lab';
 import type { Look } from './paint';
 import type { Rub } from './rub';
-import { sigOf } from './sig';
+import { sigOf, staged } from './sig';
 import type { Hear, Say } from './fx.worker';
 import FxWorker from './fx.worker?worker&inline';
 
@@ -120,7 +120,7 @@ const artOf = (s: Spot) => (s.el.dataset.as === 'poster' ? s.host.querySelector<
 
 function lookOf(s: Spot): Look | null {
   const { archive: a, fx } = useMi.getState(), [table, id] = s.key.split(':'), as = s.el.dataset.as as FxAs;
-  let aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, fx);
+  let aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, as === 'cell' ? {} : fx); // 挑特效的格子里摆的是 TA 本来的样子，不管现在换成了什么
   if (!aura) return null;
   if (sigOf(aura) === 'overgrow') aura = { ...aura, leaf: leaves(id) };
   const w = s.el.offsetWidth, h = s.el.offsetHeight;
@@ -128,15 +128,20 @@ function lookOf(s: Spot): Look | null {
   const cover = table === 'characters' ? cardIndex(a).cover.get(id) : undefined, dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), arm = armFor(table, id, aura), base = { w, h, dpr, aura, arm, seed: ringOf(s.key), figure: true, k: 1, tone: night() ? toneOf(256, 0.36) : toneOf(268, 0.3) };
   // 有封面图的：特效站到人的身后去，光照在人身上。图还没到就先等着，到了再画一次（见 wake 里的 load）
   const img = cover && /^(tile|poster|face)$/.test(as) ? artOf(s) : null, pic = !!cover;
-  const lit = cover && img ? litBy(s.el, img, cover, as === 'poster' ? [104, 196] : undefined) : undefined, thing = !!(arm?.id || arm?.kind) && !aura.sky && !aura.beast;
+  const lit = cover && img ? litBy(s.el, img, cover, as === 'poster' ? [104, 196] : undefined) : undefined, thing = !!(arm?.id || arm?.kind) && !aura.sky && !aura.beast, lead = staged(aura) && !!(arm?.id || arm?.kind);
   switch (as) {
     case 'flat': return { ...base, dark: night(), k: night() ? 0.72 : 0.8, shade: 'left', edge: roundOf(s.host) };
-    case 'tile': return { ...base, dark: true, k: pic ? 0.8 : 0.72, figure: !pic || !!(lit && !thing), at: pic ? [w / 2, h * 0.4, w * 0.48] : [w / 2, h * 0.4, w * 0.36], shade: pic && !lit ? 'face' : undefined, edge: roundOf(s.host), pic: lit };
+    case 'tile': return { ...base, dark: true, k: pic ? 0.8 : 0.72, figure: !pic || lead || !!(lit && !thing), at: pic ? [w / 2, h * 0.4, w * 0.48] : [w / 2, h * 0.4, w * 0.36], shade: pic && !lit ? 'face' : undefined, edge: roundOf(s.host), pic: lit };
     case 'world': return { ...base, dark: night(), k: night() ? 0.72 : 0.8, at: [w - 24, 26, 62], shade: 'corner', edge: roundOf(s.host) };
-    case 'poster': return { ...base, dark: night() || pic, k: 0.85, at: !pic ? [w * 0.74, h * 0.42, Math.min(92, w * 0.23)] : lit && !thing ? [w * 0.5, h * 0.47, Math.min(126, w * 0.32)] : [w * 0.77, h * 0.36, Math.min(82, w * 0.2)], side: pic ? undefined : [w * 0.44, 34, 27], shade: 'foot', pic: lit };
-    case 'cell': return { ...base, dark: true };
-    case 'deck': { const c = s.host.querySelector<HTMLElement>('.cs-slot'), cw = c?.offsetWidth || w * 0.78, ch = c?.offsetHeight || h * 0.8; return { ...base, dark: true, k: 0.85, shade: 'around', whole: true, hole: [w / 2, (c?.offsetTop ?? (h - ch) / 2) + ch / 2, cw, ch, 20], figure: false, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] }; }
-    case 'face': return { ...base, dark: true, k: pic ? 0.62 : 0.5, at: pic ? (lit && !thing ? [w * 0.5, h * 0.4, w * 0.46] : [w * 0.75, h * 0.17, w * 0.2]) : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined, edge: roundOf(s.el), pic: lit };
+    case 'poster': return { ...base, dark: night() || pic, k: 0.85, at: lead ? [w * 0.5, h * 0.36, Math.min(108, w * 0.27)] : !pic ? [w * 0.74, h * 0.42, Math.min(92, w * 0.23)] : lit && !thing ? [w * 0.5, h * 0.47, Math.min(126, w * 0.32)] : [w * 0.77, h * 0.36, Math.min(82, w * 0.2)], side: pic ? undefined : [w * 0.44, 34, 27], shade: 'foot', pic: lit };
+    case 'cell': return { ...base, dark: true, ...(lead && { at: [w / 2, h * 0.44, w * 0.42] }) };
+    case 'deck': { const c = s.host.querySelector<HTMLElement>('.cs-slot'), cw = c?.offsetWidth || w * 0.78, ch = c?.offsetHeight || h * 0.8; return { ...base, dark: true, k: 0.85, shade: 'around', whole: true, hole: [w / 2, (c?.offsetTop ?? (h - ch) / 2) + ch / 2, cw, ch, 20], figure: lead, side: null, at: [w / 2, h / 2 + 20, Math.min(w * 0.5, h * 0.34)] }; }
+    case 'face': {
+      // 鉴赏台上：卡里头这一截和卡外头那一截是同一把兵器，接得上，像是从画里穿出来的
+      const dk = lead ? s.host.closest<HTMLElement>('.cardstage')?.querySelector<HTMLElement>('[data-as="deck"]') : null, c = dk?.parentElement?.querySelector<HTMLElement>('.cs-slot');
+      if (dk && c) { const W = dk.offsetWidth, H = dk.offsetHeight; return { ...base, dark: true, k: 0.85, at: [w / 2, H / 2 + 20 - c.offsetTop + (h - c.offsetHeight) / 2, Math.min(W * 0.5, H * 0.34)], card: [w / 2, h / 2, w, h], side: null, edge: roundOf(s.el), pic: lit }; }
+      return { ...base, dark: true, k: pic ? 0.62 : 0.5, at: pic ? (lead || (lit && !thing) ? [w * 0.5, h * 0.4, w * 0.46] : [w * 0.75, h * 0.17, w * 0.2]) : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined, edge: roundOf(s.el), pic: lit };
+    }
     case 'lift': { const p = (s.el.dataset.at || '').split(',').map(Number); return { ...base, dark: night(), k: night() ? 1 : 0.7, at: [w / 2, h / 2, Math.min(p[0] * 0.5, p[1] * 0.95)], lift: [p[0], p[1]], shade: 'edge', hole: [w / 2, h / 2, p[0], p[1], p[2] || 20] }; }
     case 'held': {
       const p = (s.el.dataset.at || '').split(',').map(Number);
@@ -269,6 +274,8 @@ export function castOn(cv: HTMLCanvasElement, who: [string, string], show: Extra
 }
 /** 放着招，手指划到了 (x, y) */
 export const dragOn = (x: number, y: number) => { if (casts.size) say({ k: 'drag', n: castSeq, x, y }); };
+/** 放着招，手指点了一下 (x, y) */
+export const knockOn = (x: number, y: number) => { if (casts.size) say({ k: 'knock', n: castSeq, x, y }); };
 /** 档案顶上那张海报自己亮一下 */
 export const pokePoster = (d: Element) => poke(d.querySelector<HTMLElement>('.fx-poster'));
 /** 显卡在画吗（放招的快慢、要不要另外撒纸屑，跟着它走） */

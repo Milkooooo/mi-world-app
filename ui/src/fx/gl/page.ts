@@ -19,8 +19,69 @@ float lum(vec3 c){return dot(c,vec3(.32,.5,.18));}
 #define S(a,b,x) smoothstep(a,b,x)
 `;
 export const PAGES: Record<string, string> = {
-  /** 就是页面本身：给镜头推拉、冲击波用 */
-  plain: `void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;o=vec4(pg(p),uX.x);}`,
+  /** 就是页面本身：给镜头推拉、冲击波用。uX.x 盖住几成，uX.y 虚焦几成（兵器在前，页面就退到后头去），uX.z 颜色退几成，uX.w 四角压暗几成 */
+  plain: `void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;vec3 c=pg(p);if(uX.y>.01){float r=uX.y*11.,l=log2(max(r*.8,1.))*.9;vec3 s=pgl(p,l)*2.;for(int i=0;i<10;i++){float a=float(i)*2.399963,d=r*sqrt((float(i)+.7)/10.);s+=pgl(p+vec2(cos(a),sin(a))*d,l);}c=mix(c,s/12.,S(0.,.25,uX.y));}c=mix(c,vec3(lum(c)),uX.z);float v=length((uv-.5)*vec2(1.,1.25));c*=1.-uX.w*S(.25,.85,v);o=vec4(c,max(uX.x,S(.01,.12,max(uX.y,max(uX.z,uX.w)))));}`,
+  /** 烧：uX.x 烧进来几成，uX.y 边上多红，uX.z 焦黑留几成，uX.w 虚焦；uY.xy 从哪儿烧起（像素），uY.z 烧出去多远（像素） */
+  burn: `void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;vec2 e=min(p,uS-p)/uS.x;float d=min(e.x,e.y*1.25);float n=fbm(p*.022)*.7+fbm(p*.07+9.)*.3;float edge=(uX.x*.42-d)+(n-.5)*.30*S(0.,.15,uX.x);if(uY.z>0.)edge=max(edge,(uY.z-length(p-uY.xy))/uS.x+(n-.5)*.4);
+vec3 c=pg(p);if(uX.w>.01){float r=uX.w*11.,l=log2(max(r*.8,1.))*.9;vec3 s=pgl(p,l)*2.;for(int i=0;i<8;i++){float a=float(i)*2.399963,q=r*sqrt((float(i)+.7)/8.);s+=pgl(p+vec2(cos(a),sin(a))*q,l);}c=mix(c,s/10.,S(0.,.25,uX.w));}
+/* 从里到外：好的 → 焦黄 → 焦黑卷起来的边 → 烧红的线 → 没了 */float br=S(-.16,-.02,edge),ch=S(-.055,-.012,edge),go=S(-.004,.006,edge);c*=mix(vec3(1.),vec3(.62,.36,.18),br*uX.z);c=mix(c,vec3(.022,.014,.012)*(.6+n),ch*uX.z);vec3 beh=vec3(.012,.006,.005)+vec3(.30,.05,.01)*pow(fbm(p*.03+vec2(0.,uT*.6)),3.)*uX.y;c=mix(c,beh,go*uX.z);
+float gl=exp(-sq((edge+.004)*95.))+.35*exp(-sq((edge+.012)*34.));float tw=.45+.9*n1(p*.12+vec2(uT*1.2,-uT*2.));vec3 em=(vec3(1.,.30,.05)*gl*1.5+vec3(1.,.60,.20)*exp(-sq((edge+.003)*190.))*1.3)*tw*uX.y;float sp=step(.86,n1(p*.33+3.))*S(-.055,-.02,edge)*(1.-go)*(.5+.5*sin(uT*7.+n*40.));em+=vec3(1.,.35,.08)*sp*uX.y*.8;
+float a=max(max(br*uX.z,S(0.,.12,uX.w)),clamp(lum(em)*2.,0.,1.));o=vec4(c+em,clamp(a,0.,1.));}`,
+  /** 抓痕：uX.x 划到几成，uX.y 张多开（像素），uX.z 边上多烫，uX.w 合回去几成；uY.xy 中间在哪（像素），uY.z 多斜，uY.w 间距；uZ.x 有多长（像素），uZ.y 几道，uZ.z 虚焦，uZ.w 弯多少。uV 再来一道大的：xy 中间、z 多斜、w 划到几成 */
+  rend: `float gap=0.,hot=0.,li=0.,sh=0.,dep=0.;vec2 q;
+void rip(vec2 p,vec2 c,float an,float len,float n,float pitch,float go_,float wide,float bend,float sd0){if(go_<=0.)return;float cs=cos(an),sn=sin(an);vec2 z=p-c,nn=vec2(-sn,cs);float u=(z.x*cs+z.y*sn)/len,v=-z.x*sn+z.y*cs-bend*(1.-u*u)*len*.16;
+for(int i=0;i<4;i++){if(float(i)>=n)break;float k=float(i)-(n-1.)*.5,o_=k*pitch,run=S(go_*2.7-1.15+.05,go_*2.7-1.15-.05,u+float(i)*.06),sh_=S(uX.w*2.6-1.3-.08,uX.w*2.6-1.3+.08,u+float(i)*.05);if(uX.w<=0.)sh_=1.;float jag=(n1(vec2(u*len*.09+k*7.+sd0,k*3.))-.5)*.42+(n1(vec2(u*len*.4+k*3.,k+sd0))-.5)*.14;float wd=wide*(1.-.18*abs(k))*pow(max(0.,1.-u*u),.7)*run*sh_*(1.+jag),d=abs(v-o_)-wd*.5,sd=sign(v-o_);
+q-=nn*sd*wd*.5*exp(-abs(v-o_)/(pitch*.45));gap=max(gap,S(.9,-.9,d)*step(.4,wd));dep=max(dep,S(-wd*.5,-1.,d)*step(.4,wd));
+/* 纸被挑起来的边：一侧亮、一侧暗 */float w=step(.4,wd)*step(0.,d);li+=w*exp(-d/3.4)*(sd<0.?1.:-.55)*min(1.,wd*.12);sh+=w*exp(-d/15.)*.40*min(1.,wd*.09);hot+=step(.3,wd)*(exp(-abs(d)/1.15)*1.7+exp(-abs(d)/7.)*.42);
+/* 合上以后那道还红着的焊缝 */if(uX.w>0.){float se=(1.-sh_)*run*step(abs(u),1.);hot+=se*exp(-abs(v-o_)/1.3)*1.6*exp(-max(0.,uX.w*2.6-1.3-u)*1.9);}}}
+void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;q=p;rip(p,uY.xy,uY.z,uZ.x,uZ.y,uY.w,uX.x,uX.y,uZ.w,0.);rip(p,uV.xy,uV.z,uS.y*.62,1.,120.,uV.w,uX.y*1.7,-1.6,5.);
+vec3 c=pg(q);if(uZ.z>.01){float r=uZ.z*11.,l=log2(max(r*.8,1.))*.9;vec3 s=pgl(q,l)*2.;for(int i=0;i<8;i++){float a=float(i)*2.399963,e=r*sqrt((float(i)+.7)/8.);s+=pgl(q+vec2(cos(a),sin(a))*e,l);}c=mix(c,s/10.,S(0.,.25,uZ.z));}
+c*=1.-clamp(sh,0.,.85);c+=vec3(.5,.52,.58)*max(li,0.)*.8;c*=1.+min(li,0.)*.6;
+/* 口子里头：很深的暗，深处有一点熔铁的光 */float n=fbm(p*.03+vec2(uT*.2,uT*.5));vec3 beh=vec3(.006,.006,.009)+vec3(.75,.15,.03)*pow(n,5.5)*uX.z*(1.-dep*.4);c=mix(c,beh,gap);
+vec3 em=mix(vec3(1.,.24,.04),vec3(1.,.84,.58),clamp(hot*.5*uX.z,0.,1.))*hot*uX.z*(.7+.6*n1(p*.2+uT*3.));o=vec4(c+em,clamp(max(max(S(.2,1.5,length(q-p)),gap),max(max(clamp(sh*2.,0.,1.),S(0.,.12,uZ.z)),lum(em)*2.)),0.,1.));}`,
+  /** 霜：从三个钉子那儿长出来的真冰花。uX.x 长到多远（像素），uX.y 多厚，uX.z 从钉子那儿掉到多远，uX.w 格子化几成；uY.xy uZ.xy uV.xy 三个钉子（像素），uY.z uZ.z uV.z 各自转了多少 */
+  frost: `uniform sampler2D uGn;uniform float uGk;float ar(vec2 d,float an,float R){float c=cos(an),s=sin(an);d=mat2(c,-s,s,c)*d/R;if(max(abs(d.x),abs(d.y))>.985)return 0.;return texture(uGn,(d*.5+.5)*288./vec2(680.,288.)).r;}
+/* 一朵霜花：从钉子那儿往外长，长到哪儿哪儿才显出来 */float one(vec2 d,float an,float R,float g){float l=length(d);if(l>R*1.02)return 0.;float t=ar(d,an,R);return t*S(g,g-46.,l*(1.+.10*n1(d*.03)));}
+float ice_(vec2 p){float g=uX.x,w=uS.x;vec2 z=p+(n2(p*.013)-.5)*20.;float r=max(one(z-uY.xy,uY.z,w*.74,g),max(one(z-uZ.xy,uZ.z,w*.80,g),one(z-uV.xy,uV.z,w*.86,g)));
+r=max(r,.8*max(one(z-uY.xy,uY.z+.52,w*.42,g*.8),max(one(z-uZ.xy,uZ.z+.52,w*.46,g*.8),one(z-uV.xy,uV.z+.52,w*.5,g*.8))));
+/* 窗边再长几朵，角上最厚 */r=max(r,.9*max(max(one(z-vec2(0.,uS.y*.03),.2,w*.62,g-w*.7),one(z-vec2(w,uS.y*.30),.9,w*.5,g-w*.8)),max(one(z-vec2(0.,uS.y*.62),.5,w*.52,g-w*.8),one(z-vec2(w,uS.y*.97),1.3,w*.72,g-w*.7))));return r;}
+void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;float d=min(length(p-uY.xy),min(length(p-uZ.xy),length(p-uV.xy)));float n=fbm(p*.03);float on=S(uX.x*1.05,uX.x*1.05-80.,d+n*60.)*step(1.,uX.x);on*=S(-8.,8.,length(p-uZ.xy)-uX.z+n*60.-30.);if(on<.004){o=vec4(pg(p),0.);return;}
+float w=rubbed(p),bl=(1.-w)*uX.y;float h=ice_(p),hx=ice_(p+vec2(1.8,0.)),hy=ice_(p+vec2(0.,1.8));vec2 e_=min(p,uS-p);float bd=exp(-min(e_.x,e_.y)/46.),m=n1(p*.16)*.55+n1(p*.41)*.45;vec2 lo=n2(p*.017)-.5,g=vec2(hx-h,hy-h);
+vec2 q=p-g*30.*bl-lo*11.*bl;float l=(1.1+1.1*h+1.2*bd)*bl;vec3 c=pgl(q,l)*.5+pgl(q+vec2(2.5,1.5)*bl,l)*.25+pgl(q-vec2(1.5,2.5)*bl,l)*.25;float L=lum(c);c=mix(c,vec3(L),.22*bl)*mix(vec3(1.),vec3(.42,.56,.70),bl);
+/* 玻璃上一层很薄的白气，贴边更厚 */c+=vec3(.10,.16,.24)*bl*(.22+.35*m)*(.35+.65*bd);
+vec3 N=normalize(vec3(-g*4.2,1.)),Li=normalize(vec3(-.5,.72,.45));float df=max(dot(N,Li),0.),sp=pow(max(dot(N,normalize(Li+vec3(0.,0.,1.))),0.),26.);float rime=clamp(pow(h,.85)*1.25+bd*bd*.35*S(.3,.8,m),0.,1.)*bl;c=mix(c,vec3(.72,.89,1.)*(.10+1.25*df*df),rime*.92);c+=cW*sp*h*1.4*bl;
+float tw=step(.986,h1(floor(p/2.2)))*pow(.5+.5*sin(uT*3.+h1(floor(p/2.2)+1.)*40.),12.);c+=cW*tw*1.4*bl*(.25+h);
+float fr=S(uX.x*1.05-70.,uX.x*1.05-12.,d+n*60.);c+=mix(cA,cW,.6)*fr*.25;if(uX.w>0.){vec2 b=(floor(p/11.)+.5)*11.;vec3 z=floor(pgl(b,2.5)*6.+.5)/6.;c=mix(c,z*vec3(.8,.95,1.1)+ice_(b)*.7*vec3(.7,.9,1.),uX.w);}
+o=vec4(c,on*(1.-.75*S(.7,1.,w)));}`,
+  /** 裂地：页面当地皮，碎成一块块翻起来的土板。uX.xy 砸在哪儿（像素），uX.z 翻多高，uX.w 波及多远（像素）；uY.x 那条沟在哪儿，uY.y 裂到哪儿（像素，从底往上），uY.z 张多开，uY.w 弯多少；uZ.x 落回去几成（一块一块地落），uZ.y 蒙多少土 */
+  quake: `
+#define WR(v) (uX.z>0.?vec2(mod((v).x,15.),(v).y):(v))
+vec2 hc(vec2 c){return vec2(h1(c+.5),h1(c+17.3));}float way(float y){return uY.x+(n1(vec2(y*.011,3.1))-.5)*uY.w+(n1(vec2(y*.05,7.7))-.5)*uY.w*.22;}
+const float NA=15.,CV=1.75;
+void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS,L=uX.xy;/* 没砸之前是一块块地砖；砸下去以后从砸点往外炸：近处碎，远处大 */bool P=uX.z>0.;vec2 pl=p-L;float rr=max(length(pl),6.),Z=P?rr*6.2832/NA:70.;vec2 g=P?vec2(atan(pl.y,pl.x)/6.2832*NA,log(rr/8.)*CV)+(n2(p*.045)-.5)*min(.12,9./Z):p/Z+(n2(p*.026)-.5)*.3,ig=floor(g),f=g-ig,mr=vec2(0.),mc=ig;float md=9.;
+for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){vec2 k=vec2(float(i),float(j)),r=k+.1+.8*hc(WR(ig+k))-f;float d=dot(r,r);if(d<md){md=d;mr=r;mc=ig+k;}}
+float bd=9.;vec2 bn=vec2(0.,1.);for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){vec2 k=mc-ig+vec2(float(i),float(j)),r=k+.1+.8*hc(WR(ig+k))-f,e=r-mr;if(dot(e,e)>1e-4){vec2 u=normalize(e);float d=dot(.5*(mr+r),u);if(d<bd){bd=d;bn=u;}}}bd*=Z;
+vec2 ce=mc+.1+.8*hc(WR(mc));mc=WR(mc);vec2 C;if(P){float a=ce.x/NA*6.2832;C=L+vec2(cos(a),sin(a))*8.*exp(ce.y/CV);}else C=ce*Z;vec2 rd=C-L;float d=length(rd),ra=h1(mc+3.1),rb=h1(mc+9.7);vec2 dr=rd/max(d,1.);
+float cr=uX.z*exp(-sq(d/uX.w))*S(0.,uX.w*.12,d),e=cr;float dx=C.x-way(C.y),tr=uY.z*exp(-sq(dx/52.))*S(uY.y-10.,uY.y+70.,C.y);e=max(e,tr);
+float rank=clamp(1.-d/(uX.w*1.9),0.,1.)*.62+ra*.3;e*=1.-S(rank*.92,rank*.92+.075,uZ.x);
+vec2 T=dr*cr*(.35+1.1*ra)+vec2(sign(dx)*tr*.8,0.)+(vec2(ra,rb)-.5)*e*1.1;T*=step(.004,e);vec2 l=p-C;
+float vo=0.,wl=0.;if(uY.z>.001){float x=p.x-way(p.y),w=uY.z*24.*S(uY.y-6.,uY.y+150.,p.y)*(1.-S(rank*.92,rank*.92+.075,uZ.x)*.0)*(1.-uZ.x),a=abs(x)+(n1(p*.09)-.5)*16.;vo=S(w,w-3.,a)*step(.5,w);wl=S(w+15.*uY.z,w+4.,a)*step(.5,w)*(x>0.?1.:.55);}
+if(e<.004&&vo+wl<.01&&uZ.y<.01){o=vec4(pg(p),0.);return;}
+float gap=e*(3.5+7.*rb)-1.6*S(.05,.0,e),th=gap+e*(5.+9.*clamp(.5+.6*dot(bn,vec2(.35,.9)),0.,1.));vec2 q=p-dr*cr*16.*(.4+rb)-vec2(sign(dx)*tr*11.,0.)-T*dot(T,l)*.28;
+vec3 c=pgl(q,e*.4);float li=1.-dot(T,vec2(.55,.95))*1.5;c*=clamp(li,.14,2.6);c+=vec3(.10,.075,.04)*clamp(li-1.,0.,1.)*.8;
+c+=vec3(1.,.86,.62)*.26*S(2.6,0.,abs(bd-th-1.))*clamp(-dot(bn,vec2(.35,.9))+.15,0.,1.)*min(1.,e*4.);
+float rk=fbm(p*.05+mc*3.)*.6+n1(p*.24)*.4;vec3 dirt=mix(vec3(.10,.065,.04),vec3(.46,.33,.20),rk)*(.35+.9*clamp(.5+.6*dot(bn,vec2(-.4,-.9)),0.,1.));
+c=mix(dirt,c,max(S(th-1.2,th+1.2,bd),1.-S(.004,.04,e)));c=mix(mix(c,vec3(.012,.008,.006),S(.004,.04,e)),c,S(gap-1.4,gap+1.4,bd));
+vec3 wa=mix(vec3(.09,.06,.035),vec3(.52,.38,.22),fbm(vec2(p.x*.05,p.y*.11)));c=mix(c,wa,wl);c=mix(c,vec3(.006,.004,.003),vo);
+c*=1.-.55*uX.z*(1.-uZ.x)*exp(-sq(length(p-L)/(uX.w*.42)));
+float ds=uZ.y*(.35+.65*fbm(p*.012+uT*.05));c=mix(c,vec3(.50,.37,.22)*(.4+lum(c)),ds*.4);o=vec4(c,clamp(max(S(.004,.03,e),max(max(vo,wl),ds)),0.,1.));}`,
+  /** 真空：整页打着旋被吸进一个点里，吸空了只剩黑。uX.xy 那个点（像素），uX.z 吸几成（负的是弹回来），uX.w 拧几圈；uY.x 褪色几成，uY.y 点有多大（像素），uY.z 风吹过的纹 */
+  whirl: `void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS,L=uX.xy,d=p-L;float R=length(uS)*.5,r=length(d)+1e-3,u=r/R,k=uX.z;float a=uX.w*exp(-u*2.4)*k;float sr=k>=0.?r*(1.+k*1.15*(.16+exp(-u*1.6))/(u+.16))+k*k*R*.55:r*(1.+k*.55*exp(-sq(u*1.3)));
+float c0=cos(a),s0=sin(a);vec2 e=mat2(c0,-s0,s0,c0)*d/r,q=L+e*sr;q+=(n2(p*.012+uT*vec2(1.6,.4))-.5)*26.*uY.z;
+float al=clamp(max(abs(k)*8.,max(uY.x,uY.z)*2.),0.,1.);vec3 c=vec3(0.);float bl=min(abs(k)*2.5,1.);/* 朝那个点拉出来的虚影 */for(int i=0;i<7;i++){float j=(float(i)+fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584)))))/7.;vec2 w=L+(q-L)*(1.+j*.26*bl);/* 页面外头接着照镜子一样铺下去：整个世界都在往里卷 */vec2 g=S(vec2(-6.),vec2(6.),w)*S(vec2(-6.),vec2(6.),uS-w);w=uS-abs(mod(w,2.*uS)-uS);c+=pgl(w,.6*bl)*mix(.5*bl,1.,g.x*g.y);}c/=7.;
+float l=lum(c);c=mix(c,vec3(l)*vec3(.90,1.,1.02),uY.x);
+/* 一圈圈被拉长的风丝 */float an=atan(d.y,d.x),st=n1(vec2(an*2.6+a*1.2+log(u+.05)*2.2,log(u+.02)*3.+uT*2.6))*n1(vec2(an*9.+a*3.+log(u+.05)*7.,log(u+.02)*2.+uT*3.4));c+=mix(cA,cW,.5)*S(.30,.75,st)*max(k,0.)*.55*S(0.,.12,u);
+c*=1.-max(k,0.)*.25*S(.3,1.2,u);c*=S(uY.y*.7,uY.y*1.6+1.,r);o=vec4(c,al);}`,
   /** 通电：uX.x 反相几成；uX.y 整页剩多亮；uY 局部的闪 */
   power: `void main(){vec2 p=vec2(uv.x,1.-uv.y)*uS;vec3 c=pg(p);vec3 k=1.-c;k=mix(vec3(lum(k)),k,.35)*vec3(.93,.95,1.06);c=mix(c,k,uX.x);c*=uX.y;float a=max(uX.x,1.-uX.y);o=vec4(c,S(0.,.04,a));}`,
   /** 光：uX.xy 光源（像素），uX.z 色彩抽走几成，uX.w 白到几成；uY.x 颜色回来的圈有多大（像素），uY.y 影子多长 */

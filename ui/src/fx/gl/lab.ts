@@ -2,15 +2,17 @@
 // 手机一般只让同时开几块显卡画布，所以不能一张卡开一块。
 import { brewed, guard, makeProg, type Prog } from '../../scene/gl';
 import { BEAST } from '../figures';
-import { BAND_FS, BAND_VS, cordOf, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Glint, type Thing } from './arms';
+import { BAND_FS, BAND_VS, cordOf, pairOf, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Glint, type Thing } from './arms';
 import { BITS_FS, BITS_VS, drawGlyphs, drawSprites, noiseBytes } from './bits';
 import { DECK_FS, DECK_VS, drawDeck, LEAF_N, SEG } from './deck';
 import { FIELD_VS, fieldSrc } from './fields';
 import { HAND_FS, HAND_VS } from './hand';
 import { FUR_FS, LAYERS, PAGE_VS, pageSrc, SLAB_FS, SLAB_N, SLAB_VS, TUFT_FS, TUFT_N, TUFT_VS } from './page';
+import { unpack, type ArtId } from './art';
+import { AQUA_FS, FLOWW_FS, PUFF_FS, PUFF_N, PUFF_VS, SOLID_FS, SOLID_N, SOLID_VS } from './real';
 import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, UP_FS } from './post';
 import type { Scene } from './scene';
-import { CORD, RATIO } from './scene';
+import { CORD, PAIR, RATIO } from './scene';
 
 export type Buf = { w: number; h: number; tex: WebGLTexture; fb: WebGLFramebuffer };
 /** 光要照在哪张图上：map 把画布上的位置换成图上的位置（u = x·a + c，v = y·b + d）；foot：图从哪儿开始往下淡掉 */
@@ -54,13 +56,28 @@ export class Lab {
   prog(key: string): Prog {
     let p = this.progs.get(key);
     if (!p) {
-      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
+      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'puff' ? [PUFF_VS, PUFF_FS] : key === 'solid' ? [SOLID_VS, SOLID_FS] : key === 'floww' ? [BAND_VS, FLOWW_FS] : key === 'aqua' ? [FULL_VS, AQUA_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
       this.progs.set(key, p = makeProg(this.gl, vs, guard(fs), this.soft));
     }
     return p;
   }
   /** 这几样都调好了没有；没叫过的顺手开始调 */
-  ready(keys: Iterable<string>) { let ok = true; for (const k of keys) if (!brewed(this.gl, this.prog(k).p)) ok = false; return ok; }
+  ready(keys: Iterable<string>) { let ok = true; for (const k of keys) if (k.startsWith('art:')) { this.art(k.slice(4) as ArtId); if (this.arts.get(k.slice(4) as ArtId) === 'wait') ok = false; } else if (!brewed(this.gl, this.prog(k).p)) ok = false; return ok; }
+  /* ---------- 提前算好的素材 ---------- */
+  private arts = new Map<ArtId, 'wait' | 'none' | { tex: WebGLTexture; more?: WebGLTexture }>(); private wait: Promise<void>[] = [];
+  /** 要用哪一张。第一次要的时候才解开，解开之前先是空的 */
+  art(id: ArtId) {
+    const x = this.arts.get(id); if (x) return typeof x === 'string' ? null : x;
+    this.arts.set(id, 'wait');
+    this.wait.push(unpack(id).then((p) => {
+      const { gl } = this; if (this.lost) return;
+      const mk = (d: Uint8Array<ArrayBuffer>, one: boolean, mip: boolean) => { const t = gl.createTexture()!; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, one ? gl.R8 : gl.RGBA, p.w, p.h, 0, one ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, d); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); if (mip) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4); gl.generateMipmap(gl.TEXTURE_2D); } for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
+      this.arts.set(id, { tex: mk(p.px, p.one, id !== 'grain'), more: p.more && mk(p.more, true, true) });
+    }).catch(() => { this.arts.set(id, 'none'); }));
+    return null;
+  }
+  /** 等手头要的素材都解开（测试、截图用） */
+  async settle() { while (this.wait.length) await this.wait.pop(); }
   /** 画卡片用的大画布至少要这么大 */
   sheet(w: number, h: number) { if (w > this.cw || h > this.ch) { this.cw = Math.max(this.cw, Math.ceil(w / 128) * 128); this.ch = Math.max(this.ch, Math.ceil(h / 128) * 128); } if (this.cv.width !== this.cw || this.cv.height !== this.ch) { this.cv.width = this.cw; this.cv.height = this.ch; } }
   /* ---------- 画布 ---------- */
@@ -126,7 +143,7 @@ export class Lab {
     if (!pg || !P) return null;
     const b = this.buf8('page', w, h), p = this.prog('p:' + P.id).use();
     this.into(b, false); gl.disable(gl.BLEND);
-    this.bind(p, 'uPg', 1, pg.pic); this.bind(p, 'uMp', 2, pg.map); this.bind(p, 'uTc', 3, pg.rub); this.noiseTo(p, 0); if (P.id === 'forge') this.glyphTo(p, 4);
+    this.bind(p, 'uPg', 1, pg.pic); this.bind(p, 'uMp', 2, pg.map); this.bind(p, 'uTc', 3, pg.rub); this.noiseTo(p, 0); if (P.id === 'forge') this.glyphTo(p, 4); if (P.id === 'frost') { const g = this.art('grain'); this.bind(p, 'uGn', 4, g ? g.tex : this.noise); }
     const v = (n: string, a: number[] = []) => p.v4(n, a[0] || 0, a[1] || 0, a[2] || 0, a[3] || 0);
     p.v2('uS', s.w, s.h).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W); v('uX', P.x); v('uY', P.y); v('uZ', P.z); v('uV', P.v);
     this.square();
@@ -148,13 +165,15 @@ export class Lab {
     gl.bindVertexArray(x.vao); gl.bindBuffer(gl.ARRAY_BUFFER, x.buf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n * each);
   }
   private slabs(d: Float32Array<ArrayBuffer>, each: number) { this.crowd('slab' + each, [4, 4, 3, 3, 3, 4, 3], d, d.length / SLAB_N, each); }
+  puffs(d: Float32Array<ArrayBuffer>) { this.crowd('puff', [4, 4, 4, 4], d, d.length / PUFF_N, 1); }
+  solids(d: Float32Array<ArrayBuffer>) { this.crowd('solid', [4, 4, 4, 4, 4, 4], d, d.length / SOLID_N, 1); }
   tufts(d: Float32Array<ArrayBuffer>) { this.crowd('tuft', [4, 4, 4, 4], d, d.length / TUFT_N, 1); }
   /** 装页面颜色的画布：不用存很亮的光，省一半地方 */
   private buf8(name: string, w: number, h: number): Buf { const was = this.hdr; this.hdr = false; const b = this.buf(name, w, h); this.hdr = was; return b; }
 
   /* ---------- 兵器、星兽 ---------- */
   /** 外面送来一张兵器参考图。抠不出来就记成没有 */
-  giveArm(id: string, im: ImageData, kind: string): boolean { const c = cutOut(im), t = c && forge(c, kind); if (t) { RATIO.set('arm:' + id, t.w / t.h); if (kind === 'bow') CORD.set('arm:' + id, cordOf(t)); } this.things.set('arm:' + id, t ? this.real(t) : null); return !!t; }
+  giveArm(id: string, im: ImageData, kind: string): boolean { const c = cutOut(im), t = c && forge(c, kind); if (t) { RATIO.set('arm:' + id, t.w / t.h); if (kind === 'bow') CORD.set('arm:' + id, cordOf(t)); if (kind === 'guns') { const z = pairOf(t); if (z) PAIR.set('arm:' + id, z); } } this.things.set('arm:' + id, t ? this.real(t) : null); return !!t; }
   /** 图拿不到：别再等了 */
   noArm(id: string) { if (!this.things.get('arm:' + id)) this.things.set('arm:' + id, null); }
   hasArm(id: string) { return this.things.has('arm:' + id); }
@@ -164,7 +183,7 @@ export class Lab {
     if (x !== undefined) return x;
     if (name.startsWith('arm:')) return null; // 还没送来
     const id = name.split('/')[1], ic = name.startsWith('icon/') ? drawIcon(id) : null, t = ic ? forge(ic, id) : name.startsWith('arm/') ? forge(drawArm(id), id) : HEAD[name] ? forge(drawSpirit(HEAD[name], true, 0.6), id, false) : BEAST[id] ? forge(drawSpirit(BEAST[id]), id, false) : null;
-    if (t) RATIO.set(name, t.w / t.h); this.things.set(name, x = t && this.real(t));
+    if (t) { RATIO.set(name, t.w / t.h); if (name === 'arm/guns') { const z = pairOf(t); if (z) PAIR.set(name, z); } } this.things.set(name, x = t && this.real(t));
     return x;
   }
   private real(t: Thing): Real {
@@ -203,9 +222,9 @@ export class Lab {
   cast(s: Scene, scale: number, pic?: PicOn, see = 0) {
     const { gl } = this, w = Math.max(8, Math.round(s.w * scale)), h = Math.max(8, Math.round(s.h * scale));
     if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
-    const H = this.buf('main', w, h);
-    this.draw(s, H, scale, true);
-    const G = this.sheetOf(s, w, h);
+    const G = this.page = this.sheetOf(s, w, h), wet = s.wet.length > 0 || s.sea[0] > 0.5, H = this.buf(wet ? 'main2' : 'main', w, h);
+    if (wet) this.water(s, this.buf('main', w, h), H, scale, true); else this.draw(s, H, scale, true);
+    this.page = null;
     // 泛光：一层层缩小，再一层层放大叠回来
     const L: Buf[] = [];
     let from = H;
@@ -231,7 +250,7 @@ export class Lab {
   /** 一张小卡片：画到工作台的 (x, y) 那一块 */
   cell(s: Scene, scale: number, x: number, y: number, o: { dark: boolean; shade: number; loud: number; hole?: number[]; cut?: boolean; edge?: number; tone?: number[]; pic?: PicOn }) {
     const { gl } = this, w = Math.max(4, Math.round(s.w * scale)), h = Math.max(4, Math.round(s.h * scale)), H = this.buf('cell', w, h, true);
-    this.draw(s, H, scale, false);
+    if (s.wet.length || s.sea[0] > 0.5) this.water(s, this.buf('dip', w, h), H, scale, false); else this.draw(s, H, scale, false);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.tex); gl.generateMipmap(gl.TEXTURE_2D);
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, this.cv.height - y - h, w, h);
     const p = this.prog('cell').use(), q = o.hole;
@@ -241,6 +260,18 @@ export class Lab {
     this.square();
     gl.enable(gl.BLEND);
     return [w, h];
+  }
+  /** 这一帧底下那一页（给冰和水折射用） */
+  page: Buf | null = null;
+  /** 有水的一幕：先把别的画好（T），再记下哪儿有多厚的水，最后隔着水看一遍（H） */
+  private water(s: Scene, T: Buf, H: Buf, scale: number, half: boolean) {
+    const { gl } = this, G = this.page, z = half ? 0.5 : 1, q = this.buf(half ? 'wet' : 'wetc', Math.max(4, Math.round(T.w * z)), Math.max(4, Math.round(T.h * z))), dry = s.dry, sun = s.sun;
+    s.dry = []; this.draw(s, T, scale, half); s.dry = dry;
+    this.into(q); gl.blendFunc(gl.ONE, gl.ONE); for (const d of s.wet) d(this, (scale * q.w) / T.w, q); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.into(H); gl.disable(gl.BLEND); const p = this.prog('aqua').use(), grain = this.art('grain');
+    this.noiseTo(p); this.bind(p, 'uH', 1, T.tex); this.bind(p, 'uWt', 2, q.tex); this.bind(p, 'uPg', 3, G ? G.tex : this.noise); this.bind(p, 'uGn', 4, grain ? grain.tex : this.noise);
+    p.v2('uS', H.w, H.h).v4('uSea', s.sea[0] * scale, s.sea[1] * scale, s.sea[2] * scale, s.sea[3]).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W).v3('uL', sun).f('uT', s.t % 100).f('uPk', G ? 1 : 0).f('uAmb', s.amb).f('uGk', grain ? 1 : 0); this.square(); gl.enable(gl.BLEND);
+    for (const d of s.dry) d(this, scale, H);
   }
   private draw(s: Scene, H: Buf, scale: number, half: boolean) {
     const { gl } = this;
@@ -253,5 +284,6 @@ export class Lab {
     for (const d of s.back) d(this, scale, H);
     for (const d of s.main) d(this, scale, H);
     for (const d of s.over) d(this, scale, H);
+    for (const d of s.dry) d(this, scale, H);
   }
 }

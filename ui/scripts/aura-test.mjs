@@ -25,10 +25,10 @@ globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.he
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-aura-')), entry = '\0aura-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')}; export { matte } from ${src('fx/gl/relight.ts')}; export * from ${src('fx/cut.ts')}; export { WINDS } from ${src('fx/gl/winds.ts')}; export { PLAYS } from ${src('fx/gl/plays.ts')}; export { SIGS, sigFor, sigOf, asNamed } from ${src('fx/sig.ts')}; export { blankPlan } from ${src('fx/gl/page.ts')}; export { Scene } from ${src('fx/gl/scene.ts')}; export { castScene, idleScene } from ${src('fx/gl/direct.ts')}; export { cutOut, forge } from ${src('fx/gl/arms.ts')}; export { POSES, between, joints } from ${src('fx/gl/hand.ts')};` : null) }] });
+const bundle = await rolldown({ input: entry, platform: 'node', moduleTypes: { '.webp': 'dataurl' }, transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * from ${src('lib/names.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')}; export { matte } from ${src('fx/gl/relight.ts')}; export * from ${src('fx/cut.ts')}; export { WINDS } from ${src('fx/gl/winds.ts')}; export { PLAYS } from ${src('fx/gl/plays.ts')}; export { SIGS, sigFor, sigOf, asNamed } from ${src('fx/sig.ts')}; export { blankPlan } from ${src('fx/gl/page.ts')}; export { Scene } from ${src('fx/gl/scene.ts')}; export { castScene, idleScene } from ${src('fx/gl/direct.ts')}; export { cutOut, forge } from ${src('fx/gl/arms.ts')}; export { POSES, between, joints } from ${src('fx/gl/hand.ts')};` : null) }] });
 const file = path.join(tmp, 'aura.mjs');
 await bundle.write({ file, format: 'esm' });
-const { SIGS, sigFor, sigOf, asNamed, blankPlan, auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx, matte, cutOf, openAt, WINDS, PLAYS, Scene, castScene, idleScene, cutOut, forge, POSES, between, joints } = await import(pathToFileURL(file).href);
+const { SIGS, sigFor, sigOf, asNamed, blankPlan, auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx, matte, cutOf, openAt, WINDS, PLAYS, Scene, castScene, idleScene, cutOut, forge, POSES, between, joints, calledOn, labelOf, slotOf, anySlot, tidyName, loadFxNames, saveFxNames, NAME_MAX } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -184,8 +184,8 @@ const watch = (run) => {
 const PAIRS = [['bolt', 'whip'], ['light', 'mace'], ['water', 'trident'], ['ice', 'kunai'], ['fire', 'guns'], ['metal', 'claw'], ['earth', 'disc'], ['wind', 'bow'], ['grass', 'scythe']];
 await test('专属大招：元素和兵器都对上才有，只认本事不认名字', () => {
   const own = (x) => ({ profile_facets: { 专属武器: x } });
-  const x = read('雷系术士', '操控雷电。', own('长鞭')); assert.equal(sigFor(x), 'circuit'); assert.match(x.skills[0].name, /·合闸$/);
-  const y = read('光系术士', '操控光。', own('锏')); assert.equal(sigFor(y), 'gaze'); assert.match(y.skills[0].name, /·睁眼$/); assert.ok(y.sat <= 40, '这位的光是冷白的，不是金黄的');
+  const x = read('雷系术士', '操控雷电。', own('长鞭')); assert.equal(sigFor(x), 'circuit'); assert.match(x.skills[0].name, /·雷影$/);
+  const y = read('光系术士', '操控光。', own('锏')); assert.equal(sigFor(y), 'gaze'); assert.match(y.skills[0].name, /·天光$/); assert.ok(y.sat <= 40, '这位的光是冷白的，不是金黄的');
   assert.equal(sigFor(read('雷系术士', '操控雷电。')), null, '没拿兵器就没有'); assert.equal(sigFor(read('雷系术士', '操控雷电。', own('长剑'))), null, '兵器不对也没有');
   assert.equal(new Set(PAIRS.map(([main, weapon]) => sigFor({ main, weapon }))).size, Object.keys(SIGS).length);
   assert.equal(sigOf(x), 'circuit'); assert.equal(sigOf(x, 'sword'), null, '放别的招时不算');
@@ -194,15 +194,35 @@ await test('专属大招：元素和兵器都对上才有，只认本事不认�
   const z = dress(y, 'sea'); assert.equal(z.sat, undefined, '换了封面特效，颜色也跟着换'); assert.equal(sigFor(z), null);
   for (const [k, v] of Object.entries(SIGS)) { assert.ok(v.ms >= 3000 && v.ms <= 5000 && v.pose > 0 && v.pose < 1, k); v.beats.forEach(([t], i) => assert.ok(t > 0 && t < 1 && (!i || t > v.beats[i - 1][0]), k + ' 的震动要一下接一下')); }
 });
+await test('招式的名字：兵器打头的颜色不念，库里的名字不撞车', () => {
+  const own = (x) => ({ profile_facets: { 专属武器: x } }), name = (x) => read('水系术士', '操控水。', own(x)).skills[0].name;
+  assert.equal(name('深蓝色三叉戟'), '三叉戟·潮生'); assert.equal(name('翠绿三叉戟'), '三叉戟·潮生'); assert.equal(name('三叉戟／备用短刀'), '三叉戟·潮生'); assert.equal(name('金刚三叉戟'), '金刚三叉戟·潮生', '不是颜色就别乱删');
+  const all = [...Object.values(CATALOG).map((m) => m.label), ...Object.values(SIGS).map((s) => s.title)]; assert.equal(new Set(all).size, all.length, all.filter((x, i) => all.indexOf(x) !== i).join());
+  for (const s of all) assert.ok([...s].length >= 2 && [...s].length <= 6, s);
+});
+await test('自己改的名字：只在给人看的时候用，认招照旧', () => {
+  const box = new Map(), was = globalThis.localStorage; globalThis.localStorage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => void box.set(k, v) };
+  try {
+    const x = read('雷系术士', '操控雷电。', { profile_facets: { 专属武器: '长鞭' } }), [top] = x.skills, text = { name: '放电', move: 'bolt' }, lib = { name: CATALOG.sea.label, move: 'sea', own: true };
+    assert.equal(calledOn({}, 'c1', top), top.name); assert.equal(calledOn({}, 'c1', text), '放电');
+    const N = { [slotOf('c1', top)]: '长鞭·惊蛰', [slotOf('c1', text)]: '跳闸', [anySlot('sea')]: '大浪' };
+    assert.equal(calledOn(N, 'c1', top), '长鞭·惊蛰'); assert.equal(calledOn(N, 'c1', text), '跳闸'); assert.equal(calledOn(N, 'c2', top), top.name, '别的卡不跟着变');
+    assert.equal(labelOf(N, 'sea'), '大浪'); assert.equal(calledOn(N, 'c1', lib), '大浪', '库里的改了，哪张卡上都跟着变'); assert.equal(calledOn({ ...N, [slotOf('c1', lib)]: '小浪' }, 'c1', lib), '小浪', '这张卡上单独改过的更优先');
+    assert.equal(sigOf(asNamed(x, top.name)), 'circuit', '认招用的是本名');
+    assert.equal(tidyName('  一\n二\u200b 三  '), '一 二 三'); assert.equal([...tidyName('字'.repeat(40))].length, NAME_MAX); assert.equal(tidyName(' \n '), '');
+    assert.ok(saveFxNames('u', N)); assert.deepEqual(loadFxNames('u'), N); assert.deepEqual(loadFxNames('别人'), {});
+    box.set('mi12_u_fxname', '{"a":1,"b":"  ","c":"好"}'); assert.deepEqual(loadFxNames('u'), { c: '好' }); box.set('mi12_u_fxname', '坏的'); assert.deepEqual(loadFxNames('u'), {});
+  } finally { globalThis.localStorage = was; }
+});
 await test('专属大招从头放到尾：有页面、没页面、连着放、手指在划，都接得住', () => {
   const S = Scene.prototype, was = {}, bad = new Set(); let tag = '', count = 0;
   const sick = (v, d = 0) => typeof v === 'number' ? Number.isNaN(v) : d < 4 && v && typeof v === 'object' && !(v instanceof Map) && (ArrayBuffer.isView(v) ? v.some?.(Number.isNaN) : Object.values(v).some((q) => sick(q, d + 1)));
-  for (const k of ['band', 'bits', 'prop', 'glow', 'star', 'wave', 'slabs', 'tufts', 'sheet', 'fur', 'rim', 'hand', 'post', 'lens', 'wire', 'hoop']) if (S[k]) { was[k] = S[k]; S[k] = function (...a) { count++; if (sick(a)) bad.add(`${tag} ${k}`); return was[k].apply(this, a); }; }
+  for (const k of ['band', 'bits', 'prop', 'glow', 'star', 'wave', 'slabs', 'tufts', 'sheet', 'fur', 'rim', 'hand', 'post', 'lens', 'wire', 'hoop', 'solids', 'puffs', 'drops', 'stream', 'spray', 'dust', 'field', 'web', 'gather', 'cube']) if (S[k]) { was[k] = S[k]; S[k] = function (...a) { count++; if (sick(a)) bad.add(`${tag} ${k}`); return was[k].apply(this, a); }; }
   try {
     for (const [main, weapon] of PAIRS) {
       const x = { main, weapon, arm: { kind: weapon }, sub: [], skills: [], hue: 0, leaf: 30 }, sig = sigFor(x);
       for (const [w, h] of [[412, 915], [360, 640], [915, 412]]) for (const [combo, page] of [[1, true], [4, true], [1, false]]) for (let p = 0; p <= 1.0001; p += 0.04) {
-        const s = new Scene(); s.begin(w, h, 5 + p * 4, 0.37); s.plan = page ? { ...blankPlan(w, h), hero: combo > 1 ? [0, 40, w, 240, 0] : null } : null; s.combo = combo; s.beat = combo > 1 ? [0, 0.2, 0.7, 1] : undefined; s.touch = page ? [{ x: 0.1, y: 0, s: 0.1 }, { x: 0.3, y: 0.2, s: 0.6 }] : [];
+        const s = new Scene(); s.begin(w, h, 5 + p * 4, 0.37); s.plan = page ? { ...blankPlan(w, h), hero: combo > 1 ? [0, 40, w, 240, 0] : null } : null; s.combo = combo; s.beat = combo > 1 ? [0, 0.2, 0.7, 1] : undefined; s.touch = page ? [{ x: 0.1, y: 0, s: 0.1 }, { x: 0.3, y: 0.2, s: 0.6 }] : []; s.knock = combo > 1 ? [{ x: -0.3, y: 0.7, s: (p * 5) % 1.3, i: 3 }, { x: 0.4, y: -0.8, s: (p * 9) % 1.3, i: 4 }] : [];
         tag = `${SIGS[sig].title} ${w}×${h} 第${combo}次 ${p.toFixed(2)}`; count = 0;
         castScene(s, x, main, Math.min(1, p), { ms: SIGS[sig].ms }); if (p > 0.05 && p < 0.9) assert.ok(count, tag + ' 什么都没画');
       }
@@ -235,6 +255,14 @@ await test('app 开了一整天，平时的特效也不会越转越快、越绕�
     if (late > now * 2.2 + 1) bad.push(`${id}${kind || ''} 的线从 ${now.toFixed(1)} 绕到了 ${late.toFixed(1)}`);
   }
   assert.deepEqual([...new Set(bad)], []);
+});
+await test('放招时点一下：每一种特效都在手指那儿有反应，点完就散', () => {
+  const S = Scene.prototype, was = {}, bad = new Set(); let n = 0, tag = '';
+  const sick = (v, d = 0) => typeof v === 'number' ? Number.isNaN(v) : d < 4 && v && typeof v === 'object' && !(v instanceof Map) && (ArrayBuffer.isView(v) ? v.some?.(Number.isNaN) : Object.values(v).some((q) => sick(q, d + 1)));
+  for (const k of ['band', 'bits', 'glow', 'star', 'wave', 'web', 'solids', 'puffs', 'drops', 'field', 'hoop', 'dust', 'slabs']) { was[k] = S[k]; S[k] = function (...a) { n++; if (sick(a)) bad.add(`${tag} ${k}`); return was[k].apply(this, a); }; }
+  const draw = (id, kind, s) => { n = 0; tag = id; const b = new Scene(); b.begin(412, 915, 7, 0.37); b.plan = blankPlan(412, 915); b.knock = s === null ? [] : [{ x: 0.2, y: -0.4, s, i: 5 }]; castScene(b, { main: id, sub: [], skills: [], hue: 200, ...(kind && { weapon: kind, arm: { kind } }) }, id, 0.4); return n; };
+  try { for (const id of Object.keys(CATALOG)) { const kind = PAIRS.find((q) => q[0] === id)?.[1], none = draw(id, kind, null); for (const s of [0.02, 0.2, 0.6]) assert.ok(draw(id, kind, s) > none, `${id} 点了没反应 ${s}`); for (const s of [0.9, 1.4, 2]) draw(id, kind, s); assert.equal(draw(id, kind, 30), none, id + ' 点过的还赖着不走'); } } finally { Object.assign(S, was); }
+  assert.deepEqual([...bad], []);
 });
 await test('放招从零走起：刚打开和开了一整天，画出来一个样', () => {
   for (const id of ['bolt', 'void', 'magic', 'galaxy', 'wind']) for (const p of [0.2, 0.36, 0.6]) {

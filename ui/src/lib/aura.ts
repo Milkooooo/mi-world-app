@@ -2,8 +2,8 @@
 // 只有通用的说法对照表，不写死任何具体的人；朋友自己写的角色也能认。认错了可以在档案里手动换（只存在这台手机上）。
 import type { Archive, Character, Row, World } from '../data/types';
 import { hueOf } from '../components/Monogram';
-import { BEASTS, CATALOG as MOVES, WEAPONS, type Aura, type MoveId } from '../fx/catalog';
-import { sigFor, SIGS } from '../fx/sig';
+import { BEASTS, CATALOG as MOVES, WEAPONS, type Aura, type MoveId, type Skill } from '../fx/catalog';
+import { calledSig, sigFor, SIGS, staged } from '../fx/sig';
 import { SKY_NAMES } from '../fx/stars';
 import { alike } from './kin';
 import { rowBy, rowsOf } from './lookup';
@@ -100,6 +100,8 @@ const pick = (text: string, list: [RegExp, string][]) => list.find(([re]) => re.
 const SHARED = new Set<MoveId>(['stage', 'starry', 'cosmo', 'hearth', 'stamp', 'coin', 'book', 'blossom', 'web', 'orbit', 'music', 'film', 'radar', 'rifle', 'guard', 'neon', 'rune', 'fusion', 'mirror']);
 const ANY_HUE = new Set<MoveId>(['stage', 'starry', 'cosmo', 'music', 'neon', 'film']);
 const colour = (id: string, main: MoveId, sky?: string): { hue: number; own?: number } => { if (!SHARED.has(main)) return { hue: MOVES[main].hue }; const near = !ANY_HUE.has(main), own = near ? (MOVES[main].hue + (hueOf(id) % 73) - 36 + 360) % 360 : SIGN_HUE[sky || ''] ?? hueOf(id); return { hue: own, own }; };
+/** 兵器叫什么：打头的颜色不念（青色长弓 → 长弓） */
+const armName = (s: string) => s.split(/[/／、，]/)[0].trim().replace(/^(?:[\u4e00-\u9fff]?[红橙黄绿青蓝紫黑白灰金银粉褐棕]色的?|赤红|血红|翠绿|碧绿|墨绿|湛蓝|冰蓝|漆黑|雪白|银白|金黄|深[红绿蓝紫])(?=[\u4e00-\u9fff]{2})/, '').slice(0, 6) || undefined;
 type Read = Aura & { sure: boolean; power: number; /** 随身兵器的名字 */ arm?: string };
 function read(c: Character): Read {
   const f = facetsOf(c), of = f.media_card?.original_fields || {}, role = String(c.role_label || ''), able = clean(c.abilities), base = clean(c.base_profile);
@@ -114,13 +116,13 @@ function read(c: Character): Read {
   const main = top?.[0] || (sky ? 'cosmo' : 'starry'), floor = el ? 6.5 : Math.max(3.4, (top?.[1] || 0) * 0.28);
   const sub = rank.slice(1).filter(([id, v]) => v >= floor && id !== 'cosmo').map(([id]) => id).slice(0, 2);
   const sure = (s: { name: string }) => +!best(s.name, PEOPLE), skills = skillNames(able).map((name) => ({ name, move: best(name, PEOPLE) || main })).sort((p, q) => sure(p) - sure(q)); // 一看名字就知道是哪一招的排前面
-  return { main, sub, sky, beast: beastWord ? pick(beastWord, BEASTS) : undefined, weapon: pick(armWord || (/狙击|射手|步枪|机枪|榴弹/.test(role + able) && !sky ? role + able : ''), WEAPONS), skills, ...colour(c.id, main, sky), sure: !!top && top[1] >= 3, power: top?.[1] || 0, arm: armWord.split(/[/／、，]/)[0].trim().slice(0, 6) || undefined };
+  return { main, sub, sky, beast: beastWord ? pick(beastWord, BEASTS) : undefined, weapon: pick(armWord || (/狙击|射手|步枪|机枪|榴弹/.test(role + able) && !sky ? role + able : ''), WEAPONS), skills, ...colour(c.id, main, sky), sure: !!top && top[1] >= 3, power: top?.[1] || 0, arm: armName(armWord) };
 }
 
 /** 招式表：封面上那一样的招排最前（翻开时先亮的就是它），认出来的名字在前，主招副招补在后面，每一招都不重样 */
 function finish(x: Aura & { arm?: string }): Aura {
-  const own = sigFor(x), skills = x.arm ? [{ name: x.arm + '·' + (own ? SIGS[own].title : MOVES[x.main].label), move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
-  for (const id of [x.main, ...x.sub]) if (!had.has(id)) { had.add(id); skills.push({ name: MOVES[id].label, move: id }); }
+  const own = sigFor(x), skills: Skill[] = x.arm ? [{ name: x.arm + '·' + (calledSig(x) || MOVES[x.main].label), move: x.main, own: true }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
+  for (const id of [x.main, ...x.sub]) if (!had.has(id)) { had.add(id); skills.push({ name: MOVES[id].label, move: id, own: true }); }
   const tint = own && SIGS[own].tint;
   return { ...x, ...(tint && { hue: tint[0], sat: tint[1] }), skills: skills.sort((p, q) => +(q.move === x.main) - +(p.move === x.main)).slice(0, 6) };
 }
@@ -184,16 +186,16 @@ export const ringOf = (s: string) => { let h = 2166136261; for (let i = 0; i < s
 export function dress(x: Aura, pick?: FxPick | null): Aura | null {
   const w = readPick(pick);
   if (w.main === 'none') return null;
-  if (!w.main && !w.side) return x;
+  if (!w.main && !w.side) return staged(x) ? { ...x, sub: [] } : x;
   const main = w.main || x.main, skills = x.skills.slice();
   if (w.main) {
     let at = w.name ? skills.findIndex((s) => s.move === main && s.name === w.name) : -1;
     if (at < 0) at = skills.findIndex((s) => s.move === main);
-    skills.unshift(...(at < 0 ? [{ name: MOVES[main].label, move: main }] : skills.splice(at, 1)));
+    skills.unshift(...(at < 0 ? [{ name: MOVES[main].label, move: main, own: true }] : skills.splice(at, 1)));
   }
   const side = w.side || undefined, sub = side === 'none' ? [] : side ? [side, ...x.sub].filter((id, i, l) => id !== main && l.indexOf(id) === i) : [x.main, ...x.sub].filter((id) => id !== main);
   const own = SHARED.has(main) ? x.own ?? x.hue : undefined;
-  return { ...x, main, sub: sub.slice(0, 2), skills: skills.slice(0, 6), ...(main !== x.main && { hue: own ?? MOVES[main].hue, sat: undefined, own }) };
+  return { ...x, main, sub: !side && staged({ main, weapon: x.weapon }) ? [] : sub.slice(0, 2), skills: skills.slice(0, 6), ...(main !== x.main && { hue: own ?? MOVES[main].hue, sat: undefined, own }) };
 }
 /** 这张卡现在该用什么特效：自己换过就用换的，没换过就用认出来的；选了“不要”是 null */
 export function wornBy(a: Archive | null, table: string, id: string, picks: Record<string, FxPick>): Aura | null {
