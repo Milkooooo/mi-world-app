@@ -3,6 +3,7 @@ import { BEAST } from '../figures';
 import { out, TAU } from '../kit';
 import { skyOf } from '../stars';
 import { bush, plume } from './arcs';
+import { foxTails } from './fur';
 import { clamp, mixC, seg, turn, type Line, type Scene, type V3 } from './scene';
 
 /* ---------- 星座：一颗颗亮起来，光顺着连线跑 ---------- */
@@ -20,8 +21,8 @@ export function sky(b: Scene, id: string, r: number, q: number, k: number, at: V
 export function beast(b: Scene, kind: string, size: number, q: number, k: number, at: V3 = [0, 0, 0]) {
   if (q <= 0 || k <= 0) return;
   const t = b.t, id = kind === 'ninetail' ? 'fox' : kind;
-// 九尾：不画狐狸的轮廓，只在主人身后展开九条尾巴
-  if (kind === 'ninetail') { tails(b, 9, size, q, k, [at[0], at[1] - size * 0.72, at[2] - 0.12], [2.78, 0.36]); return; }
+  // 九尾：不画狐狸的轮廓，只在主人身后展开九条毛茸茸的真尾巴
+  if (kind === 'ninetail') { foxTails(b, { at: [at[0], at[1] - size * 0.62, at[2] - 0.12], size: size * 1.62, q, k: Math.min(1, k), lit: 1.06, rim: 0.24 + b.core * 0.2, fine: b.full ? 0.9 : b.R < 60 ? 0.3 : 0.55 }); return; }
   if (kind === 'skunk') tails(b, 3, size, q, k, [at[0] + size * 0.46, at[1] - size * 0.24, at[2] - 0.12], [1.2, 1.52]);
   if (kind === 'griffin' || kind === 'wing') wings(b, size * 1.15, out(q), k, [at[0], at[1] + size * 0.08, at[2] - 0.15]);
   if (kind === 'snake' || kind === 'dragon') { serpent(b, size, q, k, kind === 'dragon', at); return; }

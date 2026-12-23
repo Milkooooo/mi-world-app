@@ -17,6 +17,7 @@ import { CATALOG, type Aura } from './catalog';
 import type { PicOn } from './gl/lab';
 import type { Look } from './paint';
 import type { Rub } from './rub';
+import { sigOf } from './sig';
 import type { Hear, Say } from './fx.worker';
 import FxWorker from './fx.worker?worker&inline';
 
@@ -88,14 +89,25 @@ const lent = new Set<string>();
 export function litBy(on: HTMLElement, img: HTMLImageElement | null | undefined, id: string, foot?: [number, number]): PicOn | undefined {
   if (!gpu || !img || !id || !img.complete || !img.naturalWidth || !lab()) return undefined;
   const at = (e: HTMLElement | null) => { let x = 0, y = 0; for (; e; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; } return [x, y]; };
-  const [ax, ay] = at(on), [bx, by] = at(img), w = img.offsetWidth, h = img.offsetHeight, css = getComputedStyle(img), [px, py] = css.objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5)), z = parseFloat(css.scale) || 1;
+  const [ax, ay] = at(on), [bx, by] = at(img); return litAt(img, id, bx - ax, by - ay, img.offsetWidth, img.offsetHeight, foot);
+}
+/** 同上，整屏放招用：按图现在在屏幕上的位置算 */
+export function litOnScreen(img: HTMLImageElement, id: string, foot?: [number, number]): PicOn | undefined {
+  if (!gpu || !id || !img.complete || !img.naturalWidth || !lab()) return undefined;
+  const r = img.getBoundingClientRect(); return litAt(img, id, r.left, r.top, r.width, r.height, foot);
+}
+function litAt(img: HTMLImageElement, id: string, x0: number, y0: number, w: number, h: number, foot?: [number, number]): PicOn | undefined {
+  const css = getComputedStyle(img), [px, py] = css.objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5)), z = parseFloat(css.scale) || 1;
   if (w < 20 || h < 20) return undefined;
   const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * z, W = img.naturalWidth * k, H = img.naturalHeight * k;
   // 先铺满再从对齐的那一点放大，两步合起来还是同一个对齐比例
-  const x = bx - ax + (w - W) * px, y = by - ay + (h - H) * py;
+  const x = x0 + (w - W) * px, y = y0 + (h - H) * py;
   if (!lent.has(id)) { lent.add(id); if (lent.size > 40) lent.delete(lent.values().next().value!); createImageBitmap(img).then((b) => say({ k: 'pic', id, pic: b }, [b]), () => lent.delete(id)); }
   return { id, map: [1 / W, 1 / H, -x / W, -y / H], foot };
 }
+/** 攀在卡边上的那根藤：每翻开一次档案多一片叶子，记在这台手机里 */
+const leaves = (id: string) => { try { return Number(localStorage.getItem('mi_leaf_' + id)) || 0; } catch { return 0; } };
+export function sprout(id: string) { try { localStorage.setItem('mi_leaf_' + id, String(Math.min(999, leaves(id) + 1))); } catch { return; } again((s) => s.key.endsWith(':' + id)); }
 /** 卡片的圆角 */
 const roundOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
 /** 这一页的底色：特效的暗部带一点它，看着才像在同一间屋子里 */
@@ -104,8 +116,9 @@ const artOf = (s: Spot) => (s.el.dataset.as === 'poster' ? s.host.querySelector<
 
 function lookOf(s: Spot): Look | null {
   const { archive: a, fx } = useMi.getState(), [table, id] = s.key.split(':'), as = s.el.dataset.as as FxAs;
-  const aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, fx);
+  let aura = table === 'move' ? { main: id, sub: [], skills: [], hue: CATALOG[id].hue } : wornBy(a, table, id, fx);
   if (!aura) return null;
+  if (sigOf(aura) === 'overgrow') aura = { ...aura, leaf: leaves(id) };
   const w = s.el.offsetWidth, h = s.el.offsetHeight;
   if (w < 20 || h < 20) return null;
   const cover = table === 'characters' ? cardIndex(a).cover.get(id) : undefined, dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), arm = armFor(table, id, aura), base = { w, h, dpr, aura, arm, seed: ringOf(s.key), figure: true, k: 1, tone: night() ? toneOf(256, 0.36) : toneOf(268, 0.3) };

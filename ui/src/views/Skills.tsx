@@ -10,7 +10,9 @@ import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
 import { cardIndex } from '../lib/indexes';
 import { cutOf } from '../fx/cut';
-import { castOn, litBy, onGpu, pokePoster } from '../fx/live';
+import { castOn, dragOn, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
+import { rubbed } from '../fx/rub';
+import { sigOf, SIGS } from '../fx/sig';
 import { splitPage } from '../motion/split';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
@@ -55,7 +57,7 @@ export function Skills({ table, id }: { table: 'characters' | 'worlds'; id: stri
       <div className="skills" role="group" aria-label={table === 'worlds' ? '奇景' : '招式'}>
         <div ref={row} className="skill-row">
           {aura?.skills.map((s, i) => (
-            <button key={s.name + s.move} type="button" className={'skill' + (i ? '' : ' first')} data-skill={s.move} data-feel="ink" style={{ ['--h' as string]: s.move === aura.main ? aura.hue : CATALOG[s.move].hue, ['--s' as string]: (CATALOG[s.move].sat ?? 80) + '%' }} aria-label={'放一招：' + s.name + (i ? '' : '（封面特效）')} onClick={() => cast({ table, id, move: s.move, name: s.name })}>
+            <button key={s.name + s.move} type="button" className={'skill' + (i ? '' : ' first')} data-skill={s.move} data-feel="ink" style={{ ['--h' as string]: s.move === aura.main ? aura.hue : CATALOG[s.move].hue, ['--s' as string]: ((s.move === aura.main && aura.sat) || (CATALOG[s.move].sat ?? 80)) + '%' }} aria-label={'放一招：' + s.name + (i ? '' : '（封面特效）')} onClick={() => cast({ table, id, move: s.move, name: s.name })}>
               <i aria-hidden="true" /><b>{s.name}</b>{!i && aura.skills.length > 1 && <small aria-hidden="true">封面</small>}
             </button>
           ))}
@@ -74,6 +76,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
   const aura = useAura(table, id), full = useMi((s) => s.fxLevel === 'full'), box = useRef<HTMLElement>(null), on = !!aura && full, [tip, setTip] = useState(false);
   useEffect(() => {
     const el = box.current, d = el?.closest('dialog');
+    if (on && sigOf(aura) === 'overgrow') sprout(id);
     if (!on || !el || !d || !moving()) return;
     let stop: (() => void) | null = null, bye: Animation | null = null;
     const end = () => { stop?.(); stop = null; el.replaceChildren(); delete el.dataset.on; };
@@ -104,7 +107,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
 export function PosterTouch({ table, id }: { table: string; id: string }) {
   const ult = useCast(table, id), at = useRef<[number, number, number] | null>(null);
   if (!ult) return null;
-  return <div className="poster-touch" aria-hidden="true" onPointerDown={(e) => { at.current = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; }} onClick={(e) => { const p = at.current; at.current = null; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 9 && e.timeStamp - p[2] < 600) ult.fire(); }} />;
+  return <div className="poster-touch" aria-hidden="true" onPointerDown={(e) => { at.current = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; if (e.isPrimary) knock(); }} onClick={(e) => { const p = at.current; at.current = null; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 9 && e.timeStamp - p[2] < 600) ult.fire(); }} />;
 }
 
 /* ---------- 整屏放招 ---------- */
@@ -113,49 +116,71 @@ export function CastHost() {
   return x ? createPortal(<Cast key={x.n} x={x} />, topModal() || document.body) : null;
 }
 type Casting = NonNullable<ReturnType<typeof useMi.getState>['casting']>;
+/** 连着放：放完八秒之内又放同一个人的，就算接上了 */
+const chain = { id: '', n: 0, at: -1e9 };
+/** 手指在屏幕上敲过的点，留着当拍子用 */
+let knocks: number[] = [];
+const knock = () => { const t = performance.now(); if (t - (knocks.at(-1) ?? -1e9) > 1500) knocks = []; knocks.push(t); if (knocks.length > 9) knocks.shift(); };
+/** 刚敲出来的节奏：至少四下，每两下之间不超过一秒半。0 是第一下，1 是最后一下 */
+const rhythm = () => { const L = knocks; if (L.length < 4 || performance.now() - L.at(-1)! > 4000) return undefined; const a = L[0], d = L.at(-1)! - a; return d > 300 ? L.map((t) => (t - a) / d) : undefined; };
 function Cast({ x }: { x: Casting }) {
   const a = useMi((s) => s.archive), picks = useMi((s) => s.fx), row = rowBy(a, x.table, x.id);
-  const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), [go, setGo] = useState(false);
-  const ms = castMs(x.move), info = CATALOG[x.move], [name, also] = splitName(row ? titleOf(row) : ''), said = x.name || info.label;
+  const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), [go, setGo] = useState(false), info = CATALOG[x.move];
+  // 自己选了“不要特效”也还能在挑特效的面板里试放
+  const aura = useMemo<Aura>(() => wornBy(a, x.table, x.id, picks) || { main: x.move, sub: [], skills: [], hue: info.hue }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** 专属大招：冲着眼前这一页来，手指划过去还能搭把手 */
+  const sig = onGpu() ? sigOf(aura, x.move) : null, own = sig && SIGS[sig];
+  const ms = own ? own.ms : castMs(x.move), [name, also] = splitName(row ? titleOf(row) : ''), said = x.name || info.label;
   useLayoutEffect(() => {
-    const el = box.current!, c = cv.current!, st = useMi.getState();
-    // 自己选了“不要特效”也还能在挑特效的面板里试放
-    const aura = wornBy(st.archive, x.table, x.id, picks) || { main: x.move, sub: [], skills: [], hue: info.hue };
+    const el = box.current!, c = cv.current!;
     const shut = () => { if (useMi.getState().casting?.n === x.n) useMi.getState().cast(null); };
-    try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
     const timers: ReturnType<typeof setTimeout>[] = [], later = (f: () => void, t: number) => timers.push(setTimeout(f, t));
-    const still = !moving(), slit = still || !onGpu() ? null : cutOf(aura, x.move);
+    const still = !moving(), slit = still || !onGpu() || sig ? null : cutOf(aura, x.move), now = performance.now(), d = document.querySelector<HTMLDialogElement>('dialog.record[open]');
+    chain.n = chain.id === x.id && now - chain.at < 8000 ? chain.n + 1 : 1; chain.id = x.id; chain.at = now + ms;
+    const beat = sig === 'stomp' ? rhythm() : undefined;
+    // 先把眼前这一页拓下来，再盖上去。纵览和鉴赏里是立体的画面，拓不了，用几块空框代替
+    const page = sig && !document.querySelector('.space, .cs-table') ? rubbed() : null, art = sig && page && d && d.scrollTop < 60 ? d.querySelector<HTMLImageElement>('.poster img') : null;
+    try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
     let mend: (() => void) | null = null;
     if (slit) el.dataset.slit = '';
-    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move) }, still, (m) => {
+    const foot = art ? art.getBoundingClientRect().bottom : 0;
+    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: chain.n, beat, pic: art ? litOnScreen(art, cardIndex(useMi.getState().archive).cover.get(x.id) || '', [foot - 70, foot]) : undefined }, still, (m) => {
       if (m === 'end') return shut();
       setGo(true);
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }
+      if (own) { for (const [t, how] of own.beats) later(() => buzz(how), ms * t); return; } // 每一下都有出处，画面自己会晃
       if (slit) { later(() => { mend = splitPage(slit, slit.at - 0.004, ms); }, ms * (slit.at - 0.004)); later(() => buzz('thud'), ms * slit.end); }
       // 蓄力：越来越密地轻敲；放出来：沉沉一下，整个画面跟着晃
       for (const t of [0.02, 0.1, 0.17, 0.22, 0.26]) later(() => buzz('tick'), ms * t);
       later(() => { buzz('thud'); for (const part of el.children) part.animate([{ transform: 'none' }, { transform: 'translate3d(-7px, 5px, 0)' }, { transform: 'translate3d(6px, -6px, 0)' }, { transform: 'translate3d(-4px, -3px, 0)' }, { transform: 'translate3d(3px, 2px, 0)' }, { transform: 'none' }], { duration: 420, easing: 'linear', composite: 'add' }); }, ms * 0.31);
       later(() => buzz('tap'), ms * 0.42);
-    });
+    }, page);
     later(shut, ms + 2600); // 后台没动静：别把人关在里面
-    // 点哪儿都是跳过。返回键会先去点弹层的关闭按钮，也算跳过，不关下面的档案
-    const t0 = performance.now(), skip = (e: Event) => { if (e.type === 'click' && performance.now() - t0 < 260) return; /* 松手放招时，浏览器随后补的那一下点击 */ e.preventDefault(); e.stopPropagation(); if (e.type === 'click' || (e as KeyboardEvent).key === 'Escape') shut(); };
-    const quiet = (e: Event) => e.stopPropagation();
-    for (const n of ['pointerdown', 'pointerup', 'touchstart', 'touchmove'] as const) el.addEventListener(n, quiet, { passive: true });
+    // 点一下是跳过；专属大招里，划一下是搭把手，不算跳过。返回键会先去点弹层的关闭按钮，也算跳过，不关下面的档案
+    let from: [number, number] | null = null, drew = -1e9, tick = 0;
+    const t0 = performance.now(), skip = (e: Event) => { const t = performance.now(); if (e.type === 'click' && (t - t0 < 260 || t - drew < 350)) { if (t - drew < 350) { e.preventDefault(); e.stopPropagation(); } return; } /* 松手放招时，浏览器随后补的那一下点击 */ e.preventDefault(); e.stopPropagation(); if (e.type === 'click' || (e as KeyboardEvent).key === 'Escape') { chain.at = t; shut(); } };
+    const touch = (e: Event) => {
+      e.stopPropagation();
+      if (!sig || still || !(e instanceof PointerEvent)) return;
+      if (e.type === 'pointerdown') { from = [e.clientX, e.clientY]; drew = -1e9; knock(); }
+      else if (e.type === 'pointermove' && from) { if (drew < 0 && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 12) return; drew = performance.now(); for (const v of e.getCoalescedEvents?.().slice(-4) || [e]) dragOn(v.clientX, v.clientY); if (drew - tick > 170) { tick = drew; buzz('tick'); } }
+      else if (e.type !== 'pointermove') from = null;
+    };
+    for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove'] as const) el.addEventListener(n, touch, { passive: true });
     document.addEventListener('click', skip, true);
     document.addEventListener('keydown', skip, true);
     return () => { stop(); mend?.(); timers.forEach(clearTimeout); document.removeEventListener('click', skip, true); document.removeEventListener('keydown', skip, true); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const n = [...said].length;
+  const n = [...said].length, hue = own?.tint || [info.hue, info.sat ?? 80];
   return (
-    <div ref={box} className={'cast-all' + (go ? ' go' : '')} popover="manual" data-cast={x.move} style={{ ['--ms' as string]: ms + 'ms', ['--h' as string]: info.hue, ['--s' as string]: (info.sat ?? 80) + '%', ['--n' as string]: Math.max(4, n) }} role="status" aria-label={`${name}：${said}`}>
+    <div ref={box} className={'cast-all' + (go ? ' go' : '')} popover="manual" data-cast={x.move} data-sig={sig || undefined} style={{ ['--ms' as string]: ms + 'ms', ['--h' as string]: hue[0], ['--s' as string]: hue[1] + '%', ['--n' as string]: Math.max(4, n) }} role="status" aria-label={`${name}：${said}`}>
       <canvas ref={cv} aria-hidden="true" />
-      <div className="cast-cut" aria-hidden="true">
+      {own ? <div className="cast-mark" aria-hidden="true"><strong>{[...(said.split('·').at(-1) || own.title)].map((c, i) => <span key={i} style={{ ['--i' as string]: i }}>{c}</span>)}</strong><small>{[...name].slice(0, 8).map((c, i) => <span key={i}>{c}</span>)}</small></div> : <div className="cast-cut" aria-hidden="true">
         <i className="cast-band" />
         {x.table === 'characters' ? <span className="cast-who"><Portrait id={x.id} name={name} size="l" /></span> : row && <span className="cast-who world"><Planet w={row as World} moons={0} /></span>}
         <div className="cast-say"><small>{name}{also ? ' · ' + also : ''}</small><strong>{[...said].map((c, i) => <span key={i} style={{ ['--i' as string]: i }}>{c}</span>)}</strong>{said !== info.label && <em>{info.label}</em>}</div>
-      </div>
+      </div>}
     </div>
   );
 }

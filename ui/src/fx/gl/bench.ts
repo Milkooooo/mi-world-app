@@ -8,7 +8,7 @@ import { out } from '../kit';
 import { Lab, RUB_H, RUB_W } from './lab';
 import { blankPics, blankPlan, type Plan } from './page';
 import type { Rub } from '../rub';
-import { sigOf } from '../sig';
+import { sigOf, SIGS } from '../sig';
 import { castScene, idleScene, paintInk, type Cast } from './direct';
 import { Scene } from './scene';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
@@ -47,7 +47,7 @@ export class Bench {
   /** 把一张卡排好；颜料没齐就返回 false */
   private lay(c: Cel, t: number, still: boolean) {
     const { s } = this, L = c.look, age = still ? 9 : t - c.born, q = still ? -1 : (t - c.poke) / POKE_S, x = this.who(L);
-    s.begin(L.w, L.h, t + L.seed * 97, L.seed); s.need.clear();
+    s.begin(L.w, L.h, t + L.seed * 97, L.seed); s.need.clear(); s.day = !L.dark;
     if (L.at) s.at(...L.at);
     s.dense = clamp((L.w * L.h) / 42000, 0.5, 1.5) * (0.55 + this.q * 0.45);
     if (L.lift) {
@@ -56,6 +56,7 @@ export class Bench {
       auraOut(s, [bw / 2, bh / 2], k, c.path.map((p) => ({ x: p.x - P[0], y: p.y - P[1], t: p.t })), t);
       const d = s.dense; s.dense = d * 0.8; idleScene(s, x, { k: 0.95 * k, figure: false, side: null, poke: q }); s.dense = d;
     } else {
+      s.touch = c.taps.filter((p) => t - p.t < TAP_S).map((p) => { const a = s.on(p.x, p.y); return { x: a[0], y: a[1], s: t - p.t }; });
       idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
       if (c.taps.length) { c.taps = c.taps.filter((p) => t - p.t < TAP_S); paintInk(s, L.aura.main, x); sparks(s, c.taps, t); }
     }
@@ -117,7 +118,7 @@ export class Bench {
   }
   private stage(o: Show, x: Cast, p: number, sec: number) {
     const { s } = this;
-    s.begin(o.w, o.h, sec + o.seed * 97, o.seed);
+    s.begin(o.w, o.h, sec + o.seed * 97, o.seed); s.day = false;
     s.at(...(o.at || ([o.w / 2, o.h * (o.w > o.h ? 0.46 : 0.4), Math.min(o.w * 0.4, o.h * 0.27)] as [number, number, number])));
     s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
     s.plan = this.plan; s.fake = this.fake; s.combo = o.combo || 0; s.beat = o.beat; s.touch = [];
@@ -125,7 +126,7 @@ export class Bench {
     castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
   }
   /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
-  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5 }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); }
+  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); for (const lite of sigOf(l.aura) ? [true, false] : [false]) for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5, lite }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); }
   /** on：go 开演、end 散场。返回的函数用来叫停 */
   cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void, page?: Rub): () => void {
     const g = cv.getContext('bitmaprenderer')!, { lab, s } = this, x = this.who(o as unknown as Look), need = new Set<string>(AFTER);
@@ -146,7 +147,7 @@ export class Bench {
       if (!t0) {
         if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : o.lite ? 2600 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 实在等不到：入场招就算了
         t0 = now; on('go');
-        if (still) { show(0.46, 3); return; }
+        if (still) { const g = !o.lite && sigOf(o.aura, o.move); show(g ? SIGS[g].pose : 0.46, 3); return; }
       } else {
         slow = slow * 0.72 + (now - last) * 0.28;
         // 掉帧了：放粗一档，粒子也少撒一点

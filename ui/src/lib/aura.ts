@@ -3,6 +3,7 @@
 import type { Archive, Character, Row, World } from '../data/types';
 import { hueOf } from '../components/Monogram';
 import { BEASTS, CATALOG as MOVES, WEAPONS, type Aura, type MoveId } from '../fx/catalog';
+import { sigOf, SIGS } from '../fx/sig';
 import { SKY_NAMES } from '../fx/stars';
 import { alike } from './kin';
 import { rowBy, rowsOf } from './lookup';
@@ -118,9 +119,10 @@ function read(c: Character): Read {
 
 /** 招式表：封面上那一样的招排最前（翻开时先亮的就是它），认出来的名字在前，主招副招补在后面，每一招都不重样 */
 function finish(x: Aura & { arm?: string }): Aura {
-  const skills = x.arm ? [{ name: x.arm + '·' + MOVES[x.main].label, move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
+  const own = sigOf(x), skills = x.arm ? [{ name: x.arm + '·' + (own ? SIGS[own].title : MOVES[x.main].label), move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
   for (const id of [x.main, ...x.sub]) if (!had.has(id)) { had.add(id); skills.push({ name: MOVES[id].label, move: id }); }
-  return { ...x, skills: skills.sort((p, q) => +(q.move === x.main) - +(p.move === x.main)).slice(0, 6) };
+  const tint = own && SIGS[own].tint;
+  return { ...x, ...(tint && { hue: tint[0], sat: tint[1] }), skills: skills.sort((p, q) => +(q.move === x.main) - +(p.move === x.main)).slice(0, 6) };
 }
 
 /* ---------- 自己换的（只存这台手机） ---------- */
@@ -191,7 +193,7 @@ export function dress(x: Aura, pick?: FxPick | null): Aura | null {
   }
   const side = w.side || undefined, sub = side === 'none' ? [] : side ? [side, ...x.sub].filter((id, i, l) => id !== main && l.indexOf(id) === i) : [x.main, ...x.sub].filter((id) => id !== main);
   const own = SHARED.has(main) ? x.own ?? x.hue : undefined;
-  return { ...x, main, sub: sub.slice(0, 2), skills: skills.slice(0, 6), ...(main !== x.main && { hue: own ?? MOVES[main].hue, own }) };
+  return { ...x, main, sub: sub.slice(0, 2), skills: skills.slice(0, 6), ...(main !== x.main && { hue: own ?? MOVES[main].hue, sat: undefined, own }) };
 }
 /** 这张卡现在该用什么特效：自己换过就用换的，没换过就用认出来的；选了“不要”是 null */
 export function wornBy(a: Archive | null, table: string, id: string, picks: Record<string, FxPick>): Aura | null {

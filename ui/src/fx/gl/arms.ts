@@ -193,11 +193,11 @@ export function drawSpirit(d: string, detail = true, z = 1): ImageData {
 /* ---------- 怎么打光 ---------- */
 export const PROP_VS = `layout(location=0) in vec2 a;uniform vec2 uO,uS,uZ;uniform float uR,uCam,uPad;uniform vec3 uPos;uniform mat3 uM;out vec2 u;out vec3 wp;
 void main(){vec2 q=a*uPad;u=vec2(q.x*.5+.5,.5-q.y*.5);vec3 P=uM*vec3(q*uZ,0.)+uPos;wp=P;float z=uCam/max(uCam-P.z,.12);gl_Position=vec4((uO+P.xy*z*uR)/uS*2.-1.,0.,1.);}`;
-export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh,uInk,uCrop;out vec4 o;
+export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh,uInk,uCrop,uOut;out vec4 o;
 float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
 void main(){vec2 v=clamp(u,0.,1.);
-if(uHalo>0.){float a=0.;for(int i=0;i<12;i++){float t=float(i)*2.39996,r=sqrt((float(i)+.5)/12.)*.105;vec2 q=u+vec2(cos(t),sin(t))*r*vec2(1.3,1.);if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.)a+=textureLod(uIm,q,3.2).a;}a/=12.;float fl=.72+.5*n1(vec2(u.x*5.,u.y*7.+uT*1.6))*1.1;o=vec4((cA*a*1.5+mix(cA,cW,.5)*pow(a,3.)*1.5)*fl*uHalo*uK,0.);return;}
-if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)discard;if((uCrop<0.?u.x<-uCrop:u.x>uCrop)&&abs(u.y-.5)<.462)discard;vec4 t=texture(uIm,v);if(t.a<.01)discard;vec4 n=texture(uNo,v);float nz=n1(u*vec2(9.,13.))*.62+n1(u*vec2(31.,41.))*.38;float burn=0.;
+if(uHalo>0.){float a=0.;for(int i=0;i<12;i++){float t=float(i)*2.39996,r=sqrt((float(i)+.5)/12.)*.105;vec2 q=u+vec2(cos(t),sin(t))*r*vec2(1.3,1.);if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<uOut)a+=textureLod(uIm,q,3.2).a;}a/=12.;float fl=.72+.5*n1(vec2(u.x*5.,u.y*7.+uT*1.6))*1.1;o=vec4((cA*a*1.5+mix(cA,cW,.5)*pow(a,3.)*1.5)*fl*uHalo*uK,0.);return;}
+if(u.x<0.||u.x>1.||u.y<0.||u.y>uOut)discard;if((uCrop<0.?u.x<-uCrop:u.x>uCrop)&&abs(u.y-.5)<.462)discard;vec4 t=texture(uIm,v);if(t.a<.01)discard;vec4 n=texture(uNo,v);float nz=n1(u*vec2(9.,13.))*.62+n1(u*vec2(31.,41.))*.38;float burn=0.;
 if(uDis>0.){float th=uDis*1.25-.12;if(nz<th)discard;burn=smoothstep(th+.16,th,nz);}
 if(uGh>0.){o=vec4(mix(cA,cW,.4)*t.a*uGh*uK,0.);return;}
 vec3 N=normalize(uM*vec3(n.xy*2.-1.,.75)),L=normalize(uL-wp),V=normalize(vec3(0.,0.,3.2)-wp),H=normalize(L+V);float df=max(dot(N,L),0.),sp=pow(max(dot(N,H),0.),46.),fr=pow(1.-max(dot(N,V),0.),2.6);float e=pow(1.-n.w,2.2);vec3 b=t.rgb;
@@ -205,7 +205,7 @@ if(uSpirit>.5){float fl=n1(vec2(u.x*4.,u.y*4.+uT*.7))*.6+n1(vec2(u.x*11.,u.y*11.
 b*=uTone;vec3 R=reflect(-V,N);float env=smoothstep(-.3,.7,R.y)*.5+.5*pow(.5+.5*sin(R.x*5.+R.y*3.+uT*.6),6.);
 float K=1.-uInk;vec3 c=b*(.24+1.25*df+.32*env)+b*b*uEm*2.2+(cW*.75+.25)*sp*mix(2.6,.8,uInk)+cA*(fr*mix(.8,.12,uInk)+e*uRim*1.5*K)+mix(cA,cW,.5)*e*uRim*.5*K;
 /* 黑的兵器：身子是黑的，只在边上勾一线光 */c*=1.-.35*uInk;c+=mix(cA,cW,.3)*pow(e,6.)*uRim*1.1*uInk;
-float sw=exp(-sq((u.y+u.x*.35-uSweep)*8.5));c+=(cW*.9+b*.8)*sw*(.35+1.5*n.z)*(1.-.72*uInk);c+=mix(cB,cW,burn)*burn*5.;c=mix(c,cW*3.2,uFl*(1.-.75*uInk));o=vec4(c*uK,uK)*t.a;}`;
+float sw=exp(-sq((u.y+u.x*.35-uSweep)*8.5));c+=(cW*.9+b*.8)*sw*(.35+1.5*n.z)*(1.-.72*uInk);c+=mix(cB,cW,burn)*burn*5.;c=mix(c,cW*3.2,uFl*(1.-.75*uInk));if(uOut<1.)c+=mix(cA,cW,.5)*1.6*exp(-(uOut-u.y)*70.);o=vec4(c*uK,uK)*t.a;}`;
 
 /** 带子：光丝、水流、龙身、长鞭、火尾巴、藤条。顶点由外面排好 */
 export const BAND_VS = `layout(location=0) in vec4 a;layout(location=1) in vec2 b;uniform vec2 uO,uS;uniform float uR;out vec2 v;out vec2 k;void main(){v=a.zw;k=b;gl_Position=vec4((uO+a.xy*uR)/uS*2.-1.,0.,1.);}`;

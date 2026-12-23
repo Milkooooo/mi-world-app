@@ -20,7 +20,7 @@ function way(P: [number, number][], n: number): [number, number][] {
 const SOIL: V3 = [0.93, 0.66, 0.24];
 const SAND: V3 = [1, 0.86, 0.52];
 /** 应力线：像音浪，平时几乎是平的，一踩就从中间鼓起来 */
-const hum = (f: number, t: number, e: number) => Math.sin(f * Math.PI) * e * (0.055 * Math.sin(f * 44 - t * 21) + 0.05 * Math.sin(f * 71 + t * 15) * Math.sin(f * 9 + t * 3) + 0.03 * Math.sin(f * 127 - t * 33)) + 0.004 * Math.sin(f * 30 + t * 2);
+export const hum = (f: number, t: number, e: number) => Math.sin(f * Math.PI) * e * (0.055 * Math.sin(f * 44 - t * 21) + 0.05 * Math.sin(f * 71 + t * 15) * Math.sin(f * 9 + t * 3) + 0.03 * Math.sin(f * 127 - t * 33)) + 0.004 * Math.sin(f * 30 + t * 2);
 /** 砖一块块落回去的拍子。平时六拍；你在屏幕上敲过节奏，就按你的来 */
 export const falls = (beat?: number[]) => (beat && beat.length > 2 ? beat.slice(0, 8).map((v) => 0.635 + 0.205 * v) : [0.635, 0.676, 0.717, 0.758, 0.799, 0.84]);
 export const stomp: Play = {
