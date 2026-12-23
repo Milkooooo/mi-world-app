@@ -211,6 +211,7 @@ if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(n
 
 if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
+  window.__go = 0; new MutationObserver(() => { const on = !!document.querySelector('.cast-all.go'); if (on !== !!window.__go) window.__go = on ? performance.now() : 0; }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   window.__said = []; const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast|drag|knock)$/.test(m.k)) window.__said.push({ page: m.page?.plan && { blocks: m.page.plan.blocks, hero: m.page.plan.hero, lines: m.page.plan.lines.length, ok: !!(m.page.pic?.width && m.page.map?.width) }, combo: m.show?.combo, k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush, x: m.x, y: m.y }); return post.call(this, m, ...rest); };
 });
@@ -1739,7 +1740,8 @@ check('走的是显卡那套', await until(() => document.documentElement.datase
 await page.click('.page.active [data-char="c04"]'); await page.waitForSelector('dialog.record[open] .skill');
 await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await settle(500);
 // 点一下换一招：轮到另一招时先让它过去，再点
-const skip = async () => { await until(() => document.querySelector('.cast-all.go .cast-skip'), null, 4000); const at = await page.evaluate(() => { const r = document.querySelector('.cast-skip')?.getBoundingClientRect(); return r && [r.left + r.width / 2, r.top + r.height / 2]; }); if (at) await page.touchscreen.tap(at[0], at[1]); const ok = await until(() => !document.querySelector('.cast-all'), null, 1500); await settle(420); return ok; };
+// 慢机器上，等手指点下去，这一招可能已经自己放完了：快放完的就等它收场，别点到底下去
+const skip = async () => { await until(() => document.querySelector('.cast-all.go .cast-skip'), null, 4000); const at = await page.evaluate(() => { const el = document.querySelector('.cast-skip'), r = el?.getBoundingClientRect(), late = !window.__go || performance.now() - window.__go > parseFloat(el.closest('.cast-all').style.getPropertyValue('--ms')) * 0.7; return r && !late && [r.left + r.width / 2, r.top + r.height / 2]; }); if (at) await page.touchscreen.tap(at[0], at[1]); const ok = await until(() => !document.querySelector('.cast-all'), null, at ? 1500 : 9000); await settle(420); return ok; };
 const sigGo = async (press) => { for (let i = 0; i < 5; i++) { await press(); if (!(await until(() => document.querySelector('.cast-all.go'), null, 20000))) continue; if (await page.evaluate(() => document.querySelector('.cast-all')?.dataset.sig === 'circuit')) return true; await skip(); } return false; };
 const sent = async () => (await said('cast')).at(-1);
 return { said, casting, tap, skip, sigGo, sent };
@@ -1765,9 +1767,16 @@ await back(); await settle(500); await back(); await until(() => !document.query
 /* ---------- 点着玩、彩蛋、自己改招名 ---------- */
 PARTS.egg = async () => {
 const { said, casting, skip, sigGo } = await sigKit(), first = () => page.click('dialog.record .skill >> nth=0');
-await sigGo(first); const spot = await page.evaluate(() => { const r = document.querySelector('.cast-skip').getBoundingClientRect(), p = document.querySelector('.cast-pips').getBoundingClientRect(); return { ok: r.width >= 44 && r.height >= 44 && r.right <= innerWidth && r.bottom <= innerHeight && p.right <= r.left && p.left >= 0, tip: document.querySelector('.cast-pips').textContent }; });
-check('有单独的「跳过」，够大、不出屏；写明白了怎么看彩蛋', spot.ok && /三下/.test(spot.tip), JSON.stringify(spot));
+let spot; for (let i = 0; i < 3 && !spot; i++) { await sigGo(first); spot = await page.evaluate(() => { if (!document.querySelector('.cast-skip')) return null; const r = document.querySelector('.cast-skip').getBoundingClientRect(), p = document.querySelector('.cast-pips').getBoundingClientRect(); return { ok: r.width >= 44 && r.height >= 44 && r.right <= innerWidth && r.bottom <= innerHeight && p.right <= r.left && p.left >= 0, tip: document.querySelector('.cast-pips').textContent }; }); }
+check('有单独的「跳过」，够大、不出屏；写明白了怎么看彩蛋', spot?.ok && /三下/.test(spot.tip), JSON.stringify(spot));
 check('点「跳过」就收，底下的档案没被误碰', (await skip()) && (await dialogs()) === 1);
+// 档案里头的空隙：左右两条边、段落之间。点了不该关，点在面板外头才关
+const gaps = await page.evaluate(() => { const d = document.querySelector('dialog.record[open]'), r = d.getBoundingClientRect(), out = []; for (let y = r.top + 160; y < Math.min(r.bottom, innerHeight) - 30 && out.length < 3; y += 30) for (let x = r.left + 3; x < r.right; x += 6) if (document.elementFromPoint(x, y) === d) { out.push([x, y]); break; } return out; });
+for (const at of gaps) { await page.touchscreen.tap(...at); await settle(120); } await settle(400);
+check('点在档案的空隙上，不会把档案关掉', gaps.length > 0 && (await dialogs()) === 1, JSON.stringify(gaps));
+// 按下去和抬起来之间页面挪了一点：浏览器会把这一下算到整个面板头上，也不能当成“点在外头”
+{ const b = await page.locator('dialog.record .skill >> nth=0').boundingBox(), to = await page.evaluate(() => { const r = document.querySelector('dialog.record .dhead').getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; }); await page.mouse.move(b.x + 20, b.y + 10); await page.mouse.down(); await page.mouse.move(...to); await page.mouse.up(); await settle(700); }
+check('按下和抬起不在同一处，也不会把档案关掉', (await dialogs()) === 1);
 await sigGo(first); await page.evaluate(() => { window.__said.length = 0; }); await settle(260);
 for (const at of [[200, 640], [120, 500], [280, 420]]) await page.touchscreen.tap(...at);
 check('点哪儿，哪儿有反应，招不会没', (await until(() => window.__said.some((m) => m.k === 'knock' && Math.abs(m.x - 200) < 3 && Math.abs(m.y - 640) < 3), null, 2000)) && (await casting()), JSON.stringify(await said('knock')).slice(0, 200));
@@ -1788,10 +1797,11 @@ check('放招时的大字写新名字，长了会缩小，不出屏；还是 TA 
 await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .dress-bar'); await page.click('.dress-bar button'); await page.locator('.dress .fxcell').first().click(); await page.click('.dress-name .dress-egg >> nth=1');
 check('随时能用回原来的', !!(await until(() => document.querySelector('.dress-slots b').textContent === '长鞭·雷影', null, 2000)), (await texts('.dress-slots b')).join());
 await back(); await until(() => !document.querySelector('dialog.dress[open]')); await calm();
-await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
+await until(() => !document.querySelector('.toast .toast-in'), null, 6000); await page.touchscreen.tap(180, await page.evaluate(() => document.querySelector('dialog.record[open]').getBoundingClientRect().top / 2));
+check('点在档案外头，照样能关', await until(() => !document.querySelector('dialog[open]'))); await calm();
 };
 
-try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ')); await shot('m4-crash-' + PART); }
+try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ') + ' ｜当时：' + await page.evaluate(() => JSON.stringify({ 弹层: [...document.querySelectorAll('dialog')].map((d) => `${d.className}${d.open ? '开' : '关'}`), 页: document.querySelector('.page.active')?.id, 招: document.querySelector('.cast-all')?.className, 特效: document.documentElement.dataset.miFx, 提示: [...document.querySelectorAll('.toast .toast-in')].map((t) => t.textContent), 开了: Math.round(performance.now()) })).catch(() => '页面没了')); await shot('m4-crash-' + PART); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');

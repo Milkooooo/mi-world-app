@@ -125,8 +125,11 @@ const rhythm = (L: number[]) => { const d = L.at(-1)! - L[0], u = d > 160 ? L.ma
 let beatOf: number[] | undefined;
 /** 看过几次彩蛋了：前两次把话写明白，之后只留三个小点 */
 const eggs = () => { try { return Number(localStorage.getItem(HINT)) || 0; } catch { return 9; } };
-/** 收场之后的一小会儿，手指还在点的那几下不算数，免得误碰到底下的东西 */
-function hush() { const no = (e: Event) => { if (e.isTrusted) { e.preventDefault(); e.stopPropagation(); } }; document.addEventListener('click', no, true); setTimeout(() => document.removeEventListener('click', no, true), 380); }
+/** 收场之后的一小会儿，手指还在点的那几下不算数，免得误碰到底下的东西（只管 r 这一块的话，别处照常能点）。照手指落下的时刻算，手机卡住了也不会漏 */
+function hush(r?: DOMRect) {
+  const end = performance.now() + 380, no = (e: Event) => { const { clientX: x, clientY: y } = e as MouseEvent; if (e.isTrusted && e.timeStamp < end && (!r || (x > r.left - 14 && x < r.right + 14 && y > r.top - 14 && y < r.bottom + 14))) { e.preventDefault(); e.stopPropagation(); } };
+  document.addEventListener('click', no, true); setTimeout(() => document.removeEventListener('click', no, true), 1500);
+}
 function Cast({ x }: { x: Casting }) {
   const a = useMi((s) => s.archive), picks = useMi((s) => s.fx), names = useMi((s) => s.fxNames), row = rowBy(a, x.table, x.id);
   const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), [go, setGo] = useState(false), [pips, setPips] = useState(0), info = CATALOG[x.move];
@@ -141,7 +144,12 @@ function Cast({ x }: { x: Casting }) {
   const said = calledOn(names, x.id, aura.skills.find((s) => s.move === x.move && s.name === x.name) || { name: x.name || info.label, move: x.move });
   useLayoutEffect(() => {
     const el = box.current!, c = cv.current!;
-    const mine_ = () => useMi.getState().casting?.n === x.n, shut = () => { if (mine_()) { useMi.getState().cast(null); if (knocked.length && performance.now() - knocked.at(-1)! < 700) hush(); } };
+    const mine_ = () => useMi.getState().casting?.n === x.n, shut = () => {
+      if (!mine_()) return;
+      // 正要点「跳过」，它自己先放完了：这一下不能漏到底下的档案上。刚才还在连点的，哪儿都不算
+      const r = knocked.length && performance.now() - knocked.at(-1)! < 700 ? undefined : el.querySelector('.cast-skip')?.getBoundingClientRect();
+      useMi.getState().cast(null); hush(r);
+    };
     /** 点过的那几下 */
     let knocked: number[] = [], won = false;
     const timers: ReturnType<typeof setTimeout>[] = [], later = (f: () => void, t: number) => timers.push(setTimeout(f, t));
@@ -172,7 +180,7 @@ function Cast({ x }: { x: Casting }) {
     const skip = (e: Event) => {
       const t = performance.now(), key = e.type === 'keydown'; if (key && (e as KeyboardEvent).key !== 'Escape') return;
       e.preventDefault(); e.stopPropagation();
-      if (key || !e.isTrusted || (e.target as Element).closest?.('.cast-skip')) { buzz('tick'); shut(); if (!key && e.isTrusted) hush(); return; }
+      if (key || !e.isTrusted || (e.target as Element).closest?.('.cast-skip')) { buzz('tick'); shut(); return; }
       if (still) { shut(); hush(); return; } // 关了动效，就是一张画：点一下收走
       if (t - t0 < 200 || t - drew < 350) return; // 松手放招时浏览器补的那一下点击、刚划完抬手的那一下，都不算点
       const { clientX, clientY } = e as MouseEvent; knockOn(clientX, clientY); buzz(knocked.length ? 'tap' : 'tick');

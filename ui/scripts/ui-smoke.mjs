@@ -483,7 +483,7 @@ await settle(400);
 d = await dlg();
 check('从星图打开人物档案', d?.title === '角色1', JSON.stringify(d?.title));
 // 按住顶部小横条往下拖，面板收起
-const grab = await page.evaluate(() => { const r = [...document.querySelectorAll('dialog[open] .grab')].pop()?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+const grab = await page.evaluate(() => { const r = [...document.querySelectorAll('dialog[open] > .grab')].pop()?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
 if (grab) {
   await page.mouse.move(grab.x, grab.y);
   await page.mouse.down();

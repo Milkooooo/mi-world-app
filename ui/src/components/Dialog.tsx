@@ -18,6 +18,9 @@ type Props = {
 
 const CLOSE_MS = 190;
 
+/** 真点在面板外头才算：面板自己的边和段落之间的空隙也会报成“点在弹层上”，那儿一碰就关太容易误触 */
+const outside = (d: HTMLElement, e: { clientX: number; clientY: number }) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+
 export function Dialog({ open, onClose, title, children, wide, closeLabel = '关闭', closeText = '×', head, className, exit, onGone, onReady }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const y = useMotionValue(0);
@@ -70,7 +73,7 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
       style={{ y }} drag="y" dragListener={false} dragControls={drag} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.85 }} dragMomentum={false} onDragStart={() => still(true)}
       onDragEnd={onDragEnd}
       onCancel={(e) => { if (e.target !== e.currentTarget) return; /* 里面选文件点了取消，不是要关面板 */ e.preventDefault(); onClose(); }}
-      onClick={(e) => { if (e.target === e.currentTarget && Math.abs(y.get()) < 2) onClose(); /* 刚拽完松手也会补一下点击，那不算点在外面 */ }}>
+      onClick={(e) => { if (e.target === e.currentTarget && Math.abs(y.get()) < 2 && outside(e.currentTarget, e)) onClose(); /* 刚拽完松手也会补一下点击，那不算点在外面 */ }}>
       <div className="grab" aria-hidden="true" onPointerDown={startDrag}><span /></div>
       <button type="button" className={'close' + (closeText === '‹' ? ' back' : '')} aria-label={closeLabel} onClick={onClose}>{closeText}</button>
       <div className="dhead" onPointerDown={startDrag}>{head ?? <div className="dtitle">{title}</div>}</div>
