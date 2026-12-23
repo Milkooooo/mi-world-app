@@ -3,7 +3,7 @@ import { creep, flash, snaps, tree } from './arcs';
 import { clamp, hue, hump, mixC, mulC, seg, turn, type Line, type Scene, type V3 } from './scene';
 import { back, inn, io, out, TAU } from '../kit';
 
-export type Play = { idle(b: Scene): void; hit(b: Scene, q: number): void; /** 蓄力时脚下的法阵有几个角；0：不要 */ seal?: number; /** 炸开那一下、中间那团光留几成（不写就是全亮） */ calm?: number };
+export type Play = { idle(b: Scene): void; hit(b: Scene, q: number): void; /** 蓄力时脚下的法阵有几个角；0：不要 */ seal?: number; /** 炸开那一下、中间那团光留几成（不写就是全亮） */ calm?: number; /** 起手有自己的一套动作 */ wind?(b: Scene, c: number): void; /** 不要那些通用的聚光、光球、星芒 */ bare?: boolean };
 const WHT: V3 = [1, 1, 1];
 /** 一条绕着轴往上盘的路 */
 export const coil = (n: number, t: number, o: { r: (f: number) => number; y: (f: number) => number; turns: number; flat?: number; ph?: number }): V3[] => Array.from({ length: n }, (_, i) => { const f = i / (n - 1), a = f * TAU * o.turns + t + (o.ph || 0), r = o.r(f); return [Math.cos(a) * r, o.y(f) + Math.sin(a) * r * (o.flat ?? 0.22), Math.sin(a) * r * 0.8]; });
@@ -47,6 +47,8 @@ export const ELEMENTAL: Record<string, Play> = {
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.6, 0.98), wide = Math.min(b.ex * 0.86, 1.9), P: V3[] = Array.from({ length: 11 }, (_, i) => { const a = i * 2.399 + 0.6 + b.r(i, 81) * 0.5, r = 0.35 + 0.65 * Math.sqrt((i + 0.6) / 11); return [Math.cos(a) * r * wide, Math.sin(a) * r * wide * 0.95 - 0.12, (b.r(i, 82) - 0.5) * 0.9]; }), L: Line[] = [], over = 0.46 * b.dur, go = 0.05;
       const link = (a: V3, z: V3, t0: number, id: number, k: number, fork: number, w = 0.06) => { const e = s - t0; if (e < 0) return; const last = Math.max(0, s - over), hum = 0.16 * f * (0.6 + 0.4 * Math.sin(b.t * 23 + id * 3)) * Math.exp(-last * 5), v = (e < go ? 0.45 : flash(e - go, id) + hum) * k + (s > over ? flash(s - over - 0.02 * (id % 4), id + 1) * k : 0); if (v > 0.015) L.push(...tree(b, a, z, id, { g: e / go, k: v, fork, w, amp: 0.17 })); };
+      // 天上的和地上的碰上了：一道通天的主闪，跟着才往四面跳
+      if (!b.whip) { link([0.25, b.up + 0.2, 0], [0, 0, 0], 0, 190, 1.2, 9, 0.11); link([0, 0, 0], [-0.15, -b.down - 0.2, 0], 0, 191, 1.2, 7, 0.11); }
       for (let i = 0; i < 3; i++) link([0, 0, 0], P[i], 0.012 * i, 200 + i, 1, 5, 0.075);
       for (let i = 3; i < P.length; i++) { let n = 0, d = 9; for (let j = 0; j < i; j++) { const l = Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1]); if (l < d) { d = l; n = j; } } link(P[n], P[i], 0.07 + i * 0.034, 220 + i, 0.9, 3); if (i % 2) link(P[i - 2], P[i], 0.13 + i * 0.036, 260 + i, 0.55, 2); }
       // 过载：每个点都往外放
@@ -135,7 +137,7 @@ export const ELEMENTAL: Record<string, Play> = {
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.66, 1), g = out(seg(q, 0, 0.4));
       b.field('sea', { k: Math.min(1, g * 1.4) * f, g: 0.9, x: [-b.down + 0.5 + 1.0 * hump(q, 0, 0.35, 1), 0.95] });
-      for (let i = 0; i < 4; i++) { const P = coil(64, b.t * 3.2 + i, { r: (x) => (0.35 + 0.95 * x) * g, y: (x) => -1.6 + x * 3.6 * g, turns: 1.5, ph: i * TAU / 4, flat: 0.32 }); b.band(P, { wide: (x) => (0.24 + 0.1 * (i % 2)) * Math.sin(Math.min(1, x * 1.06) * Math.PI) ** 0.5, mat: 1, k: f, seed: i }); }
+      for (let i = 0; i < 4; i++) { const P = coil(64, b.t * 3.2 + i, { r: (x) => (0.35 + 0.95 * x) * g, y: (x) => -1.6 + x * 3.6 * g, turns: 1.5, ph: i * TAU / 4, flat: 0.32 }); b.band(P, { wide: (x) => (0.24 + 0.1 * (i % 2)) * Math.sin(Math.min(1, x * 1.06) * Math.PI) ** 0.5, mat: 1, k: f * seg(g, 0.08, 0.4), seed: i }); }
       b.bits({ n: 900, way: 'burst', age: s, life: 1.9, at: [0, -0.9, 0], dir: [0, 1, 0], cone: 0.62, v: [1.6, 6.6], drag: 0.9, grav: 4.6, size: [0.012, 0.05], long: 0.9, br: 1.9 }).bits({ n: 70, way: 'burst', age: s, life: 2, at: [0, -0.9, 0], dir: [0, 1, 0], cone: 0.6, v: [1.4, 5], drag: 0.8, grav: 4.2, spr: 'drop', size: [0.03, 0.09], br: 1.7, solid: true, fout: 0.5 });
       b.bits({ n: 50, way: 'burst', spr: 'bubble', age: s - 0.2, life: 2.2, v: [0.4, 2.2], grav: -0.6, turb: 0.4, size: [0.04, 0.17], br: 1.1 }).field('mist', { k: 0.55 * f, x: [1.3, 0.8, 0.3, 0], g: 0.8 });
       b.wave(seg(q, 0, 0.45), 3, { w: 0.4, push: 0.075 }).wave(seg(q, 0.1, 0.6), 3.2, { flat: 0.24, at: [0, -1.2], w: 0.25 }).wave(seg(q, 0.25, 0.8), 3.2, { flat: 0.24, at: [0, -1.2], w: 0.2, k: 0.7 });
@@ -180,7 +182,7 @@ export const ELEMENTAL: Record<string, Play> = {
     },
     hit(b, q) {
       const s = b.s, grow = back(seg(q, 0, 0.16)), broke = seg(q, 0.42, 0.5), f = 1 - seg(q, 0.72, 1), s2 = (q - 0.42) * b.dur;
-      if (broke < 1) b.field('ice', { k: 1.05 * (1 - broke), g: 0.4 + grow * 1.65, x: [13, 0.2] });
+      if (broke < 1) b.field('ice', { k: 0.78 * (1 - broke), g: 0.4 + grow * 1.65, x: [13, 0.2] });
       b.field('flake', { k: 0.8 * f * seg(q, 0.02, 0.2), g: out(seg(q, 0.02, 0.4)), x: [2.5, b.t * 0.12] }).field('mist', { k: 0.75 * f, x: [1.2, 0.8, 0.26, 0.12], g: 0.6 });
       b.wave(seg(q, 0, 0.3), 3, { w: 0.2 }).wave(seg(q, 0.42, 0.75), 3.4, { w: 0.25, push: 0.08 });
       b.spray(s, { n: 800, v: 4.2, life: 1.2, grav: 0.4 });
@@ -198,7 +200,7 @@ export const ELEMENTAL: Record<string, Play> = {
     hit(b, q) {
       const s = b.s, f = 1 - seg(q, 0.66, 1), g = out(seg(q, 0, 0.4));
       b.field('moon', { k: f, g: 1.1, x: [0.9 + 0.8 * g, 0, 0.25, -0.5 + q] }).field('mist', { k: 0.9 * f, x: [1.1, 1, 0.3, 0.3], at: [0, -0.9], g: 0.5 });
-      for (let i = 0; i < 5; i++) b.band(coil(50, b.t * 2.4 + i * 1.3, { r: (x) => 0.4 + 1.5 * x * g, y: (x) => -1.5 + x * 2.9 * g, turns: 1.1, ph: i * TAU / 5, flat: 0.3 }), { wide: (x) => 0.13 * Math.sin(x * Math.PI) ** 0.6, mat: 1, k: f, seed: i, a: b.A, b: mulC(b.A, 0.4) });
+      for (let i = 0; i < 5; i++) b.band(coil(50, b.t * 2.4 + i * 1.3, { r: (x) => 0.4 + 1.5 * x * g, y: (x) => -1.5 + x * 2.9 * g, turns: 1.1, ph: i * TAU / 5, flat: 0.3 }), { wide: (x) => 0.13 * Math.sin(x * Math.PI) ** 0.6, mat: 1, k: f * seg(g, 0.08, 0.4), seed: i, a: b.A, b: mulC(b.A, 0.4) });
       b.bits({ n: 130, way: 'burst', age: s, life: 2.3, v: [1.4, 5], drag: 1.1, turb: 0.8, freq: 1.2, spr: 'bat', solid: true, size: [0.06, 0.24], flip: 9, br: 0.75, fout: 0.5, c: [b.A, mulC(b.A, 0.4), mulC(b.A, 0.2)] });
       b.spray(s, { n: 1300, v: 4.4, grav: 0.3, life: 1.8, turb: 0.3 }).wave(seg(q, 0, 0.42), 3.2, { w: 0.35 }).bits({ n: 60, way: 'burst', age: s, life: 2, v: [1, 4], grav: 1.6, spr: 'drop', size: [0.03, 0.09], solid: true, br: 1.2 });
       b.post.rays = 0.7 * f;

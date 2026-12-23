@@ -9,7 +9,10 @@ export type Thing = {
   nrm: Uint8Array<ArrayBuffer>;
   /** 从身上取的一把点：粒子就往这些地方聚 */
   pts: Float32Array<ArrayBuffer>; cols: Uint8Array<ArrayBuffer>; n: number;
+  /** 画在兵器上的星芒：不是器身，是光。中心和每一道的尖（-1…1，y 朝上） */ glint?: Glint;
+  /** 有多黑：黑色的兵器不能打得发紫发白，要靠边上一线光显出来 */ ink?: number;
 };
+export type Glint = { x: number; y: number; tips: [number, number][] };
 export const PTS_W = 64, PTS_H = 40;
 const max3 = (a: number, b: number, c: number) => (a > b ? (a > c ? a : c) : b > c ? b : c);
 
@@ -56,6 +59,48 @@ export function cutOut(im: ImageData): ImageData | null {
   return left < n * 0.012 || left > n * 0.8 ? null : new ImageData(d, w, h);
 }
 
+/** 护手上画的那种交叉星芒：器身处处有黑描边，光没有，又细又斜，从中间射向四角。认出来就从身上摘掉，换成真的光 */
+function takeGlint(d: Uint8ClampedArray, A: Float32Array, w: number, h: number): Glint | undefined {
+  const n = w * h, lum = (i: number) => d[i * 4] * 0.3 + d[i * 4 + 1] * 0.6 + d[i * 4 + 2] * 0.1, soft = (i: number) => A[i] > 0.3 && lum(i) > 34 && lum(i) < 225;
+  // 刃有多宽：看最常见的那个宽度
+  let mid = 0, m = 0; const wide: number[] = [];
+  for (let y = 0; y < h; y++) { let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.5) { if (l < 0) l = x; r = x; } if (l >= 0) { wide.push(r - l); mid += (l + r) / 2; m++; } }
+  if (m < 40) return;
+  mid /= m; const half = [...wide].sort((a, b) => a - b)[m >> 1] / 2, seen = new Uint8Array(n), q = new Int32Array(n), arms: { px: number[]; tip: number; foot: number }[] = [];
+  for (let s = 0; s < n; s++) {
+    if (seen[s] || !soft(s) || Math.abs((s % w) - mid) < half * 1.25) continue;
+    let a = 0, b = 0, tip = s, foot = s; q[b++] = s; seen[s] = 1;
+    while (a < b) {
+      const i = q[a++], x = i % w, y = (i / w) | 0;
+      if (Math.abs(x - mid) > Math.abs((tip % w) - mid)) tip = i; if (Math.abs(x - mid) < Math.abs((foot % w) - mid)) foot = i;
+      for (let oy = -1; oy < 2; oy++) for (let ox = -1; ox < 2; ox++) { const X = x + ox, Y = y + oy, j = Y * w + X; if (X < 0 || Y < 0 || X >= w || Y >= h || seen[j]) continue; if (Math.abs(X - mid) < half * 1.25 || !soft(j)) continue; seen[j] = 1; q[b++] = j; }
+    }
+    const L = Math.hypot((tip % w) - (foot % w), ((tip / w) | 0) - ((foot / w) | 0)), slope = Math.abs(((tip / w) | 0) - ((foot / w) | 0)) / Math.max(1, Math.abs((tip % w) - (foot % w)));
+    // 伸到外头的那半截有没有黑描边：器身有，光没有
+    const far = (Math.abs((tip % w) - mid) + Math.abs((foot % w) - mid)) / 2; let out = 0, ink = 0;
+    for (let k = 0; k < b; k++) { const i = q[k]; if (Math.abs((i % w) - mid) < far) continue; out++; for (const o of [1, -1, w, -w]) if (A[i + o] > 0.6 && lum(i + o) < 22) { ink++; break; } }
+    if (L > half * 1.1 && b / L < L * 0.3 && slope > 0.25 && slope < 3 && ink < out * 0.25) arms.push({ px: Array.from(q.subarray(0, b)), tip, foot });
+  }
+  // 起码左右都有、上下都有，而且都指向同一个中心
+  const at = (i: number): [number, number] => [i % w, (i / w) | 0];
+  if (arms.length < 3) return;
+  let cx = 0, cy = 0, c = 0;
+  for (let i = 0; i < arms.length; i++) for (let j = i + 1; j < arms.length; j++) { const [ax, ay] = at(arms[i].tip), [bx, by] = at(arms[i].foot), [ex, ey] = at(arms[j].tip), [fx, fy] = at(arms[j].foot), ux = bx - ax, uy = by - ay, vx = fx - ex, vy = fy - ey, k = ux * vy - uy * vx; if (Math.abs(k) < Math.hypot(ux, uy) * Math.hypot(vx, vy) * 0.35) continue; const t = ((ex - ax) * vy - (ey - ay) * vx) / k; cx += ax + ux * t; cy += ay + uy * t; c++; }
+  if (!c) return;
+  cx /= c; cy /= c;
+  const good = arms.filter(({ tip, foot }) => { const [ax, ay] = at(tip), [bx, by] = at(foot), l = Math.hypot(bx - ax, by - ay); return Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / l < half * 0.9; }), quad = new Set(good.map(({ tip }) => (at(tip)[0] > cx ? 1 : 0) + (at(tip)[1] > cy ? 2 : 0)));
+  if (quad.size < 3 || Math.abs(cx - mid) > half) return;
+  // 沿着每一道摘：底下压着护手的地方补回黑的，悬在外头的地方变透明
+  const dark = (i: number) => A[i] > 0.6 && lum(i) < 22, hit: number[] = [], arm = new Uint8Array(n);
+  for (const { tip } of good) {
+    const [tx, ty] = at(tip), L = Math.hypot(tx - cx, ty - cy), ux = (tx - cx) / L, uy = (ty - cy) / L;
+    for (let y = Math.max(0, Math.floor(Math.min(cy, ty)) - 8); y < Math.min(h, Math.max(cy, ty) + 9); y++) for (let x = Math.max(0, Math.floor(Math.min(cx, tx)) - 8); x < Math.min(w, Math.max(cx, tx) + 9); x++) { const i = y * w + x, l = (x - cx) * ux + (y - cy) * uy, o = Math.abs((x - cx) * uy - (y - cy) * ux); if (l < 0 || l > L + 7 || o > half * 0.42 * (1 - (l / L) * 0.55) + 3.5 || A[i] <= 0.02 || dark(i)) continue; if (Math.abs(x - mid) > half * 1.1) { hit.push(i); arm[i] = 1; } else { const j = i * 4, m = max3(d[j], d[j + 1], d[j + 2]), v = m + max3(-d[j], -d[j + 1], -d[j + 2]); if (m > 70 && v < m * 0.4) { d[j] = 27; d[j + 1] = 24; d[j + 2] = 34; } } }
+  }
+  const under = hit.filter((i) => { const see = (o: number) => { for (let k = 1; k < half * 1.3; k++) { const j = i + o * k; if (j < 0 || j >= n) return false; if (!arm[j]) return A[j] > 0.6; } return false; }; const u = see(-w), v = see(w); return (u && v) || ((u || v) && see(-1) && see(1)); }), keep = new Set(under);
+  for (const i of hit) { const j = i * 4; if (keep.has(i)) { d[j] = 27; d[j + 1] = 24; d[j + 2] = 34; d[j + 3] = 255; A[i] = 1; } else { d[j + 3] = 0; A[i] = 0; } }
+  return { x: (cx / w) * 2 - 1, y: 1 - (cy / h) * 2, tips: good.map(({ tip }) => [((tip % w) / w) * 2 - 1, 1 - (((tip / w) | 0) / h) * 2]) };
+}
+
 /** 裁到正好、转正（刃朝上）、算朝向、取点 */
 export function forge(im: ImageData, kind: string, solid = true): Thing | null {
   const { width: W, height: H, data: s } = im;
@@ -70,6 +115,9 @@ export function forge(im: ImageData, kind: string, solid = true): Thing | null {
   if (/sword|mace|kunai|foil/.test(kind)) { let best = 0, at = 0; for (let y = y0; y <= y1; y++) { if (y < 0 || y >= H) continue; let c = 0; for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) if (s[(y * W + x) * 4 + 3] > 120) c++; if (c > best) { best = c; at = y; } } flip = at - y0 < y1 - at; }
   const rgba = new Uint8ClampedArray(n * 4), A = new Float32Array(n), D = new Float32Array(n);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const sx = flip ? x1 - x : x0 + x, sy = flip ? y1 - y : y0 + y, i = y * w + x; if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue; const j = (sy * W + sx) * 4; for (let k = 0; k < 4; k++) rgba[i * 4 + k] = s[j + k]; A[i] = s[j + 3] / 255; }
+  const glint = /sword|foil/.test(kind) ? takeGlint(rgba, A, w, h) : undefined;
+  // 剑脊旁边那道白边和纸一样白，抠图时常被当成底漏掉一截：同一行两条边中间补回亮边
+  if (/sword|foil/.test(kind)) { const wide: number[] = [], ends: [number, number][] = []; for (let y = 0; y < h; y++) { let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.6) { if (l < 0) l = x; r = x; } ends.push([l, r]); if (l >= 0) wide.push(r - l); } const usual = wide.sort((a, b) => a - b)[wide.length >> 1] || 0; ends.forEach(([l, r], y) => { if (l >= 0 && r - l < usual * 1.35) for (let x = l; x <= r; x++) { const i = y * w + x, a = A[i]; if (a < 0.9) { for (let k = 0; k < 3; k++) rgba[i * 4 + k] = rgba[i * 4 + k] * a + [236, 231, 246][k] * (1 - a); rgba[i * 4 + 3] = 255; A[i] = 1; } } }); }
   // 锏身是一节节空心线条画的：描边细，抠图容易从缝里漏进去。同一行两条边之间补成实心
   if (kind === 'mace' && h > w * 2.5) for (let y = 0; y < h; y++) {
     let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.12) { if (l < 0) l = x; r = x; }
@@ -93,7 +141,8 @@ export function forge(im: ImageData, kind: string, solid = true): Thing | null {
   const rnd = () => { r ^= r << 13; r ^= r >>> 17; r ^= r << 5; return (r >>> 0) / 4294967296; };
   for (let t = 0; t < 260000 && got < PTS_W * PTS_H; t++) { const i = Math.floor(rnd() * n), e = D[i]; if (A[i] < 0.5 || (e > 3.5 && rnd() > 0.34)) continue; pts.set([(((i % w) + rnd()) / w) * 2 - 1, 1 - ((((i / w) | 0) + rnd()) / h) * 2, e / R, rnd()], got * 4); cols.set([rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2], 255], got * 4); got++; }
   if (got < 60) return null;
-  return { w, h, rgba, nrm, pts, cols, n: got };
+  let sum = 0, all = 0; for (let i = 0; i < n; i += 3) if (A[i] > 0.7) { all++; if (lum(i) < 0.24) sum++; }
+  return { w, h, rgba, nrm, pts, cols, n: got, glint, ink: solid ? Math.max(0, Math.min(1, (sum / Math.max(1, all) - 0.3) / 0.25)) : 0 };
 }
 
 /* ---------- 没有参考图时用的兵器 ---------- */
@@ -104,6 +153,8 @@ const FACES: Record<string, [string, string | [string, string]][]> = {
   sword: [['M0 -1L.085 -.86L.085 .42L0 .42Z', ['#fff', '#8b93a8']], ['M0 -1L-.085 -.86L-.085 .42L0 .42Z', ['#c9d0e2', '#5b6279']], ['M-.022 -.8L.022 -.8L.022 .4L-.022 .4Z', '#edf1ff'], ['M-.36 .38C-.2 .46 -.12 .42 0 .4C.12 .42 .2 .46 .36 .38L.4 .47C.2 .56 .1 .52 0 .54C-.1 .52 -.2 .56 -.4 .47Z', ['#ffe9a8', '#8a5c1c']], ['M-.045 .53L.045 .53L.04 .86L-.04 .86Z', ['#6d4a2a', '#2c1a10']], ['M0 .84L.075 .92L0 1L-.075 .92Z', ['#fff0b8', '#9a6a20']]],
   // 锏：一节一节的四棱锏身，没有刃；棱在正中间，两面一明一暗
   mace: [['M0 -1L.052 -.9L.056 -.86L0 -.84Z', ['#fff', '#d9d2c2']], ['M0 -1L-.052 -.9L-.056 -.86L0 -.84Z', ['#e9e2d2', '#a69a84']], ...Array.from({ length: 9 }, (_, i): [string, string | [string, string]][] => { const y = -0.845 + i * 0.128, b = y + 0.118; return [[`M0 ${y}L.05 ${y + 0.014}L.056 ${b}L0 ${b}Z`, ['#fffdf4', '#ddd4c0']], [`M0 ${y}L-.05 ${y + 0.014}L-.056 ${b}L0 ${b}Z`, ['#e4dcca', '#a3977f']]]; }).flat(), ['M-.085 .3L.085 .3L.07 .36L.075 .46L-.075 .46L-.07 .36Z', ['#fbeec9', '#a68a56']], ['M-.15 .45L.15 .45L.11 .52L-.11 .52Z', ['#fff3cf', '#8f7040']], ['M-.05 .52L.05 .52L.05 .84L-.05 .84Z', ['#efe0bd', '#8d7349']], ['M-.066 .58L.066 .58L.066 .605L-.066 .605ZM-.066 .67L.066 .67L.066 .695L-.066 .695ZM-.066 .76L.066 .76L.066 .785L-.066 .785Z', '#fff2cc'], ['M-.08 .84L.08 .84L.05 .9L0 1L-.05 .9Z', ['#fff0c8', '#98784a']]],
+  // 长鞭的柄：黑的，几道金箍，尾巴上嵌一颗紫晶（鞭身是另外画的）
+  grip: [['M-.15 -.72L.15 -.72L.19 .5L-.19 .5Z', ['#34303f', '#0b0911']], ['M-.13 -.5L.17 -.38L.175 -.28L-.135 -.4ZM-.15 -.18L.18 -.06L.182 .04L-.155 -.08ZM-.165 .14L.185 .26L.187 .36L-.17 .24Z', '#4b4560'], ['M-.2 -.84L.2 -.84L.22 -.7L-.22 -.7Z', ['#ffe39a', '#8a5c1c']], ['M-.12 -1L.12 -1L.2 -.84L-.2 -.84Z', ['#5b5470', '#14101c']], ['M-.24 .48L.24 .48L.21 .6L-.21 .6Z', ['#ffe39a', '#8a5c1c']], ['M0 .58L.2 .74L0 1.02L-.2 .74Z', ['#e6c8ff', '#5a1fb0']], ['M0 .58L.07 .74L0 1.02L-.07 .74Z', '#fbf0ff']],
   foil: [['M0 -1L.02 -.9L.03 .46L-.03 .46L-.02 -.9Z', ['#fff', '#8f98ac']], ['M-.24 .5C-.24 .32 .24 .32 .24 .5C.16 .6 -.16 .6 -.24 .5Z', ['#fff6d8', '#7a6a48']], ['M-.04 .56L.04 .56L.035 .92L-.035 .92Z', ['#494e60', '#14161f']], ['M.18 .54C.34 .66 .24 .86 .03 .9L.02 .86C.18 .82 .26 .68 .14 .56Z', '#cfd4e2'], ['M-.07 .9L.07 .9L.05 1L-.05 1Z', '#e6d49b']],
   scythe: [['M.26 -.78L.33 -.76L-.02 1L-.09 .99Z', ['#6f7386', '#23252f']], ['M.4 -.9C-.1 -1.08 -.72 -.86 -.98 -.22C-.66 -.56 -.22 -.66 .3 -.6Z', ['#fff', '#6d7488']], ['M.4 -.9C-.1 -1.08 -.72 -.86 -.98 -.22C-.7 -.7 -.2 -.86 .34 -.74Z', ['#dfe6f5', '#99a2b6']], ['M.3 -.92L.52 -.98L.42 -.72L.62 -.58L.3 -.56Z', ['#aab0c2', '#3a3d4b']], ['M.05 -.02L.2 .02L.18 .1L.03 .06Z', '#c8b98a']],
   trident: [['M-.035 -.3L.035 -.3L.035 .92L-.035 .92Z', ['#7f8fb0', '#26304a']], ['M0 -1L.075 -.8L.05 -.3L-.05 -.3L-.075 -.8Z', ['#fff', '#7f97c4']], ['M.4 -.86L.46 -.62C.46 -.3 .2 -.22 0 -.24L0 -.33C.16 -.32 .33 -.4 .33 -.62Z', ['#eaf2ff', '#6d84b2']], ['M-.4 -.86L-.46 -.62C-.46 -.3 -.2 -.22 0 -.24L0 -.33C-.16 -.32 -.33 -.4 -.33 -.62Z', ['#cfdcf5', '#5a6f9c']], ['M-.1 -.3L.1 -.3L.06 -.12L-.06 -.12Z', '#e8d79e'], ['M0 .9L.06 .94L0 1L-.06 .94Z', '#e8d79e']],
@@ -136,7 +187,7 @@ export function drawSpirit(d: string, detail = true, z = 1): ImageData {
 /* ---------- 怎么打光 ---------- */
 export const PROP_VS = `layout(location=0) in vec2 a;uniform vec2 uO,uS,uZ;uniform float uR,uCam,uPad;uniform vec3 uPos;uniform mat3 uM;out vec2 u;out vec3 wp;
 void main(){vec2 q=a*uPad;u=vec2(q.x*.5+.5,.5-q.y*.5);vec3 P=uM*vec3(q*uZ,0.)+uPos;wp=P;float z=uCam/max(uCam-P.z,.12);gl_Position=vec4((uO+P.xy*z*uR)/uS*2.-1.,0.,1.);}`;
-export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh;out vec4 o;
+export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh,uInk;out vec4 o;
 float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
 void main(){vec2 v=clamp(u,0.,1.);
 if(uHalo>0.){float a=0.;for(int i=0;i<12;i++){float t=float(i)*2.39996,r=sqrt((float(i)+.5)/12.)*.105;vec2 q=u+vec2(cos(t),sin(t))*r*vec2(1.3,1.);if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.)a+=textureLod(uIm,q,3.2).a;}a/=12.;float fl=.72+.5*n1(vec2(u.x*5.,u.y*7.+uT*1.6))*1.1;o=vec4((cA*a*1.5+mix(cA,cW,.5)*pow(a,3.)*1.5)*fl*uHalo*uK,0.);return;}
@@ -146,8 +197,9 @@ if(uGh>0.){o=vec4(mix(cA,cW,.4)*t.a*uGh*uK,0.);return;}
 vec3 N=normalize(uM*vec3(n.xy*2.-1.,.75)),L=normalize(uL-wp),V=normalize(vec3(0.,0.,3.2)-wp),H=normalize(L+V);float df=max(dot(N,L),0.),sp=pow(max(dot(N,H),0.),46.),fr=pow(1.-max(dot(N,V),0.),2.6);float e=pow(1.-n.w,2.2);vec3 b=t.rgb;
 if(uSpirit>.5){float fl=n1(vec2(u.x*4.,u.y*4.+uT*.7))*.6+n1(vec2(u.x*11.,u.y*11.+uT*1.2))*.4,fur=n1(vec2(u.x*30.+fl*3.,u.y*9.-uT*.5));float ln=smoothstep(.55,.95,b.r),lt=max(0.,dot(N,L)),ed=pow(1.-n.w,3.);vec3 c=mix(cA,cB,fl)*(.10+.95*fl*fl+.35*lt)*(.35+.65*fur)*(.5+.5*n.w)+mix(cA,cW,.5)*(ln*.34*(.35+fl)+ed*(.25+1.1*lt))+cW*burn*4.;c*=.75+uEm;float gone=smoothstep(1.,.5,u.y+(fl-.5)*.55);o=vec4(c*t.a*uK*gone,.2*t.a*uK*gone);return;}
 b*=uTone;vec3 R=reflect(-V,N);float env=smoothstep(-.3,.7,R.y)*.5+.5*pow(.5+.5*sin(R.x*5.+R.y*3.+uT*.6),6.);
-vec3 c=b*(.24+1.25*df+.32*env)+b*b*uEm*2.2+(cW*.75+.25)*sp*2.6+cA*(fr*.8+e*uRim*1.5)+mix(cA,cW,.5)*e*uRim*.5;
-float sw=exp(-sq((u.y+u.x*.35-uSweep)*8.5));c+=(cW*.9+b*.8)*sw*(.35+1.5*n.z);c+=mix(cB,cW,burn)*burn*5.;c=mix(c,cW*3.2,uFl);o=vec4(c*uK,uK)*t.a;}`;
+float K=1.-uInk;vec3 c=b*(.24+1.25*df+.32*env)+b*b*uEm*2.2+(cW*.75+.25)*sp*mix(2.6,.8,uInk)+cA*(fr*mix(.8,.12,uInk)+e*uRim*1.5*K)+mix(cA,cW,.5)*e*uRim*.5*K;
+/* 黑的兵器：身子是黑的，只在边上勾一线光 */c*=1.-.35*uInk;c+=mix(cA,cW,.3)*pow(e,6.)*uRim*1.1*uInk;
+float sw=exp(-sq((u.y+u.x*.35-uSweep)*8.5));c+=(cW*.9+b*.8)*sw*(.35+1.5*n.z)*(1.-.72*uInk);c+=mix(cB,cW,burn)*burn*5.;c=mix(c,cW*3.2,uFl*(1.-.75*uInk));o=vec4(c*uK,uK)*t.a;}`;
 
 /** 带子：光丝、水流、龙身、长鞭、火尾巴、藤条。顶点由外面排好 */
 export const BAND_VS = `layout(location=0) in vec4 a;layout(location=1) in vec2 b;uniform vec2 uO,uS;uniform float uR;out vec2 v;out vec2 k;void main(){v=a.zw;k=b;gl_Position=vec4((uO+a.xy*uR)/uS*2.-1.,0.,1.);}`;

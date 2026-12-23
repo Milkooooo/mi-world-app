@@ -15,15 +15,21 @@ vec3 tone(vec3 x){x=max(x,0.)*.82;float m=max(x.r,max(x.g,x.b))+1e-4;vec3 k=x/m*
 vec3 warm(vec3 c){float w=smoothstep(0.,.12,c.r-c.b)*smoothstep(-.12,.04,c.r-c.g);c.g*=1.-.26*w*(1.-smoothstep(.12,.85,c.g));return c;}
 float rnd(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}`;
 /** 整屏放招的最后一步 */
-export const FINAL_FS = TONE + LIT + `in vec2 uv;flat in float eye;uniform sampler2D uH,uB,uY,uN,uAv;uniform float uSee;uniform vec2 uS,uC;uniform vec4 uW[4];uniform float uCh,uHeat,uBl,uRa,uEx,uDim,uFl,uT,uGr;uniform vec3 uTint,uFlC;out vec4 o;
+export const FINAL_FS = TONE + LIT + `in vec2 uv;flat in float eye;uniform sampler2D uH,uB,uY,uN,uAv;uniform float uSee;uniform vec2 uS,uC;uniform vec4 uW[4];uniform float uCh,uHeat,uBl,uRa,uEx,uDim,uFl,uT,uGr;uniform vec3 uTint,uFlC,uSA,uSB;uniform vec4 uCa,uCb,uLe;uniform float uMb;out vec4 o;
+float nz(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
+/* 缝里的另一片空间：几层星星一层比一层远，中间翻着暗色的云 */
+vec3 space(vec2 q){vec3 c=vec3(.004,.003,.012);float m=nz(q*3.+uT*.05)*.55+nz(q*7.+vec2(uT*.09,-uT*.06))*.3+nz(q*15.)*.15,m2=nz(q*4.+vec2(9.,uT*.07));c+=mix(uSA*.55,uSB*.4,m2)*m*m*m*m*1.5;for(float i=0.;i<4.;i++){float z=fract(i*.25+uT*.13);vec2 g=q*(26.-22.*z)+i*17.3,k=floor(g),e=fract(g)-.5;float h=rnd(k),r=length(e-(vec2(rnd(k+3.1),rnd(k+7.7))-.5)*.6);c+=mix(uSB,vec3(1.),.75)*step(.72,h)*exp(-r*r*260.)*sin(z*3.14)*(1.+3.*h);}return c;}
 void main(){vec2 u=uv,as=vec2(uS.x/uS.y,1.);
-for(int i=0;i<4;i++){if(uW[i].w<=0.)continue;vec2 d=(uv-uW[i].xy)*as;float l=length(d)+1e-4,w=(l-uW[i].z)/.055;u-=d/l/as*exp(-w*w)*uW[i].w*(w<0.?1.:.7);}
+/* 镜头推近、歪一下、甩一下 */{float a=cos(uLe.y),b=sin(uLe.y);vec2 z=(uv-uC)*as;u=uC+vec2(z.x*a-z.y*b,z.x*b+z.y*a)/as*uLe.x+uLe.zw;}
+/* 被划开了：页面那两半由界面去挪，这里管缝里和刀口上的光 */float cg=0.,cd_=9.,cl=0.;if(uCb.w>0.){vec2 z=(uv-uCa.xy)*as;cl=dot(z,uCa.zw);cd_=dot(z,vec2(-uCa.w,uCa.z));float ho=uCb.x;cg=smoothstep(.0015,-.0015,abs(cd_)-ho)*step(.0004,ho);}
+float ws=0.;for(int i=0;i<4;i++)ws+=abs(uW[i].w);for(int i=0;i<4;i++){if(uW[i].w==0.)continue;vec2 d=(uv-uW[i].xy)*as;float l=length(d)+1e-4,g=max(.055,ws*1.25+.02),w=(l-uW[i].z)/g;u-=d/l/as*exp(-w*w)*uW[i].w*(w<0.?1.:.7)*smoothstep(0.,g,l);}
 if(uHeat>0.){vec2 z=uv*vec2(11.,8.)+vec2(0.,-uT*3.4),zi=floor(z),zf=fract(z);zf=zf*zf*zf*(zf*(zf*6.-15.)+10.);vec4 n=texture(uN,(zi+zf+.5)/256.);u+=(n.rg-.5)*uHeat*.03;}
-vec2 cd=(u-uC)*uCh;vec3 c=vec3(texture(uH,u+cd).r,texture(uH,u).g,texture(uH,u-cd).b);float cov=texture(uH,u).a;
+vec2 cd=(u-uC)*uCh;vec3 c=vec3(texture(uH,u+cd).r,texture(uH,u).g,texture(uH,u-cd).b);if(uMb>.001){vec3 m=c;float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=1;i<12;i++)m+=min(texture(uH,u-(u-uC)*uMb*(float(i)-j)/11.).rgb,vec3(8.));c=m/12.;}float cov=texture(uH,u).a;
 if(!(c.r+c.g+c.b<999.))c=vec3(0.);vec3 irr=texture(uB,u).rgb*uBl*.8+texture(uAv,uv).rgb*.5;irr/=1.+lum(irr)*.8;vec2 px=vec2(uv.x,1.-uv.y)*uS;
 float man=0.;if(uPk>0.){vec2 e=vec2(.05,.05*as.x);vec2 ld=dirOf(vec2(lum(texture(uAv,uv+vec2(e.x,0.)).rgb)-lum(texture(uAv,uv-vec2(e.x,0.)).rgb),lum(texture(uAv,uv-vec2(0.,e.y)).rgb)-lum(texture(uAv,uv+vec2(0.,e.y)).rgb)));vec4 z=onPic(px,irr,ld);float hot=smoothstep(2.5,6.,max(c.r,max(c.g,c.b)));man=z.a*(1.-.3*hot);c=mix(c,c/(1.+lum(c)*1.4)*.05,man)+z.rgb;cov*=1.-man;}
 c+=(vec3(texture(uB,u+cd*1.6).r,texture(uB,u).g,texture(uB,u-cd*1.6).b)*uBl+texture(uY,uv).rgb*uRa)*(1.-man*.82);
-float r=length((uv-uC)*as);c+=uTint*(1.-smoothstep(.0,1.05,r))*uDim;c*=uEx*eye;c=warm(tone(c));c=mix(c,uFlC,uFl*exp(-r*3.6));c*=1.-.5*smoothstep(.4,1.05,r)*uDim;c+=(rnd(uv*uS+uT)-.5)*uGr;
+float r=length((uv-uC)*as);c+=uTint*(1.-smoothstep(.0,1.05,r))*uDim;c*=uEx*eye;
+if(uCb.w>0.){float e=abs(abs(cd_)-uCb.x),run=smoothstep(uCb.z+.02,uCb.z-.05,cl),j=nz(vec2(cl*40.,uT*9.));vec2 z=(uv-uCa.xy)*as;c=mix(c,space(z*1.2+uCa.zw*uCb.y*2.)*(1.-.5*smoothstep(.6,1.,abs(cd_)/max(uCb.x,1e-3)))+c*.7,cg);c+=(mix(uSB,vec3(1.),.8)*exp(-e*(900.-300.*j))*3.2+mix(uSA,vec3(1.),.25)*exp(-e*90.)*(.5+.5*j)+uSA*exp(-e*22.)*.22)*uCb.w*run;cov=max(cov,cg);}c=warm(tone(c));c=mix(c,uFlC,uFl*exp(-r*3.6));c*=1.-.5*smoothstep(.4,1.05,r)*uDim;c+=(rnd(uv*uS+uT)-.5)*uGr;
 /* 底下的页面也被照亮：越靠近光，压暗得越少 */float d_=uDim*(1.-uSee*clamp(lum(irr)*1.6,0.,1.));float a=max(d_,max(clamp(cov,0.,1.),max(c.r,max(c.g,c.b))));o=vec4(max(c,0.),clamp(a,0.,1.));}`;
 /** 小卡片的最后一步：贴在卡面上。浅色底上“加光”看不见，就换成更浓的颜色画上去 */
 export const CELL_FS = TONE + LIT + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud;uniform vec4 uTone;uniform int uShade;uniform vec4 uHole;uniform float uHr,uCut,uEdge;out vec4 o;

@@ -9,7 +9,9 @@ import { Portrait } from '../components/Portrait';
 import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
 import { cardIndex } from '../lib/indexes';
+import { cutOf } from '../fx/cut';
 import { castOn, litBy, onGpu, pokePoster } from '../fx/live';
+import { splitPage } from '../motion/split';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy } from '../lib/lookup';
@@ -122,11 +124,14 @@ function Cast({ x }: { x: Casting }) {
     const shut = () => { if (useMi.getState().casting?.n === x.n) useMi.getState().cast(null); };
     try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
     const timers: ReturnType<typeof setTimeout>[] = [], later = (f: () => void, t: number) => timers.push(setTimeout(f, t));
-    const still = !moving();
+    const still = !moving(), slit = still || !onGpu() ? null : cutOf(aura, x.move);
+    let mend: (() => void) | null = null;
+    if (slit) el.dataset.slit = '';
     const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move) }, still, (m) => {
       if (m === 'end') return shut();
       setGo(true);
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }
+      if (slit) { later(() => { mend = splitPage(slit, slit.at - 0.004, ms); }, ms * (slit.at - 0.004)); later(() => buzz('thud'), ms * slit.end); }
       // 蓄力：越来越密地轻敲；放出来：沉沉一下，整个画面跟着晃
       for (const t of [0.02, 0.1, 0.17, 0.22, 0.26]) later(() => buzz('tick'), ms * t);
       later(() => { buzz('thud'); for (const part of el.children) part.animate([{ transform: 'none' }, { transform: 'translate3d(-7px, 5px, 0)' }, { transform: 'translate3d(6px, -6px, 0)' }, { transform: 'translate3d(-4px, -3px, 0)' }, { transform: 'translate3d(3px, 2px, 0)' }, { transform: 'none' }], { duration: 420, easing: 'linear', composite: 'add' }); }, ms * 0.31);
@@ -139,7 +144,7 @@ function Cast({ x }: { x: Casting }) {
     for (const n of ['pointerdown', 'pointerup', 'touchstart', 'touchmove'] as const) el.addEventListener(n, quiet, { passive: true });
     document.addEventListener('click', skip, true);
     document.addEventListener('keydown', skip, true);
-    return () => { stop(); timers.forEach(clearTimeout); document.removeEventListener('click', skip, true); document.removeEventListener('keydown', skip, true); };
+    return () => { stop(); mend?.(); timers.forEach(clearTimeout); document.removeEventListener('click', skip, true); document.removeEventListener('keydown', skip, true); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const n = [...said].length;

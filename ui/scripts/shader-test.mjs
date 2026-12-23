@@ -66,6 +66,18 @@ const draw = ({ from, step, few }) => {
     for (const p of [0.06, 0.22, 0.34, 0.5, 0.7, 0.9]) { s.begin(412, 915, (p * castMs(id)) / 1000 + 5, 0.37); castScene(s, who, id, p); run(name + '·放招'); }
     for (const q of [-1, 0.12, 0.45, 0.8]) { s.begin(412, 260, 31.7 + q, 0.37); idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: Math.max(0, q), poke: q }); run(name + '·平时'); }
   });
+  // 拿真兵器的那几招：一把护手上带星芒的剑（切开屏幕）、一条鞭子
+  if (from === 0 && !few) {
+    const c = new OffscreenCanvas(220, 560).getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 220, 560); c.fillStyle = '#786896';
+    for (const [x, y] of [[20, 350], [200, 350], [200, 470], [20, 470]]) { c.beginPath(); c.moveTo(x, y); c.lineTo(106, 414); c.lineTo(114, 406); c.fill(); }
+    c.fillStyle = '#28243a'; c.strokeStyle = '#0c0a12'; c.lineWidth = 4; for (const r of [[100, 20, 20, 384], [72, 400, 76, 20], [103, 420, 14, 100]]) { c.fillRect(...r); c.strokeRect(...r); }
+    const got = lab.giveArm('cross', c.getImageData(0, 0, 220, 560), 'sword'); if (!got || !lab.thing('arm:cross')?.glint) bad.set('剑没抠出来，或者星芒没认出来', 1);
+    for (const [id, kind, arm] of [['void', 'sword', { id: 'cross', kind: 'sword' }], ['bolt', 'whip', { kind: 'whip' }]]) {
+      const who = { main: id, sub: [], skills: [], hue: 0, weapon: kind, arm };
+      for (const p of [0.04, 0.12, 0.22, 0.3, 0.335, 0.355, 0.37, 0.4, 0.5, 0.7, 0.86, 0.95]) { s.begin(412, 915, 5, 0.37); castScene(s, who, id, p); run(kind + '·放招'); }
+      for (const q of [-1, 0.1, 0.3, 0.6]) { s.begin(412, 260, 31.7, 0.37); idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: Math.max(0, q), poke: q }); run(kind + '·平时'); }
+    }
+  }
   return { layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
@@ -75,6 +87,10 @@ const last = () => {
   lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
   let shots = 0, lit = 0;
   const count = (tag, w, h) => { const a = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, cv.height - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, a); let n = 0; for (let i = 0; i < a.length; i += 4) { if (a[i] === 255 && !a[i + 1] && a[i + 2] === 255 && a[i + 3] === 255) n++; else if (a[i + 3] > 9) lit++; } shots++; if (n) bad.push(`${tag} ${n} 个`); };
+  // 切开屏幕的那一招：起手、落刀、张开、合上；带镜头推拉的扑克牌
+  for (const [id, more] of [['void', { weapon: 'sword', arm: { kind: 'sword' } }], ['sword', {}], ['magic', {}]]) for (const p of [0.1, 0.3, 0.356, 0.372, 0.45, 0.6, 0.79, 0.86, 0.95]) {
+    s.begin(206, 420, 5, 0.4); castScene(s, { main: id, sub: [], skills: [], hue: 0, ...more }, id, p); lab.cast(s, 1, undefined, 0); count(`${id}·整屏${p}`, 206, 420);
+  }
   for (const id of ['bolt', 'fire', 'light']) {
     const who = { main: id, sub: [], skills: [], hue: 0 };
     for (const [w, h] of [[180, 260], [390, 120]]) for (let shade = 0; shade < 8; shade++) for (const dark of [true, false]) for (const extra of [0, 1]) {

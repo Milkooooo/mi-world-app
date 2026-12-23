@@ -162,3 +162,12 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 @keyframes la-word { 0% { opacity: 0; transform: translateY(12px) scale(.9); } 100% { opacity: 1; transform: none; } }
 
 .license { font-size: 11px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* ---------- 一剑划开屏幕 ---------- */
+.cast-all[data-slit] { background: none; }
+:root.sliced .cast-all { view-transition-name: cast; }
+:root.sliced::view-transition { background: #04020a; }
+:root.sliced::view-transition-group(root), :root.sliced::view-transition-old(root), :root.sliced::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root.sliced::view-transition-group(cast) { animation: none; z-index: 3; }
+:root.sliced::view-transition-old(cast) { display: none; }
+:root.sliced::view-transition-new(cast) { animation: none; mix-blend-mode: normal; }

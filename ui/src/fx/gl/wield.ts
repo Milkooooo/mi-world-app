@@ -1,7 +1,7 @@
 // 兵器怎么亮出来、怎么使：粒子先聚成它的样子，再烧出实物，最后各使各的。
 import { clamp, hump, seg, turn, type Scene, type V3 } from './scene';
 import { back, inn, io, out, TAU } from '../kit';
-import { snaps } from './arcs';
+import { lash, lashRest } from './lash';
 
 export type Arm = { /** 参考图编号（抠出来的真图） */ id?: string; kind?: string };
 export const armName = (a: Arm) => (a.id ? 'arm:' + a.id : 'arm/' + (a.kind || 'other'));
@@ -12,7 +12,7 @@ const up = (ang: number, r: number, z = 0): V3 => [-Math.sin(ang) * r, Math.cos(
 
 /** 平时：缩小了飘在那儿，慢慢转，边上有一圈光 */
 export function rest(b: Scene, a: Arm, k: number, at: V3 = [0, 0, 0], size = 0.92) {
-  if (a.kind === 'whip' && !a.id) return whip(b, k, 0.35 + 0.65 * Math.min(1, k), at, size, false);
+  if (a.kind === 'whip' && !a.id) return b.live ? lashRest(b, k, at, size) : whip(b, k, 0.35 + 0.65 * Math.min(1, k), at, size, false);
   const t = b.t, long = LONG.test(a.kind || ''), n = armName(a), m = turn(Math.sin(t * 0.7) * 0.12, Math.sin(t * 0.55) * 0.5, (long ? 0.1 : -0.32) + Math.sin(t * 0.8) * 0.05), p: V3 = [at[0], at[1] + Math.sin(t * 1.3) * 0.04, at[2]], sw = (t * 0.32) % 2.2 - 0.4;
   b.prop(n, { size: long ? size * 0.62 : size, m, at: p, k, halo: b.full ? 1.1 : 0.42, rim: b.full ? 0.9 : 0.4, em: bright(a) * (b.full ? 1 : 0.8), sweep: sw, tone: tone(b, a) });
   b.bits({ n: 46, way: 'melt', thing: n, life: 1.5, v: [0.1, 0.45], drag: 1.2, grav: -0.25, size: [0.01, 0.035], m, at: p, fit: [size, size, 0, 0], br: 1.3 * k, tw: 0.5, seed: 77 });
@@ -28,11 +28,6 @@ export function whip(b: Scene, k: number, q: number, at: V3, size: number, hot: 
   }
   b.band(P, { wide: (f) => size * (0.034 - f * 0.026), mat: 3, k: k * 0.9, len: 5 });
   b.band(P, { wide: (f) => size * (0.12 - f * 0.07), mat: 0, k: k * (hot ? 0.8 : 0.3), len: 5, fade: (f) => (0.3 + f) * clamp(f * 6) });
-  if (b.live) {
-    // 导电的鞭子：电荷一颗颗顺着鞭身跑，时不时在两截之间跳一道弧
-    const run = [0, 0.33, 0.66].map((o) => ((t * (hot ? 1.7 : 0.45) + o) % 1) * 1.2 - 0.1);
-    b.web([{ p: P, k: hot ? 1 : 0.7, w: size * 0.04, fade: (f) => 0.16 + 1.5 * run.reduce((v, o) => v + Math.exp(-(((f - o) * 16) ** 2)), 0) }, ...snaps(b, hot ? 5 : 2, hot ? 0.26 : 0.7, (id) => { const i = 4 + Math.floor(b.r(id, 71) * (n - 18)); return [P[i], P[i + 7 + Math.floor(b.r(id, 72) * 7)]]; }, { fork: 2, amp: 0.3, w: size * 0.036, k: hot ? 0.8 : 0.5, seed: 9 })], { k });
-  }
   const e = P.at(-1)!;
   b.glow(e[0], e[1], size * (hot ? 0.36 : 0.2), k * (hot ? 1.3 : 0.7)).star(e[0], e[1], size * (hot ? 0.17 : 0.1), k * 1.7);
 }
@@ -40,7 +35,7 @@ export function whip(b: Scene, k: number, q: number, at: V3, size: number, hot: 
 /** 放招：c 蓄力 0→1，q 放出来以后 0→1（还没放是 -1） */
 export function wield(b: Scene, a: Arm, c: number, q: number) {
   const n = armName(a), K = a.kind || 'other', T = tone(b, a), em = bright(a), t = b.t, S = LONG.test(K) ? 0.78 : K === 'guns' || K === 'disc' || K === 'claw' ? 1.02 : 1.34;
-  if (K === 'whip' && !a.id) { if (q < 0) whip(b, seg(c, 0.12, 0.6), c, [0, 0, 0], 1.1, false); else if (q < 0.62) whip(b, 1 - seg(q, 0.42, 0.62), clamp(q * 2.1), [0, 0, 0], 1.35, true); return; }
+  if (K === 'whip' && !a.id) { if (b.live) lash(b, c, q); else if (q < 0) whip(b, seg(c, 0.12, 0.6), c, [0, 0, 0], 1.1, false); else if (q < 0.62) whip(b, 1 - seg(q, 0.42, 0.62), clamp(q * 2.1), [0, 0, 0], 1.35, true); return; }
   if (q < 0) {
     // 粒子从四面八方聚成它的轮廓，中间烧出实物，最后一道光从头扫到尾，举起来
     const show = seg(c, 0.34, 0.66), aim = io(seg(c, 0.78, 1)), spin = (1 - out(seg(c, 0.1, 0.85))) * 2.6, tilt = K === 'mace' || K === 'sword' || K === 'foil' ? aim * 0.62 : K === 'scythe' ? aim * 0.8 : K === 'claw' ? aim * 0.3 : 0;

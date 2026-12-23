@@ -2,16 +2,18 @@
 // 手机一般只让同时开几块显卡画布，所以不能一张卡开一块。
 import { brewed, guard, makeProg, type Prog } from '../../scene/gl';
 import { BEAST } from '../figures';
-import { BAND_FS, BAND_VS, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Thing } from './arms';
+import { BAND_FS, BAND_VS, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Glint, type Thing } from './arms';
 import { BITS_FS, BITS_VS, drawGlyphs, drawSprites, noiseBytes } from './bits';
+import { DECK_FS, DECK_VS, drawDeck, LEAF_N, SEG } from './deck';
 import { FIELD_VS, fieldSrc } from './fields';
+import { HAND_FS, HAND_VS } from './hand';
 import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, UP_FS } from './post';
 import type { Scene } from './scene';
 
 export type Buf = { w: number; h: number; tex: WebGLTexture; fb: WebGLFramebuffer };
 /** 光要照在哪张图上：map 把画布上的位置换成图上的位置（u = x·a + c，v = y·b + d）；foot：图从哪儿开始往下淡掉 */
 export type PicOn = { id: string; map: [number, number, number, number]; foot?: [number, number] };
-export type Real = { tex: WebGLTexture; nrm: WebGLTexture; pts: WebGLTexture; cols: WebGLTexture; n: number; w: number; h: number };
+export type Real = { tex: WebGLTexture; nrm: WebGLTexture; pts: WebGLTexture; cols: WebGLTexture; n: number; w: number; h: number; glint?: Glint; ink?: number };
 
 const HEAD: Record<string, string> = { 'head/dragon': 'M-.8 -.5L-.2 -.62L-.9 -1.4L.1 -.72L.5 -.4L1.3 -.24L1.5 .02L1.1 .1L1.36 .3L.6 .42L-.1 .6L-.8 .5L-1.3 .9L-1 .2L-1.5 0ZM.36 -.24L.62 -.12L.4 -.06Z', 'head/snake': 'M-.9 -.42C-.2 -.8 .7 -.5 1.2 0C.7 .5 -.2 .8 -.9 .42ZM.42 -.26L.66 -.12L.44 -.08Z' };
 
@@ -48,7 +50,7 @@ export class Lab {
   prog(key: string): Prog {
     let p = this.progs.get(key);
     if (!p) {
-      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
+      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
       this.progs.set(key, p = makeProg(this.gl, vs, guard(fs), this.soft));
     }
     return p;
@@ -82,6 +84,24 @@ export class Lab {
   many(n: number) { this.gl.bindVertexArray(this.quad); this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, n); }
   strip(d: Float32Array<ArrayBuffer>) { const { gl } = this; gl.bindVertexArray(this.band); gl.bindBuffer(gl.ARRAY_BUFFER, this.bandBuf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLE_STRIP, 0, d.length / 6); }
 
+  private dk: { tex: WebGLTexture; vao: WebGLVertexArrayObject; buf: WebGLBuffer } | null = null;
+  /** 一叠扑克牌：d 是 pack() 排好的 */
+  leaves(p: Prog, d: Float32Array<ArrayBuffer>) {
+    const { gl } = this;
+    if (!this.dk) {
+      const tex = gl.createTexture()!, vao = gl.createVertexArray()!, buf = gl.createBuffer()!, strip = new Float32Array((SEG + 1) * 4);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawDeck()); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, 4); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      for (let i = 0; i <= SEG; i++) strip.set([-1, (i / SEG) * 2 - 1, 1, (i / SEG) * 2 - 1], i * 4);
+      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, strip, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      ([[1, 4, 0], [2, 3, 4], [3, 3, 7], [4, 3, 10], [5, 4, 13], [6, 1, 17]] as const).forEach(([at, n, off]) => { gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, n, gl.FLOAT, false, LEAF_N * 4, off * 4); gl.vertexAttribDivisor(at, 1); });
+      this.dk = { tex, vao, buf };
+    }
+    this.bind(p, 'uDk', 1, this.dk.tex); gl.bindVertexArray(this.dk.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.dk.buf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SEG + 1) * 2, d.length / LEAF_N);
+  }
+
   /* ---------- 兵器、星兽 ---------- */
   /** 外面送来一张兵器参考图。抠不出来就记成没有 */
   giveArm(id: string, im: ImageData, kind: string): boolean { const c = cutOut(im), t = c && forge(c, kind); this.things.set('arm:' + id, t ? this.real(t) : null); return !!t; }
@@ -105,7 +125,7 @@ export class Lab {
       nrm: mk(gl.LINEAR_MIPMAP_LINEAR, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, t.w, t.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, t.nrm), true),
       pts: mk(gl.NEAREST, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, PTS_W, PTS_H, 0, gl.RGBA, gl.FLOAT, t.pts)),
       cols: mk(gl.NEAREST, () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PTS_W, PTS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, t.cols)),
-      n: t.n, w: t.w, h: t.h,
+      n: t.n, w: t.w, h: t.h, glint: t.glint, ink: t.ink,
     };
   }
 
@@ -149,6 +169,8 @@ export class Lab {
     const p = this.prog('final').use();
     this.noiseTo(p); this.bind(p, 'uH', 1, H.tex); this.bind(p, 'uB', 2, L[0].tex); this.bind(p, 'uY', 3, Y.tex); this.bind(p, 'uAv', 4, L[4].tex);
     p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see);
+    const Q = s.cut; p.v4('uCa', Q ? Q.x : 0, Q ? 1 - Q.y : 0, Q ? Math.cos(Q.ang) : 1, Q ? Math.sin(Q.ang) : 0).v4('uCb', Q ? Q.gap : 0, Q ? Q.slide : 0, Q ? Q.run : 0, Q ? Q.hot : 0).v3('uSA', s.A).v3('uSB', s.B);
+    const V = s.lens; p.v4('uLe', 1 / (1 + Math.max(0, V.zoom)), V.roll, V.x, V.y).f('uMb', V.blur);
     this.picTo(p, pic, scale);
     for (let i = 0; i < 4; i++) { const k = P.waves[i]; p.v4(`uW[${i}]`, k ? k[0] : 0, k ? k[1] : 0, k ? k[2] : 0, k ? k[3] : 0); }
     this.square();

@@ -25,10 +25,10 @@ globalThis.OffscreenCanvas = class { constructor(w, h) { this.width = w; this.he
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-aura-')), entry = '\0aura-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')}; export { matte } from ${src('fx/gl/relight.ts')};` : null) }] });
+const bundle = await rolldown({ input: entry, platform: 'node', transform: { define: { __MI_UI_VERSION__: '"0"' } }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `export * from ${src('lib/aura.ts')}; export * from ${src('lib/arms.ts')}; export * from ${src('lib/kin.ts')}; export * as idx from ${src('lib/indexes.ts')}; export * from ${src('lib/ties.ts')}; export { CATALOG, GROUPS, BEASTS, WEAPONS } from ${src('fx/catalog.ts')}; export { MOVES } from ${src('fx/moves.ts')}; export { paint, paintCast } from ${src('fx/paint.ts')}; export { SKY_NAMES, skyOf } from ${src('fx/stars.ts')}; export { matte } from ${src('fx/gl/relight.ts')}; export * from ${src('fx/cut.ts')}; export { WINDS } from ${src('fx/gl/winds.ts')}; export { PLAYS } from ${src('fx/gl/plays.ts')}; export { Scene } from ${src('fx/gl/scene.ts')}; export { castScene, idleScene } from ${src('fx/gl/direct.ts')}; export { cutOut, forge } from ${src('fx/gl/arms.ts')}; export { POSES, between, joints } from ${src('fx/gl/hand.ts')};` : null) }] });
 const file = path.join(tmp, 'aura.mjs');
 await bundle.write({ file, format: 'esm' });
-const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx, matte } = await import(pathToFileURL(file).href);
+const { auraOf, auraOfWorld, wornBy, ringOf, skillNames, clean, moodOf, steps, CATALOG, GROUPS, BEASTS, WEAPONS, MOVES, paint, paintCast, SKY_NAMES, skyOf, armOf, readPick, writePick, dress, alike, bareName, kinOf, sharedPhotos, idx, matte, cutOf, openAt, WINDS, PLAYS, Scene, castScene, idleScene, cutOut, forge, POSES, between, joints } = await import(pathToFileURL(file).href);
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log('PASS ', name); };
@@ -154,6 +154,93 @@ await test('封面图里哪儿是人：背景干净就描准，背景花就猜�
     assert.ok(at(m, 3, 5) < 0.12 && at(m, 56, 5) < 0.12 && at(m, 3, 30) < 0.12, name + '：角上和两边不算');
     assert.ok([...m.data].every((v) => Number.isFinite(v)));
   }
+});
+
+await test('每一招都有自己的起手和镜头', () => {
+  const none = Object.keys(CATALOG).filter((id) => !WINDS[id] && !PLAYS[id]?.wind);
+  assert.deepEqual(none, []);
+  const cams = new Set(Object.values(WINDS).map((w) => w[0]));
+  assert.ok(cams.size >= 10, '镜头走法不能翻来覆去就那几种');
+});
+await test('一剑划开屏幕：有刃才切，切开、弹开、合上都接得住', () => {
+  const dark = { main: 'void', weapon: 'sword' };
+  assert.ok(cutOf(dark, 'void')); assert.equal(cutOf({ main: 'void' }, 'void'), null, '手里没有刃就不切'); assert.equal(cutOf({ main: 'void', weapon: 'whip' }, 'void'), null); assert.equal(cutOf(dark, 'fire'), null);
+  for (const c of [cutOf(dark, 'void'), cutOf({ main: 'sword' }, 'sword')]) {
+    assert.equal(openAt(c, c.at), 0); assert.equal(openAt(c, c.end), 0); assert.equal(openAt(c, 0), 0); assert.equal(openAt(c, 1), 0);
+    const v = Array.from({ length: 200 }, (_, i) => openAt(c, i / 199));
+    assert.ok(v.every((x) => Number.isFinite(x) && x >= 0 && x < 1.3)); assert.ok(Math.max(...v) > 1 && Math.abs(openAt(c, c.shut) - 1) < 0.02, '张到位');
+    assert.ok(openAt(c, c.end - 0.002) < 0.12, '合上前那一刻已经快贴住了');
+  }
+});
+/** 把一幕里摆了哪些线、哪些转着的粒子记下来 */
+const watch = (run) => {
+  const S = Scene.prototype, was = { band: S.band, bits: S.bits }, log = [];
+  S.band = function (pts, o) { log.push(['band', pts.map((p) => [p[0], p[1]])]); return was.band.call(this, pts, o); };
+  S.bits = function (o) { if (!Array.isArray(o.spr)) log.push(['bits', o]); return was.bits.call(this, o); };
+  try { const b = new Scene(); run(b); } finally { Object.assign(S, was); }
+  return log;
+};
+await test('app 开了一整天，平时的特效也不会越转越快、越绕越密', () => {
+  const day = 86400, dt = 1 / 60, bad = [];
+  const arms = [undefined, 'whip', 'sword'];
+  for (const id of Object.keys(CATALOG)) for (const kind of id === 'bolt' ? arms : [undefined]) {
+    const x = { main: id, sub: [], skills: [], hue: 0, ...(kind && { weapon: kind, arm: { kind } }) };
+    for (const T of [day + 0.21, day + 3.4]) {
+      const [a, b] = [T, T + dt].map((t) => watch((s) => { s.begin(412, 260, t, 0.37); idleScene(s, x, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: -1 }); }));
+      if (a.length !== b.length) continue; // 这一刻刚好有东西出来或者收走
+      a.forEach(([k, v], i) => {
+        const w = b[i][1];
+        if (b[i][0] !== k) return;
+        if (k === 'bits') { if (v.age === undefined && !v.fixed && v.way === w.way) for (const n of ['w', 'v', 'dir', 'life', 'freq', 'spin']) if (n === 'w' ? /orbit|disk/.test(v.way || '') : n === 'dir' || n === 'v' ? v.way === 'fall' : n === 'life') { if (JSON.stringify(v[n]) !== JSON.stringify(w[n])) bad.push(`${id}${kind || ''} 粒子的 ${n} 在变`); } return; }
+        // 同一根线一帧之间挪得太远，就是被总时间放大了。电弧本来就一跳一跳的，不算
+        if (v.length !== w.length || v.length < 30 || (id === 'bolt' && !kind)) return;
+        const far = v.reduce((m, p, j) => m + Math.hypot(p[0] - w[j][0], p[1] - w[j][1]), 0) / v.length;
+        if (far > 0.35) bad.push(`${id}${kind || ''} 的线一帧挪了 ${far.toFixed(2)}`);
+      });
+    }
+    // 越绕越密：最长的那根线，开了一天以后不该比刚打开时长出好几倍
+    const long = (t0) => Math.max(...Array.from({ length: 8 }, (_, i) => watch((s) => { s.begin(412, 260, t0 + i * 0.83, 0.37); idleScene(s, x, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: -1 }); }).filter((y) => y[0] === 'band').reduce((m, y) => Math.max(m, y[1].reduce((l, p, j, P) => (j ? l + Math.hypot(p[0] - P[j - 1][0], p[1] - P[j - 1][1]) : 0), 0)), 0)));
+    const now = long(1), late = long(day);
+    if (late > now * 2.2 + 1) bad.push(`${id}${kind || ''} 的线从 ${now.toFixed(1)} 绕到了 ${late.toFixed(1)}`);
+  }
+  assert.deepEqual([...new Set(bad)], []);
+});
+await test('放招从零走起：刚打开和开了一整天，画出来一个样', () => {
+  for (const id of ['bolt', 'void', 'magic', 'galaxy', 'wind']) for (const p of [0.2, 0.36, 0.6]) {
+    const [a, b] = [3, 86400].map((t) => JSON.stringify(watch((s) => { s.begin(412, 915, t, 0.37); castScene(s, { main: id, sub: [], skills: [], hue: 0, ...(id === 'bolt' && { arm: { kind: 'whip' } }) }, id, p); }).filter((x) => x[0] === 'band')));
+    assert.equal(a, b, id + ' ' + p);
+  }
+});
+await test('放招时，绕圈的粒子转速不会半路变：一变就整圈乱甩', () => {
+  const bad = new Set(), dt = 1 / 60;
+  for (const id of Object.keys(CATALOG)) for (const more of id === 'bolt' ? [{}, { arm: { kind: 'whip' } }] : id === 'void' ? [{}, { weapon: 'sword', arm: { kind: 'sword' } }] : [{}]) {
+    const x = { main: id, sub: [], skills: [], hue: 0, ...more }, ms = CATALOG[id].ms || 2600;
+    for (let p = 0.03; p < 0.97; p += 0.045) {
+      const [a, b] = [p, p + (dt * 1000) / ms].map((q) => watch((s) => { s.begin(412, 915, 5, 0.37); castScene(s, x, id, q); }).filter((y) => y[0] === 'bits' && /orbit|disk/.test(y[1].way || '') && !y[1].fixed && y[1].w));
+      if (a.length === b.length) a.forEach(([, v], i) => { const w = b[i][1]; if (v.way === w.way && v.n === w.n && Math.abs(v.w - w.w) > 0.02) bad.add(`${id}${more.arm?.kind || ''} ${v.way} ${v.w.toFixed(2)}→${w.w.toFixed(2)}`); });
+    }
+  }
+  assert.deepEqual([...bad], []);
+});
+await test('剑的护手上那种交叉星芒是光，不是剑：摘下来换成真的光', () => {
+  globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
+  const W = 300, H = 760;
+  const draw = (star) => {
+    const d = new Uint8ClampedArray(W * H * 4).fill(255), put = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) d.set([...c, 255], ((y | 0) * W + (x | 0)) * 4); };
+    const box = (x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) put(x, y, x - x0 < 3 || x1 - x < 3 || y - y0 < 3 || y1 - y < 3 ? [12, 10, 18] : [40, 36, 54]); };
+    if (star) for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) for (let i = 0; i < 100; i += 0.25) for (let w = -4 * (1 - i / 100) - 0.6; w <= 4 * (1 - i / 100) + 0.6; w += 0.5) put(150 + sx * i * 0.9 - sy * w * 0.6, 560 + sy * i * 0.55 + sx * w * 0.6, [120, 104, 150]);
+    box(136, 30, 164, 556); box(100, 548, 200, 572); box(142, 572, 158, 700); box(134, 700, 166, 730);
+    return new ImageData(d, W, H);
+  };
+  const made = (star) => { const c = cutOut(draw(star)); assert.ok(c, '抠得出来'); return forge(c, 'sword'); };
+  const plain = made(false), lit = made(true);
+  assert.equal(plain.glint, undefined, '没有星芒就别乱认');
+  assert.ok(lit.glint, '认得出星芒'); assert.ok(lit.glint.tips.length >= 3 && lit.glint.tips.flat().every(Number.isFinite));
+  assert.ok(Math.abs(lit.w / lit.h - plain.w / plain.h) < 0.12, '摘掉以后还是原来那把剑的长短胖瘦');
+});
+await test('手：每个手势的骨头都接得上，换手势时不会散架', () => {
+  const names = Object.keys(POSES), m = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  for (const a of names) for (const b of names) for (const k of [0, 0.5, 1]) assert.ok([...joints({ pose: between(POSES[a], POSES[b], k), at: [0, 0, 0], m, size: 1 })].every((v) => Number.isFinite(v) && Math.abs(v) < 6), a + '→' + b);
 });
 
 fs.rmSync(tmp, { recursive: true, force: true });

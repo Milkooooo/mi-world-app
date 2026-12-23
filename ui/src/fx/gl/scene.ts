@@ -4,7 +4,9 @@ import { hsl, type V3 } from '../../scene/gl';
 import { clamp, hump, mod, seg, TAU } from '../kit';
 import { PTS_W } from './arms';
 import { spriteAt, WAY, type Sprite, type Way } from './bits';
+import { pack, type Leaf } from './deck';
 import { SOFT } from './fields';
+import { frame, joints, type HandOpt } from './hand';
 import type { Buf, Lab, Real } from './lab';
 
 export type { V3 };
@@ -37,19 +39,31 @@ export const mulC = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 export const hue = (h: number, s = 80, l = 56): V3 => hsl(mod(h, 360), s / 100, l / 100);
 export const CAM = 3.2;
 
+/** 刚迸出来那几帧光点全挤在一小块里，叠起来就是一个白饼：按散开的面积来定亮度，散得开了才亮足 */
+function thin(o: BitOpt) {
+  if (o.age === undefined || o.solid || o.fixed || o.n < 200) return 1;
+  const D = o.drag ?? 2, v = o.v?.[1] ?? 2, ext = (e: number) => (v * (1 - Math.exp(-D * e))) / D, near = clamp(((ext(o.age) * (0.45 + 0.55 * Math.min(1, o.cone ?? 1))) / Math.min(1.5, ext(o.life ?? 1.2) * 0.62)) * Math.min(1, Math.sqrt(500 / o.n) + 0.25));
+  return 0.04 + 0.96 * near ** 1.7;
+}
+export type Flow = '' | 'up' | 'down' | 'left' | 'right' | 'front' | 'spin';
+/** 从哪儿、往哪儿、散多开、快几倍 */
+const FLOW: Partial<Record<Flow, [V3, V3, number, number]>> = { up: [[0, -1, 0], [0, 1, 0.15], 0.42, 1.35], down: [[0, -1, 0], [0, 0.45, 0.25], 0.8, 1.15], left: [[0.5, 0, 0], [-1, 0.12, 0.2], 0.45, 1.3], right: [[-0.5, 0, 0], [1, 0.12, 0.2], 0.45, 1.3], front: [[0, 0, 0], [0, 0, 1], 0.55, 1.2] };
+
 export class Scene {
   w = 0; h = 0; cx = 0; cy = 0; R = 1; t = 0; seed = 0; A: V3 = [1, 1, 1]; B: V3 = [1, 1, 1]; W: V3 = [1, 1, 1];
   /** 整体浓淡 */ k = 1;
   /** 放出来以后：走到几成、过了几秒 */ q = -1; s = 0; dur = 1.9;
   /** 中间那团光有多亮，照在碎石花瓣上 */ core = 0.5;
   /** 粒子多少，跟着面积和手机快慢走 */ dense = 1;
-  /** 整屏放招（不是小卡片） */ full = false; /** 通着电：鞭子上有电荷在跑 */ live = false;
+  /** 整屏放招（不是小卡片） */ full = false; /** 通着电：鞭子上有电荷在跑 */ live = false; /** 手里拿的就是鞭子 */ whip = false; /** 这一招往哪边使劲：火花和冲击波跟着走 */ flow: Flow = '';
   soft: Ink[] = []; back: Ink[] = []; main: Ink[] = []; over: Ink[] = [];
+  /** 屏幕被划开：刀口过哪一点（占宽、占高）、多斜、张多宽、错多少（占高）、刀锋走到哪儿、边上多亮 */ cut: { x: number; y: number; ang: number; gap: number; slide: number; run: number; hot: number } | null = null;
+  /** 镜头：zoom 推近几成、roll 歪多少、x/y 挪多少（占宽高）、blur 往中间糊多少 */ lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
   need = new Set<string>();
   post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
-    this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = false;
-    this.soft = []; this.back = []; this.main = []; this.over = [];
+    this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = this.whip = false; this.flow = '';
+    this.soft = []; this.back = []; this.main = []; this.over = []; this.cut = null; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
     this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
     return this;
@@ -82,7 +96,7 @@ export class Scene {
     if (Array.isArray(o.spr)) { const L = o.spr; L.forEach((spr, i) => this.bits({ ...o, spr, n: o.n / L.length, seed: (o.seed || 0) + i * 3.7 })); return this; }
     const loop = o.age === undefined, life = o.life ?? 1.2;
     if (!loop && (o.age! < 0 || o.age! > life + (o.spread || 0))) return this;
-    const k = (o.k ?? 1) * this.k, n = o.fixed ? o.n : Math.max(1, Math.round(o.n * this.dense));
+    const k = (o.k ?? 1) * this.k * (o.way === undefined || o.way === 'burst' ? thin(o) : 1), n = o.fixed ? o.n : Math.max(1, Math.round(o.n * this.dense));
     if (k <= 0.004) return this;
     this.need.add('bits');
     const { cx, cy, h, R, t, A, B, W, core: glow } = this, way = o.way || 'burst', at = o.at || [0, 0, 0], c = o.c || [W, A, B], sd = mod(this.seed * 0.7 + (o.seed || 0) * 0.137 + 0.11), spr = !o.spr || o.spr === 'glow' ? -1 : o.spr === 'disc' ? -2 : o.spr === 'bubble' ? -3 : spriteAt(o.spr);
@@ -106,20 +120,50 @@ export class Scene {
   prop(name: string, o: PropOpt) {
     const k = (o.k ?? 1) * this.k;
     if (k <= 0.01) return this;
-    this.need.add('prop');
+    this.need.add('prop').add('band');
     const { cx, cy, h, R, t, A, B, W } = this;
     this.main.push((lab, s, b) => {
       const th = lab.thing(name);
       if (!th) return;
       const p = lab.prog('prop').use(), ar = th.w / th.h;
       lab.noiseTo(p); lab.bind(p, 'uIm', 1, th.tex); lab.bind(p, 'uNo', 2, th.nrm);
-      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).v3('uL', o.light || [Math.sin(t * 0.9) * 1.6, 1.5, 2]).v3('uTone', o.tone || [1, 1, 1]).f('uSpirit', o.spirit ? 1 : 0).f('uDis', o.dis ?? 0).f('uEm', o.em ?? 0.25).f('uRim', o.rim ?? 0.6).f('uSweep', o.sweep ?? -1).f('uFl', o.flash ?? 0);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).v3('uL', o.light || [Math.sin(t * 0.9) * 1.6, 1.5, 2]).v3('uTone', o.tone || [1, 1, 1]).f('uSpirit', o.spirit ? 1 : 0).f('uDis', o.dis ?? 0).f('uEm', o.em ?? 0.25).f('uRim', o.rim ?? 0.6).f('uSweep', o.sweep ?? -1).f('uFl', o.flash ?? 0).f('uInk', th.ink ?? 0);
       const one = (m: M3, at: V3, size: number, pad: number, kk: number, halo: number, gh: number) => { p.v2('uZ', size * ar, size).v3('uPos', at).f('uPad', pad).f('uK', kk).f('uHalo', halo).f('uGh', gh); p.m3('uM', m); lab.square(); };
       const m = o.m || FLAT, at = o.at || [0, 0, 0];
-      if (o.halo) one(m, at, o.size, 1.35, k, o.halo, 0);
+      if (o.halo) one(m, at, o.size, 1.35, k, o.halo * (1 - 0.72 * (th.ink ?? 0)), 0);
       for (const g of o.ghosts || []) one(g.m, g.at || at, g.size || o.size, 1, k, 0, g.k);
       one(m, at, o.size, 1, k, 0, 0);
+      // 护手上那道交叉的星芒：是光，会呼吸；兵器一闪它也跟着亮
+      if (th.glint && !o.spirit) {
+        const G = th.glint, z = o.size, pt = (x: number, y: number): V3 => { const X = x * ar * z, Y = y * z, Z = CAM - (at[2] + m[2] * X + m[5] * Y), s = CAM / Math.max(0.2, Z); return [(at[0] + m[0] * X + m[3] * Y) * s, (at[1] + m[1] * X + m[4] * Y) * s, s]; }, c = pt(G.x, G.y), q = lab.prog('band').use(), up = (0.7 + 0.3 * Math.sin(t * 2.3) + 0.35 * Math.max(0, Math.sin(t * 7.1)) ** 8 + (o.flash || 0) * 2) * k * (1 - Math.min(1, (o.dis ?? 0) * 1.6));
+        lab.noiseTo(q); q.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).f('uK', up).f('uLen', s).f('uSd', 0).i('uMat', 10);
+        G.tips.forEach(([x, y], i) => { const e = pt(x, y), g = 1.12 + 0.1 * Math.sin(t * 3.1 + i * 1.7), dx = (e[0] - c[0]) * g, dy = (e[1] - c[1]) * g, l = Math.hypot(dx, dy) || 1, N = 9, d = new Float32Array(N * 12); for (let j = 0; j < N; j++) { const f = j / (N - 1), w = z * c[2] * 0.045 * (1 - f) ** 0.8 + 0.004, v = 1.5 * (1 - f * f); d.set([c[0] + dx * f - (dy / l) * w, c[1] + dy * f + (dx / l) * w, f, 1, v, w, c[0] + dx * f + (dy / l) * w, c[1] + dy * f - (dx / l) * w, f, -1, v, w], j * 12); } lab.strip(d); });
+      }
     });
+    return this;
+  }
+  /** 一只手。返回关节的位置，好让牌跟着指尖走 */
+  hand(o: HandOpt) {
+    const k = (o.k ?? 1) * this.k, d = joints(o);
+    if (k <= 0.01) return d;
+    this.need.add('hand');
+    const { cx, cy, h, R, t, A, B, W } = this, box = frame(d, CAM, o.part);
+    this.main.push((lab, s, b) => {
+      const p = lab.prog('hand').use();
+      lab.noiseTo(p);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v4('uBox', ...box).f('uZ', o.size).f('uT', t % 600).f('uK', k).f('uTip', o.tip || 0).v3('cA', A).v3('cB', B).v3('cW', W).v3('uL', o.lit || [0, 0.6, 1.4]).i('uPart', o.part === 'rest' ? 1 : o.part === 'thumb' ? 2 : 0);
+      for (let i = 0; i < 24; i++) p.v4(`uJ[${i}]`, d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]);
+      lab.square();
+    });
+    return d;
+  }
+  /** 一叠牌 */
+  deck(all: Leaf[], o: { k?: number; over?: boolean; lit?: V3 } = {}) {
+    const k = (o.k ?? 1) * this.k, d = pack(all);
+    if (!d.length || k <= 0.01) return this;
+    this.need.add('deck');
+    const { cx, cy, h, R, A, B, W } = this;
+    (o.over ? this.over : this.main).push((lab, s, b) => { const p = lab.prog('deck').use(); p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).f('uK', k).v3('cA', A).v3('cB', B).v3('cW', W).v3('uL', o.lit || [0, 0.8, 1.8]); lab.leaves(p, d); });
     return this;
   }
   /** 一条带子：沿着 pts 走。wide：从头到尾多宽；mat：0 光丝 1 水 2 龙鳞 3 皮鞭 4 火苗绸带 5 细线 */
@@ -189,14 +233,17 @@ export class Scene {
   /** 冲击波：看得见的一圈光 + 把画面推歪 */
   wave(q: number, far = 2.6, o: { k?: number; w?: number; flat?: number; at?: [number, number]; push?: number } = {}) {
     if (q <= 0 || q >= 1) return this;
-    const e = 1 - (1 - q) ** 2.4, [x, y] = o.at || [0, 0];
-    this.field('shock', { k: (o.k ?? 1) * (1 - q) ** 1.5, x: [e * far, (o.w ?? 0.3) * (0.4 + e), o.flat ?? 1], at: o.at, over: true });
-    if (this.full && this.post.waves.length < 4) this.post.waves.push([(this.cx + x * this.R) / this.w, 1 - (this.cy - y * this.R) / this.h, (e * far * this.R) / this.h, (o.push ?? 0.055) * (1 - q) ** 1.6]);
+    // 没写明怎么荡的，就顺着这一招的势头：往下砸的贴着地荡开，横着甩的往一边推，打转的斜着荡
+    const free = !o.at && o.flat === undefined, fl = this.flow, low = free && (fl === 'down' || fl === 'up'), e = 1 - (1 - q) ** 2.4, [x, y] = o.at || (low ? [0, -1.1] : free && (fl === 'left' || fl === 'right') ? [(fl === 'left' ? -0.9 : 0.9) * e, 0] : [0, 0]), r = e * far, thin = Math.min(1, r / 0.8);
+    this.field('shock', { k: (o.k ?? 1) * (1 - q) ** 1.5 * thin ** 1.5, x: [r, (o.w ?? 0.3) * (0.4 + e) * thin, o.flat ?? (low ? 0.26 : free && fl === 'spin' ? 0.5 : free && (fl === 'left' || fl === 'right') ? 0.55 : 1)], ro: free ? (fl === 'spin' ? 0.6 : fl === 'left' || fl === 'right' ? Math.PI / 2 : 0) : 0, at: [x, y], over: true });
+    if (this.full && this.post.waves.length < 4) this.post.waves.push([(this.cx + x * this.R) / this.w, 1 - (this.cy - y * this.R) / this.h, (e * far * this.R) / this.h, Math.min((o.push ?? 0.055) * (1 - q) ** 1.6 * Math.min(1, (e * far) / 0.75) ** 2, (0.3 * e * far * this.R) / this.h)]); // 圈还很小的时候别推，不然中间会被放大成一个白饼
     return this;
   }
   /** 往外迸：细小的光点拖着尾巴 + 几颗大的慢慢飘 */
   spray(s: number, o: { n?: number; v?: number; life?: number; grav?: number; k?: number; size?: number; at?: V3; dir?: V3; cone?: number; turb?: number; seed?: number; c?: [V3, V3, V3]; mix?: number; drag?: number; r?: number } = {}) {
-    const n = o.n ?? 900, v = o.v ?? 3.4, life = o.life ?? 1.5, z = o.size ?? 1, all = { age: s, life, at: o.at, dir: o.dir, cone: o.cone, k: o.k, c: o.c, mix: o.mix, r: [o.r ?? 0, 0] as [number, number] };
+    // 没写明往哪儿迸的，也顺着这一招的势头
+    if (!o.at && !o.dir && o.cone === undefined && this.flow) { const F = FLOW[this.flow]; if (F) o = { ...o, at: F[0], dir: F[1], cone: F[2], v: (o.v ?? 3.4) * F[3] }; }
+    const n = o.n ?? 900, v = o.v ?? 3.4, life = o.life ?? 1.5, z = o.size ?? 1, all = { age: s, life, at: o.at, dir: o.dir, cone: o.cone, k: o.k, c: o.c, mix: o.mix, r: [o.r ?? 0.06, 0] as [number, number] };
     this.bits({ ...all, n, v: [v * 0.26, v], drag: o.drag ?? 2.4, grav: o.grav ?? 0.6, turb: o.turb ?? 0.1, size: [0.008 * z, 0.026 * z], long: 1.6, br: 2.3, tw: 0.3, seed: o.seed });
     this.bits({ ...all, n: n * 0.12, v: [v * 0.05, v * 0.6], drag: 3, grav: (o.grav ?? 0.6) * 0.3, turb: 0.35, size: [0.016 * z, 0.075 * z], br: 1.1, tw: 0.7, life: life * 1.25, seed: (o.seed || 0) + 3 });
     return this;

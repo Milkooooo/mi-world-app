@@ -1705,6 +1705,15 @@ for (let i = 0; i < 24 && !fine(); i++) {
 check('大招铺满整屏，一直在变', fine(), JSON.stringify(best));
 await shot('m14-4-cast');
 check('放完自己收场', (await until(() => !document.querySelector('.cast-all'), null, 9000)) && (await dialogs()) === 1);
+/* 带刃的招式：页面真的裂成两半，各往一边挪，再合回去 */
+await page.evaluate(() => { window.__cut = []; new MutationObserver(() => window.__cut.push(document.documentElement.classList.contains('sliced'))).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); });
+await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .fxcell[data-move="sword"]'); await page.click('.fxcell[data-move="sword"]'); await page.click('.dress .dress-foot .primary');
+check('剑一落，页面裂成两半', await until(() => document.documentElement.classList.contains('sliced') && ['old', 'new'].every((k) => document.getAnimations().some((a) => a.effect?.pseudoElement === `::view-transition-${k}(root)` && a.effect.getKeyframes().some((f) => /polygon/.test(f.clipPath) && !/^translate\(0px(, 0px)?\)$/.test(f.transform)))), null, 15000));
+await shot('m14-5-slit');
+check('裂开又合上，什么都没留下', (await until(() => !document.querySelector('.cast-all') && !document.documentElement.classList.contains('sliced'), null, 9000)) && !(await page.evaluate(() => document.getAnimations().some((a) => /view-transition/.test(a.effect?.pseudoElement || '')))) && (await dialogs()) === 2);
+await page.click('.dress .dress-foot .primary'); await until(() => document.documentElement.classList.contains('sliced'), null, 15000); await back();
+check('裂到一半按返回：马上合好，档案还在', (await until(() => !document.querySelector('.cast-all') && !document.documentElement.classList.contains('sliced'), null, 1500)) && (await dialogs()) === 2);
+await back(); await until(() => document.querySelectorAll('dialog[open]').length === 1);
 await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
 for (const n of ['马上再点开', '第三次点开']) {
   await page.click('.page.active [data-char="c02"]'); await page.waitForSelector('dialog.record[open] .entrance');
