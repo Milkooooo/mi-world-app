@@ -145,9 +145,20 @@ export function forge(im: ImageData, kind: string, solid = true): Thing | null {
   // 剑脊旁边那道白边和纸一样白，抠图时常被当成底漏掉一截：同一行两条边中间补回亮边
   if (/sword|foil/.test(kind)) { const wide: number[] = [], ends: [number, number][] = []; for (let y = 0; y < h; y++) { let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.6) { if (l < 0) l = x; r = x; } ends.push([l, r]); if (l >= 0) wide.push(r - l); } const usual = wide.sort((a, b) => a - b)[wide.length >> 1] || 0; ends.forEach(([l, r], y) => { if (l >= 0 && r - l < usual * 1.35) for (let x = l; x <= r; x++) { const i = y * w + x, a = A[i]; if (a < 0.9) { for (let k = 0; k < 3; k++) rgba[i * 4 + k] = rgba[i * 4 + k] * a + [236, 231, 246][k] * (1 - a); rgba[i * 4 + 3] = 255; A[i] = 1; } } }); }
   // 锏身是一节节空心线条画的：描边细，抠图容易从缝里漏进去。同一行两条边之间补成实心
-  if (kind === 'mace' && h > w * 2.5) for (let y = 0; y < h; y++) {
-    let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.12) { if (l < 0) l = x; r = x; }
-    for (let x = l; l >= 0 && x <= r; x++) { const i = y * w + x; if (A[i] < 0.9) { const a = A[i]; for (let k = 0; k < 3; k++) rgba[i * 4 + k] = rgba[i * 4 + k] * a + [255, 251, 240][k] * (1 - a); rgba[i * 4 + 3] = 255; A[i] = 1; } }
+  if (kind === 'mace' && h > w * 2.5) {
+    const row: [number, number][] = []; for (let y = 0; y < h; y++) { let l = -1, r = -1; for (let x = 0; x < w; x++) if (A[y * w + x] > 0.12) { if (l < 0) l = x; r = x; } row.push([l, r]); }
+    // 描边有一侧是浅灰的，会被当成影子整段擦掉。锏是对称的：先找出中轴，缺的那边照着另一边补回来
+    const wide = row.filter(([l]) => l >= 0).map(([l, r]) => r - l).sort((m, n) => m - n), usual = wide[wide.length >> 1] || 0; let c = 0, sy = 0, sm = 0, yy = 0, ym = 0;
+    row.forEach(([l, r], y) => { if (l < 0 || r - l < usual * 0.85 || r - l > usual * 1.3) return; const m = (l + r) / 2; c++; sy += y; sm += m; yy += y * y; ym += y * m; });
+    const k = c * yy - sy * sy, tilt = c > 8 && k ? (c * ym - sy * sm) / k : 0, base = c ? (sm - tilt * sy) / c : 0;
+    row.forEach(([l, r], y) => {
+      if (l < 0) return;
+      if (c > 8 && r - l <= usual * 1.35) {
+        const ax = base + tilt * y, e = Math.min(Math.max(ax - l, r - ax), usual * 0.75), put = (x: number) => { const z = Math.round(2 * ax - x); if (x < 0 || z < 0 || x >= w || z >= w) return; const i = y * w + x, j = y * w + z; for (let q = 0; q < 4; q++) rgba[i * 4 + q] = rgba[j * 4 + q]; A[i] = A[j]; };
+        if (r - ax < e - 1.5) { for (let x = r + 1; x <= ax + e; x++) put(x); r = Math.min(w - 1, Math.round(ax + e)); } else if (ax - l < e - 1.5) { for (let x = l - 1; x >= ax - e; x--) put(x); l = Math.max(0, Math.round(ax - e)); }
+      }
+      for (let x = l; x <= r; x++) { const i = y * w + x; if (A[i] < 0.9) { const a = A[i]; for (let q = 0; q < 3; q++) rgba[i * 4 + q] = rgba[i * 4 + q] * a + [255, 251, 240][q] * (1 - a); rgba[i * 4 + 3] = 255; A[i] = 1; } }
+    });
   }
   // 棱线画得很淡，自己一发光就看不见了：压深一点，一节一节才分得清
   if (kind === 'mace') for (let i = 0; i < n; i++) { const j = i * 4, l = (rgba[j] * 0.3 + rgba[j + 1] * 0.6 + rgba[j + 2] * 0.1) / 255, k = 1 - 0.78 * Math.max(0, Math.min(1, (0.965 - l) / 0.2)); if (A[i] > 0.1 && l > 0.45) { rgba[j] *= k; rgba[j + 1] *= k * 0.94; rgba[j + 2] *= k * 0.8; } }

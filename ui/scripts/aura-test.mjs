@@ -281,6 +281,15 @@ await test('放招时，绕圈的粒子转速不会半路变：一变就整圈�
   }
   assert.deepEqual([...bad], []);
 });
+await test('锏：描边太浅、被当成影子擦掉的那一侧，照着另一侧补回来', () => {
+  const W = 160, H = 400, d = new Uint8ClampedArray(W * H * 4).fill(255), dot = (x, y, c) => d.set([...c, 255], (y * W + x) * 4), line = [150, 130, 95], pale = [226, 226, 226];
+  for (let y = 30; y < 300; y++) { const e = y < 60 ? Math.round(3 + ((y - 30) / 30) * 9) : 12, side = y > 40 && y < 110 ? pale : line; for (let t = 0; t < 3; t++) { dot(80 - e - t, y, line); dot(80 + e + t, y, side); } if (y % 40 === 0) for (let x = 80 - e; x <= 80 + e; x++) for (let t = 0; t < 3; t++) dot(x, y + t, line); }
+  for (let y = 300; y < 370; y++) for (let x = 58; x < 103; x++) dot(x, y, [70, 55, 30]);
+  const c = cutOut({ width: W, height: H, data: d }); assert.ok(c, '抠得出来'); const t = forge(c, 'mace');
+  // 每一行都从左到右连着，两边一样宽
+  let bad = 0; for (let y = 0; y < t.h; y++) { let l = -1, r = -1, n = 0; for (let x = 0; x < t.w; x++) if (t.rgba[(y * t.w + x) * 4 + 3] > 120) { if (l < 0) l = x; r = x; n++; } if (l >= 0 && (n < r - l + 1 || Math.abs(l + r - (t.w - 1)) > 3)) bad++; }
+  assert.equal(bad, 0, `有 ${bad} 行缺了一块`);
+});
 await test('剑的护手上那种交叉星芒是光，不是剑：摘下来换成真的光', () => {
   globalThis.ImageData = class { constructor(data, width, height) { Object.assign(this, { data, width, height }); } };
   const W = 300, H = 760;
