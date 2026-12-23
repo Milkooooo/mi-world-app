@@ -337,7 +337,7 @@ dialog.cardstage[open] { display: grid; grid-template-rows: 1fr auto auto; anima
 .cs-foot button { color: #efe6f6; background: #ffffff14; border: 1px solid #ffffff26; box-shadow: none; }
 .cs-foot .icon { width: 44px; height: 44px; border-radius: 50%; font-size: calc(22px * var(--fz, 1)); }
 .cs-draw { display: inline-flex; align-items: center; gap: 6px; padding: 11px 20px; border-radius: 999px; font-size: 14px; }
-.cs-tip { margin: 0; padding: 0 0 calc(18px + env(safe-area-inset-bottom)); text-align: center; font-size: 11px; color: #a89cb8; }
+.cs-tip { margin: 0; padding: 0 20px calc(18px + env(safe-area-inset-bottom)); text-wrap: balance; text-align: center; font-size: 11px; color: #a89cb8; }
 
 /* 动效调成“柔和 / 关闭”：翻面还能用，其余都安安静静 */
 :root:not([data-mi-motion="full"]) :is(.lane-list::after, .event-dot::after) { animation: none; }

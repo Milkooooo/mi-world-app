@@ -15,6 +15,7 @@ import { useMi } from '../store';
 import { onLift } from '../lib/sortable';
 import { CATALOG, type Aura } from './catalog';
 import type { PicOn } from './gl/lab';
+import type { Heard, Poke } from './gl/linger';
 import type { Look } from './paint';
 import type { Rub } from './rub';
 import { sigOf, staged } from './sig';
@@ -28,7 +29,7 @@ type Spot = { el: HTMLElement; host: HTMLElement; cell: Cell | null; home: Eleme
 
 /* ---------- 后台线程 ---------- */
 let worker: Worker | null | undefined, waiting = 0, gpu = false;
-const casts = new Map<number, (m: 'go' | 'end') => void>(), QKEY = 'mi_fx_q';
+const casts = new Map<number, (m: 'go' | 'end') => void>(), stays = new Map<number, (m: Heard) => void>(), QKEY = 'mi_fx_q';
 /** 上次在这台手机上画多细才顺 */
 const loadQ = (): [number, number] | null => { try { const q = JSON.parse(localStorage.getItem(QKEY) || 'null'); return Array.isArray(q) && q.length === 2 && q.every((v) => v >= 0.4 && v <= 1) ? (q as [number, number]) : null; } catch { return null; } };
 /** 用不用显卡：1 看情况（有就用）。排查问题时可以在本机存 mi_fx_gl = 0 强行关、2 强行开、3 强行开并且画质钉住 */
@@ -44,6 +45,7 @@ export function lab(): Worker | null {
       else if (m.k === 'up') { for (const s of spots.values()) if (s.cell?.id === m.id) { s.cell.cv.classList.add('up'); greet(s); } }
       else if (m.k === 'mode') { gpu = m.gl; document.documentElement.dataset.miFx = gpu ? 'gl' : '2d'; }
       else if (m.k === 'q') try { localStorage.setItem(QKEY, JSON.stringify(m.q.map((v) => +v.toFixed(2)))); } catch { /* 记不住就下次再试 */ }
+      else if (m.k === 'stay') stays.get(m.n)?.(m.m);
       else casts.get(m.n)?.(m.k);
     };
     w.onerror = () => { worker = null; for (const s of spots.values()) drop(s); free.length = 0; for (const f of casts.values()) f('end'); }; // 后台开不起来：安静地没有特效，别的照常
@@ -139,7 +141,7 @@ function lookOf(s: Spot): Look | null {
     case 'face': {
       // 鉴赏台上：卡里头这一截和卡外头那一截是同一把兵器，接得上，像是从画里穿出来的
       const dk = lead ? s.host.closest<HTMLElement>('.cardstage')?.querySelector<HTMLElement>('[data-as="deck"]') : null, c = dk?.parentElement?.querySelector<HTMLElement>('.cs-slot');
-      if (dk && c) { const W = dk.offsetWidth, H = dk.offsetHeight; return { ...base, dark: true, k: 0.85, at: [w / 2, H / 2 + 20 - c.offsetTop + (h - c.offsetHeight) / 2, Math.min(W * 0.5, H * 0.34)], card: [w / 2, h / 2, w, h], side: null, edge: roundOf(s.el), pic: lit }; }
+      if (dk && c) { const W = dk.offsetWidth, H = dk.offsetHeight; return { ...base, dark: true, k: 0.85, at: [w / 2, H / 2 + 20 - c.offsetTop + (h - c.offsetHeight) / 2, Math.min(W * 0.5, H * 0.34)], card: [w / 2, h / 2, w, h], face: true, side: null, edge: roundOf(s.el), pic: lit }; }
       return { ...base, dark: true, k: pic ? 0.62 : 0.5, at: pic ? (lead || (lit && !thing) ? [w * 0.5, h * 0.4, w * 0.46] : [w * 0.75, h * 0.17, w * 0.2]) : [w / 2, h * 0.4, w * 0.38], side: pic ? [w * 0.2, h * 0.2, w * 0.12] : undefined, edge: roundOf(s.el), pic: lit };
     }
     case 'lift': { const p = (s.el.dataset.at || '').split(',').map(Number); return { ...base, dark: night(), k: night() ? 1 : 0.7, at: [w / 2, h / 2, Math.min(p[0] * 0.5, p[1] * 0.95)], lift: [p[0], p[1]], shade: 'edge', hole: [w / 2, h / 2, p[0], p[1], p[2] || 20] }; }
@@ -247,6 +249,8 @@ const again = (which: (s: Spot) => boolean = () => true) => { for (const s of sp
 /** 位置、大小变了：重新量一遍 */
 export const remeasure = (el: HTMLElement | null) => { const s = el && spots.get(el); if (s?.cell) give(s); };
 export const charge = (el: HTMLElement | null, v: number) => { const s = el && spots.get(el); if (s?.cell) { s.poked = performance.now(); say({ k: 'charge', id: s.cell.id, v }); } };
+/** 手里这张卡歪了、拎起来了、被晃了：a 往右歪多少（弧度），up 拎起来多高（像素） */
+export const sway = (el: HTMLElement | null, a: number, up: number, shake?: boolean) => { const s = el && spots.get(el); if (s?.cell && moving()) { s.poked = performance.now(); say({ k: 'sway', id: s.cell.id, t: clock(), a, up, shake }); hurry(); } };
 /** 让这张卡小小地放一招；x、y：手指在屏幕上的位置，火星从那儿迸出来；hush：自己放的，动静小一点 */
 export function poke(el: HTMLElement | null, x?: number, y?: number, hush?: boolean) {
   const s = el && spots.get(el);
@@ -271,6 +275,15 @@ export function castOn(cv: HTMLCanvasElement, who: [string, string], show: Extra
   casts.set(n, (m) => { if (m === 'end') casts.delete(n); on(m); });
   say({ k: 'cast', n, canvas, show: { ...show, arm: armFor(...who, show.aura) }, still, page: page || undefined }, page ? [canvas, page.pic, page.map] : [canvas]);
   return () => { casts.delete(n); say({ k: 'hush', n }); start(); };
+}
+/** 台上这会儿有没有人在放招 */
+export const casting = () => casts.size > 0;
+/* ---------- 余韵：招放完，留点东西在页面上 ---------- */
+export type StayLine = { leaf(page: Rub, o: { soft?: boolean; strong?: boolean }): void; poke(p: Poke): void; roll(y: number, d: number): void; tilt(x: number, y: number): void; rest(on: boolean): void; leave(): void };
+export function stayOn(cv: HTMLCanvasElement, who: [string, string], aura: Aura, o: { w: number; h: number; strong: boolean }, on: (m: Heard) => void): StayLine | null {
+  if (!gpu || !lab()) return null; const n = ++castSeq, canvas = cv.transferControlToOffscreen(), small = Math.min(devicePixelRatio || 1, 1.6);
+  stays.set(n, on); say({ k: 'stay', n, canvas, o: { ...o, dpr: small, aura, arm: armFor(...who, aura), seed: ringOf(who[1] + 'stay'), opened: leaves(who[1]), day: !night() } }, [canvas]);
+  return { leaf: (page, q) => say({ k: 'leaf', n, page, ...q }, [page.pic, page.map]), poke: (p) => say({ k: 'prod', n, p }), roll: (y, d) => say({ k: 'roll', n, y, d }), tilt: (x, y) => say({ k: 'tilt', n, x, y }), rest: (q) => say({ k: 'rest', n, on: q }), leave: () => { stays.delete(n); say({ k: 'leave', n }); } };
 }
 /** 放着招，手指划到了 (x, y) */
 export const dragOn = (x: number, y: number) => { if (casts.size) say({ k: 'drag', n: castSeq, x, y }); };

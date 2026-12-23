@@ -11,7 +11,7 @@ export type Look = {
   /** 每张卡一个固定的数：同一种特效在两张卡上也不会一模一样地动 */
   seed: number;
   /** 兵器插在哪张卡后头（像素）：中心、宽高。没写的话，绕着卡边画的那几种就用 hole */
-  card?: number[];
+  card?: number[]; /** 画的是卡面里头那一层（卡外头另有一层） */ face?: boolean;
   dark: boolean;
   /** 浓淡 */
   k: number;

@@ -117,7 +117,7 @@
 .dress-foot .primary { display: inline-flex; justify-content: center; align-items: center; gap: 7px; }
 
 /* 卡牌鉴赏：卡背后的气场、卡面上的星座，按住就越攒越亮 */
-.fx-deck { z-index: 1; border-radius: 0; }
+.fx-deck { z-index: 1; border-radius: 0; transform-origin: 50% calc(50% + 20px); }
 .cs-front > .fx-face { z-index: 2; border-radius: inherit; }
 .cs-cast { color: #fff; border-color: hsl(var(--h) 80% 72% / .6); background: linear-gradient(120deg, hsl(var(--h) 70% 52% / .62), hsl(var(--h) 70% 40% / .3)); }
 .cs-slot { scale: calc(1 - var(--pow, 0) * .045); }
@@ -188,6 +188,11 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 .cast-all.go .cast-mark strong span { animation: cast-ink .34s cubic-bezier(.2, 1.3, .4, 1) calc(var(--ms) * .025 + var(--i) * 110ms) both; }
 .cast-all[data-sig="gaze"].go .cast-mark strong span { animation: cast-fade .9s ease calc(var(--i) * 260ms) both; }
 /* 底下一排：连点三下出彩蛋的三颗小点，和单独的「跳过」 */
+.cast-aside { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 92px); width: max-content; max-width: calc(100% - 56px); margin: 0 auto; padding: 9px 16px; border-radius: 16px 16px 16px 5px; background: #0a0812b8; border: 1px solid hsl(var(--h) var(--s) 78% / .34); color: #fff; font-size: 14px; line-height: 1.45; letter-spacing: .04em; opacity: 0; pointer-events: none; }
+.cast-all.go .cast-aside { animation: cast-aside calc(var(--ms) * var(--z)) ease calc(var(--ms) * var(--a)) both; }
+.cast-all.go .cast-aside span { animation: cast-type 1ms linear calc(var(--ms) * var(--a) + 180ms + var(--i) * 70ms) both; }
+@keyframes cast-aside { 0% { opacity: 0; transform: translateY(12px) scale(.94); } 9%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-6px); } }
+@keyframes cast-type { from { opacity: 0; } to { opacity: 1; } }
 .cast-foot { position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom, 0px) + 26px); display: flex; align-items: center; gap: 12px; max-width: 520px; min-height: 44px; margin: 0 auto; padding: 0 16px; opacity: 0; pointer-events: none; }
 :root:not([data-mi-motion="full"]) .cast-foot { opacity: 1; }
 .cast-all.go .cast-foot { opacity: 1; transition: opacity .45s ease .25s; }
@@ -211,3 +216,12 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 :root.sliced::view-transition-group(cast) { animation: none; z-index: 3; }
 :root.sliced::view-transition-old(cast) { display: none; }
 :root.sliced::view-transition-new(cast) { animation: none; mix-blend-mode: normal; }
+/* 余韵：招式退下去以后留在档案页上的那一层。自己不接手指，只有能抓的那几处（.hot）接 */
+.stay { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.stay.on-glass { position: sticky; left: auto; }
+.stay.on-glass > * { translate: calc(-1 * var(--pl)) calc(-1 * var(--pt)); }
+.stay > canvas { position: absolute; left: 0; top: 0; width: var(--w); height: var(--h); max-width: none; opacity: 0; transition: opacity .22s ease; }
+.stay.up > canvas { opacity: 1; transition-duration: .5s; }
+.stay.away > canvas { opacity: 0; }
+.stay > .hot { position: absolute; display: block; border-radius: 50%; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.stay > .hot[hidden], .stay.away > .hot { display: none; }

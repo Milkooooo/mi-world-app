@@ -244,7 +244,7 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
   const drop = (e: PointerEvent) => {
     if (!s || e.pointerId !== s.id) return;
     const me = s;
-    s = null;
+    s = null; delete d.dataset.paging;
     if (!me.on) return;
     d.style.userSelect = '';
     const page = o().near(me.dir), go = e.type === 'pointerup' && page && (me.lit || (Math.abs(me.v) > 0.55 && Math.sign(me.v) === -me.dir && me.k > 24)), a = tilt(me.k, !!page);
@@ -264,6 +264,8 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     if (!s.on) {
       if (Math.hypot(dx, dy) < 12) return;
       if (Math.abs(dx) < Math.abs(dy) * 1.6) { s = null; return; } // 竖着：是在翻看，或者要把面板拽下去
+      if (d.dataset.play !== undefined) { s = null; return; } // 手指底下有能玩的东西（擦水珠、拨藤蔓）：这一下不是翻页
+      d.dataset.paging = '';
       s.on = true; s.dir = dx < 0 ? 1 : -1; s.x = e.clientX; s.px = e.clientX;
       o().calm();
       learn(9);

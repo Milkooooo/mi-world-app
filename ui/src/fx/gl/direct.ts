@@ -21,15 +21,17 @@ export const LET = 0.32;
 export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && id === x.main && sigFor(x) === 'gaze') { /* TA 的光是冷白的，没有温度 */ if (b.day) { b.A = [0.3, 0.45, 0.72]; b.B = [0.24, 0.36, 0.62]; b.W = [0.46, 0.6, 0.84]; } else { b.A = [0.62, 0.78, 1]; b.B = [0.5, 0.63, 0.86]; b.W = [0.95, 0.975, 1]; } } else if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
 
 /* ---------- 平时 ---------- */
-export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number; /** 特效前头那张卡在哪儿（像素）：中心、宽高 */ card?: number[] };
+/** 余韵用的底色：跟平时一样 */
+export const idleInk = (b: Scene, x: Cast) => { paintInk(b, x.main, x); };
+export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number; /** 特效前头那张卡在哪儿（像素）：中心、宽高 */ card?: number[]; /** 画的是卡面里头那一层 */ face?: boolean; /** 手里的卡歪了多少、拎起来多高（像素）、晃过之后几秒 */ sway?: { a: number; up: number; fall: number } };
 export function idleScene(b: Scene, x: Cast, o: IdleOpt = {}) {
   const { cx, cy, R } = b, k = o.k ?? 1, own = o.figure !== false && (x.arm?.id ? 'arm' : x.sky ? 'sky' : x.beast ? 'beast' : x.arm?.kind ? 'arm' : '');
   b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip';
   const main = paintInk(b, x.main, x), ch = o.charge || 0;
-  b.glow(0, 0, 2.6, 0.12 * k);
+  if (x.main !== 'metal' || !idleOf(x)) b.glow(0, 0, 2.6, 0.12 * k);
   // 有自己平时样子的，不用大家共用的那一套
   const mine = o.figure !== false && idleOf(x);
-  if (mine) { b.furry = true; mine(b, x, { k: k * (1 + ch * 0.3), g: o.grown ?? 1, hit: (o.poke ?? -1) > 0 && o.poke! < 1 ? o.poke! * 1.4 : -1, card: o.card }); paintInk(b, x.main, x); }
+  if (mine) { b.furry = true; mine(b, x, { k: k * (1 + ch * 0.3), g: o.grown ?? 1, hit: (o.poke ?? -1) > 0 && o.poke! < 1 ? o.poke! * 1.4 : -1, card: o.card, face: o.face, lean: o.sway?.a ?? 0, up: (o.sway?.up ?? 0) / R, fall: o.sway?.fall ?? -1 }); paintInk(b, x.main, x); }
   else { b.k = k * (own === 'arm' ? 0.4 : own ? 0.72 : 1) * (1 + ch * 0.6); main.idle(b); b.k = k; }
   if (own && !mine) {
     const g = o.grown ?? 1;

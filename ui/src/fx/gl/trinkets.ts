@@ -1,0 +1,21 @@
+// 小玩意儿：一滴液态金属，和它会变成的几样东西。都是同一种料，水银似的，会流。
+import type { V3 } from '../../scene/gl';
+import { Forge, slab, type Mesh, type P2 } from './mesh';
+
+const TAU = Math.PI * 2;
+const line = (a: V3, b: V3, n: number): V3[] => Array.from({ length: n + 1 }, (_, i) => [0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * i) / n) as V3);
+/** 圆片边上的牙：一圈多边形 */
+const cog = (n: number, r0: number, r1: number): P2[] => Array.from({ length: n * 4 }, (_, i): P2 => { const a = ((i + 0.5) / (n * 4)) * TAU, r = i % 4 < 2 ? r1 : r0; return [Math.cos(a) * r, Math.sin(a) * r]; });
+const ring = (n: number, r: number, x = 0, y = 0): P2[] => Array.from({ length: n }, (_, i): P2 => { const a = (i / n) * TAU; return [x + Math.cos(a) * r, y + Math.sin(a) * r]; });
+function drop(): Mesh { const f = new Forge(), P: [number, number][] = []; for (let i = 0; i <= 18; i++) { const a = (i / 18) * Math.PI; P.push([Math.sin(a) * 1, -Math.cos(a)]); } return f.lathe(P, 0, 30).done(80); }
+function gear(): Mesh { const f = new Forge(), o: [number, number][] = [[0, 0.10], [0.05, 0.17], [0.12, 0.18]]; f.plate([cog(9, 0.78, 1), ring(22, 0.52)], o, 0, { step: 0.09 }); f.plate([ring(24, 0.34), ring(14, 0.13)], o, 0, { step: 0.09 }); for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.4, c = Math.cos(a), s = Math.sin(a); f.sweep(line([c * 0.28, s * 0.28, 0], [c * 0.6, s * 0.6, 0], 3), () => slab(0.11, 0.1, 0.03), 0, { up: [0, 0, 1] }); } return f.done(32); }
+function key(): Mesh { const f = new Forge(); f.hoop([0, 0.62, 0], 0.29, 0.085, 0, { n: 28, s: 8 }); f.hoop([0, 0.62, 0], 0.13, 0.035, 0, { n: 18, s: 6 }); f.lathe([[0.075, -0.96], [0.092, -0.93], [0.092, 0.22], [0.16, 0.25], [0.16, 0.32], [0.09, 0.35]], 0, 14); for (const [y, l] of [[-0.86, 0.3], [-0.62, 0.22]] as const) f.box([l / 2 + 0.04, y, 0], l / 2, 0.075, 0.055, 0.02, 0); return f.done(34); }
+function lolly(): Mesh { const f = new Forge(); f.lathe([[0.045, -1], [0.05, -0.98], [0.05, 0.05]], 1, 10); const P: V3[] = []; for (let i = 0; i <= 74; i++) { const u = i / 74, a = u * TAU * 2.55, r = 0.045 + 0.455 * u; P.push([Math.cos(a) * r, 0.5 + Math.sin(a) * r, 0.03 * (1 - u)]); } return f.sweep(P, (g) => { const w = 0.098 * Math.min(1, (1 - g) * 14 + 0.3); return ring(8, 1).map(([x, y]): P2 => [x * w, y * w * 1.35]); }, 0, { up: [0, 0, 1] }).done(60); }
+function screw(): Mesh { const f = new Forge(); f.plate([ring(26, 1)], [[0, 0.1], [0.06, 0.24], [0.2, 0.34], [0.6, 0.42]], 0, { step: 0.12 }); for (const r of [0, Math.PI / 2]) { f.push([0, 0, 0.42], 0, 0, r).box([0, 0, 0], 0.62, 0.11, 0.035, 0.02, 1).pop(); } return f.done(40); }
+/** 一杯咖啡：杯身、把手、里头的咖啡 */
+function mug(): Mesh { const f = new Forge(); f.lathe([[0.02, -0.78], [0.52, -0.78], [0.60, -0.70], [0.64, 0.62], [0.665, 0.70], [0.63, 0.74], [0.57, 0.68], [0.55, 0.46]], 0, 30); f.lathe([[0.55, 0.46], [0.02, 0.465]], 1, 30); f.sweep(Array.from({ length: 17 }, (_, i): V3 => { const a = 1.25 - (i / 16) * 2.5; return [0.60 + Math.cos(a) * 0.40, 0.0 + Math.sin(a) * 0.42, 0]; }), () => ring(9, 1).map(([x, y]): P2 => [x * 0.075, y * 0.105]), 0, { up: [0, 0, 1] }); return f.done(40); }
+/** 一瓶水：瓶身有几道箍，中间一圈标签 */
+function bottle(): Mesh { const f = new Forge(); f.lathe([[0.02, -1], [0.25, -1], [0.30, -0.95], [0.305, -0.62], [0.285, -0.58], [0.305, -0.54], [0.305, -0.30]], 0, 26); f.lathe([[0.312, -0.30], [0.312, 0.16]], 1, 26); f.lathe([[0.305, 0.16], [0.305, 0.34], [0.29, 0.46], [0.20, 0.66], [0.125, 0.78], [0.12, 0.90], [0.10, 0.92]], 0, 26); return f.done(34); }
+const HG = { c: [0.86, 0.91, 0.98] as V3, met: 1, rough: 0.05, kind: 12 }, DARK = { c: [0.05, 0.055, 0.07] as V3, met: 0.6, rough: 0.5 };
+export const TRINKETS = { 'hg-drop': { mesh: drop, mats: [HG] }, 'hg-gear': { mesh: gear, mats: [HG] }, 'hg-key': { mesh: key, mats: [HG] }, 'hg-lolly': { mesh: lolly, mats: [{ ...HG, c: [1, 0.80, 0.86] as V3 }, { c: [0.9, 0.93, 0.98] as V3, met: 0.9, rough: 0.2 }] }, screw: { mesh: screw, mats: [{ c: [0.62, 0.66, 0.74] as V3, met: 1, rough: 0.24 }, DARK] },
+  mug: { mesh: mug, mats: [{ c: [0.93, 0.92, 0.90] as V3, met: 0, rough: 0.22 }, { c: [0.16, 0.075, 0.035] as V3, met: 0, rough: 0.08 }] }, bottle: { mesh: bottle, mats: [{ c: [0.50, 0.78, 0.95] as V3, met: 0.25, rough: 0.07 }, { c: [0.94, 0.97, 1] as V3, met: 0, rough: 0.35 }] } };

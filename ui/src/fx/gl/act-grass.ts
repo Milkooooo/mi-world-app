@@ -1,8 +1,9 @@
 // 草：先种，再割。一粒种子掉在页面底边，真的藤蔓拧着往上疯长，把整页缠进林子里；比人还高的镰刀抡过来，一刀全断，叶子落一地，剩一截开出花。
 import { back, inn, io, out, TAU } from '../kit';
+import { biggest, boxes, heft, lift } from './boxes';
 import { along, clamp, flat, go, hero, jolt, lerp, mulM, recede, safe, shafts, span } from './stage';
 import { hump, seg, turn, type Scene, type Solid, type V3 } from './scene';
-import { trail, type Play } from './sig-kit';
+import { edgeAt, trail, type Play } from './sig-kit';
 
 const GREEN: V3 = [0.10, 0.42, 0.10], LIME: V3 = [0.62, 1, 0.24], SUN: V3 = [1, 0.98, 0.78], BARK: V3 = [0.20, 0.17, 0.075], MOSS: V3 = [0.24, 0.42, 0.08], PALE: V3 = [0.93, 1, 0.72], GLOW: V3 = [0.42, 1, 0.3];
 /** 七条主藤：从底边哪儿冒头、长到顶上哪儿、扭得多厉害、离镜头多近、多粗、什么时候长 */
@@ -23,10 +24,24 @@ function curl(b: Scene, at: V3, an: number, r: number, g: number, side: number) 
 /** 一片叶子长在哪儿：柄在 at，朝 an 伸出去 */
 export function leaf(b: Scene, i: number, at: V3, an: number, z: number, e: number, o: Partial<Solid> = {}): Solid { const ti = 0.5 * Math.sin(b.t * 1.5 + i * 1.7) * 0.35 + (b.r(i, 160) - 0.5) * 1.1, r = b.r(i, 161), c: V3 = [lerp(0.16, 0.42, r), lerp(0.46, 0.8, r), lerp(0.09, 0.13, r)]; return { id: (['leaf0', 'leaf1', 'leaf2'] as const)[i % 3], at: [at[0] + Math.cos(an) * z * e * 0.95, at[1] + Math.sin(an) * z * e * 0.95, at[2] + 0.04], size: z * e, rot: [(b.r(i, 162) - 0.5) * 0.9 + (1 - e) * 0.9, ti, an - Math.PI / 2 + 0.06 * Math.sin(b.t * 2.1 + i)], mat: 'leaf', c, p: 0.75, seed: i * 0.37, flip: i % 2 > 0, ...o }; }
 
+type Wrap = { P: V3[]; t0: number; t1: number; id: number; side: number };
+/** 沿着页面上真的框边长的藤：从种子那儿出发，一个框一个框地绕，框和框之间自己搭过去 */
+function wraps(b: Scene, sd: [number, number]): Wrap[] {
+  const all = boxes(b, 18, 40, 18), L = all.map((q, i) => ({ q, i })).sort((u, v) => v.q[2] * v.q[3] - u.q[2] * u.q[3]).slice(0, 8).sort((u, v) => u.i - v.i).map((v) => v.q), W: Wrap[] = [], n = L.length; let from = sd;
+  L.forEach((q, i) => {
+    const t0 = 0.085 + 0.2 * (i / Math.max(1, n)), a = edgeAt(q, ...from), d = Math.hypot(a[0] - from[0], a[1] - from[1]);
+    if (d > 10) { const s = b.r(i, 201) > 0.5 ? 1 : -1; W.push({ P: Array.from({ length: 10 }, (_, j) => { const f = j / 9, w = Math.sin(f * Math.PI) * d * 0.22 * s; return b.on(from[0] + (a[0] - from[0]) * f - ((a[1] - from[1]) / d) * w, from[1] + (a[1] - from[1]) * f + ((a[0] - from[0]) / d) * w, 0.03); }), t0: t0 - 0.025, t1: t0 + 0.015, id: i * 3, side: 0 }); }
+    b.rim(q, a, 0.999, 1).forEach((P, j) => W.push({ P: P.map((v, m): V3 => [v[0] + 0.012 * Math.sin(m * 1.7 + i), v[1] + 0.012 * Math.cos(m * 1.3 + i * 2), 0.03]), t0, t1: t0 + 0.16, id: i * 3 + 1 + j, side: j ? 1 : -1 })); from = [q[0] + q[2] * (0.3 + 0.4 * b.r(i, 202)), q[1]];
+  });
+  return W;
+}
+/** 折线取前 g 成 */
+const part = (P: V3[], g: number): V3[] => { const m = (P.length - 1) * clamp(g), k = Math.floor(m), O = P.slice(0, k + 1); if (m - k > 0.01 && k < P.length - 1) O.push(go(P[k], P[k + 1], m - k)); return O; };
+
 export const overgrow: Play = {
   cast(b, p, x) {
     const D = b.dur, t = b.t, w = b.w, h = b.h, land = 0.045, cut = 0.585, s = (p - cut) * D, sd: V3 = [-0.16, -b.down + 0.03, 0.5], sp = b.px(sd), egg = b.combo >= 3; b.key = [1.15, 1.12, 0.85]; b.edge = [0.5, 1, 0.36]; b.sun = [-0.5, 0.95, 0.55]; b.A = GLOW;
-    const dark = 0.7 * span(p, 0.02, 0.3, 0.72, 0.93), blur = 0.55 * span(p, 0.14, 0.4, 0.585, 0.6), gap = s > 0 ? 22 * Math.exp(-s * 1.1) * (1 - io(seg(p, 0.78, 0.88))) : 0;
+    const dark = 0.56 * span(p, 0.02, 0.3, 0.72, 0.93), blur = 0, gap = s > 0 ? 22 * Math.exp(-s * 1.1) * (1 - io(seg(p, 0.78, 0.88))) : 0;
     b.amb = 1 - dark; b.post.front = clamp(dark * 3); if (blur > 0.02) recede(b, 0, blur, 0.25 * dark, 0.8 * dark); else b.sheet('grow', [0.3 * dark, gap > 0.3 ? gap : 0, b.px([0, 0.32, 0])[1] / h, -CUT], [sp[0], sp[1], out(seg(p, land, 0.2)) * 460, 1.4 * (1 - seg(p, 0.1, 0.16))]);
     b.post.tint = [0.006 * dark, 0.03 * dark, 0.004 * dark];
     shafts(b, 0.42 * span(p, 0.16, 0.36, 0.78, 0.94) + 0.25 * hump(p, 0.585, 0.63, 0.8), { n: 6, lean: 0.3, wide: 0.34, c: [0.9, 1, 0.55], seed: 3 }); b.dust(1.1 * dark, 90);
@@ -34,10 +49,22 @@ export const overgrow: Play = {
     const fy = lerp(b.up * 0.7, sd[1], inn(seg(p, 0, land))); if (p < 0.16) { b.glow(sd[0], fy, 0.3, 1.2 * (1 - seg(p, 0.08, 0.16)), GLOW).star(sd[0], fy, 0.13 + 0.5 * hump(p, land - 0.002, land + 0.006, 0.09), 1.7 * (1 - seg(p, 0.07, 0.15)), PALE); }
     { const a = (p - land) * D; if (a > 0) { jolt(b, a, 0.7, 11); b.bits({ n: 260, age: a, life: 0.9, at: sd, dir: [0, 1.1, 0.3], cone: 0.8, v: [0.6, 4.6], drag: 2.2, grav: 3.4, size: [0.005, 0.02], long: 1.6, br: 2.2, c: [PALE, LIME, GLOW], seed: 2 }).wave(seg(a, 0, 0.6), 2.6, { at: [sd[0], sd[1]], w: 0.07, push: 0.05, k: 0.12 }); } }
 
+    const loose: Solid[] = [];
+    // 先把页面上真的框一个个缠住：藤顺着框边走，叶子两边撑开，拐角上结花苞
+    const W = wraps(b, sp), L0 = boxes(b, 16, 26, 14), big = biggest(L0), floor = -b.down + 0.03, tops = L0.filter((q) => q[2] > 60).map((q) => ({ x0: b.on(q[0], 0)[0], x1: b.on(q[0] + q[2], 0)[0], y: b.on(0, q[1])[1] }));
+    b.slabs(lift(b, L0, (q, i, c) => { const tight = io(seg(p, 0.3, 0.56)) * +(s <= 0), a = s - 0.03 - 0.1 * b.r(i, 203) - 0.05 * Math.hypot(c[0] / w - 0.5, c[1] / h - 0.5), hop = a > 0 && a < 0.75 ? Math.sin(Math.min(1, a / 0.5) * Math.PI) + (a > 0.5 ? 0.16 * Math.sin((a - 0.5) * 12) : 0) : 0, k = heft(b, q); if (!hop && tight < 0.01) return null; const e = hop || 1, sg = b.r(i, 204) > 0.5 ? 1 : -1; return { e, rx: hop ? 0.3 * (1.2 - k) : 0, ry: hop ? 0.35 * sg * (1.2 - k) : 0, rz: hop ? 0.16 * sg * (1.2 - k) : 0.016 * sg * tight * (1 + 0.6 * Math.sin(t * 9 + i * 2)), at: [0, 0.05 * hop, 0], up: hop ? 0.24 : 0.03 * tight, pit: hop ? undefined : 0.7 * tight, lit: (hop ? 1.15 : 1) / Math.max(0.5, b.amb), size: hop ? 1 : 1 - 0.022 * tight * (i === big ? 0.6 : 1) }; }));
+    const near_: Solid[] = [], buds: Solid[] = []; let wid = 2000;
+    for (const v of W) {
+      const g = io(seg(p, v.t0, v.t1)); if (g <= 0) continue; const N = v.P.length, fat = 0.6 + 0.4 * seg(p, v.t1, v.t1 + 0.1), wide = (f: number) => 0.036 * fat * (1 - 0.4 * f) * Math.min(1, g * 3), a = Math.max(0, s - 0.12 * b.r(v.id, 205)), dy = -(0.25 * a + 2.4 * a * a), ro = (b.r(v.id, 206) - 0.5) * 1.6 * a, m = v.P[N >> 1], mv = (q: V3): V3 => a ? [m[0] + (q[0] - m[0]) * Math.cos(ro) - (q[1] - m[1]) * Math.sin(ro) + (b.r(v.id, 207) - 0.5) * 0.7 * a, m[1] + (q[0] - m[0]) * Math.sin(ro) + (q[1] - m[1]) * Math.cos(ro) + dy, q[2] + 0.4 * a] : q;
+      if (a < 1.1) vine(b, part(v.P, g).map(mv), wide, { young: 0.45, seed: v.id, lit: 1.15, k: 1 - seg(a, 0.8, 1.1) }); let run = b.r(v.id, 208) * 0.08;
+      for (let i = 1; i < N && wid < 2190; i++) { const c = v.P[i], q = v.P[i - 1], l = Math.hypot(c[0] - q[0], c[1] - q[1]); run += l; if (run < 0.115) continue; run = 0; wid++; const born = v.t0 + (v.t1 - v.t0) * (i / (N - 1)), e = back(seg(p, born, born + 0.05)); if (e <= 0.02) continue; const dir = Math.atan2(c[1] - q[1], c[0] - q[0]), l_ = leaf(b, wid, [c[0], c[1], 0.04], dir + (wid % 2 ? 1 : -1) * (0.85 + 0.4 * b.r(wid, 209)), 0.055 + 0.05 * b.r(wid, 210), e); if (s <= 0) near_.push(l_); else fall(wid, l_);
+        if (wid % 9 === 4) { const o = back(seg(p, 0.36 + 0.1 * b.r(wid, 211), 0.44 + 0.1 * b.r(wid, 211))), y = c[1] - 0.6 * a - 2 * a * a; if (o > 0 && a < 1) buds.push({ id: 'flower', at: [c[0] + 0.3 * a * (b.r(wid, 212) - 0.5), y, 0.1 + 0.4 * a], size: (0.055 + 0.035 * b.r(wid, 213)) * o, rot: [-0.3 + a * 2, 0.3 * Math.sin(t + wid), wid + a * 4], mat: 'petal', c: wid % 2 ? [1, 0.93, 0.78] : [1, 0.7, 0.76], p: 0.9, k: 1 - seg(a, 0.7, 1) }); } }
+    }
+    b.solids(near_, { shadow: [0.02, -0.035, 0.4] }).solids(buds, { shadow: [0.02, -0.03, 0.4], key: [1.5, 1.4, 1.25] });
     // 远处虚着的一层叶子：林子得有深度
     { const F: Solid[] = []; for (let i = 0; i < 46; i++) { const e = back(seg(p, 0.12 + 0.24 * b.r(i, 193), 0.24 + 0.24 * b.r(i, 193))), q = Math.max(0, s - 0.2 * b.r(i, 194)); if (e <= 0.02 || q > 1.3) continue; const l = leaf(b, 500 + i, [(b.r(i, 195) - 0.5) * 3.6 * b.ex, lerp(-b.down, b.up, b.r(i, 196)) * 1.25 - 1.4 * q * q - 0.5 * q, -1.1], b.r(i, 197) * TAU + q * 2, 0.2 + 0.16 * b.r(i, 198), e, { blur: 2.2 }), v = 0.2 + 0.22 * b.r(i, 199); l.c = [l.c![0] * v, l.c![1] * v, l.c![2] * v]; F.push(l); } b.solids(F); }
     // 主藤一条条拧着往上窜，细藤绕着它盘，叶子跟着一片片撑开
-    const L: { z: number; go: () => void }[] = [], leaves: Solid[][] = [[], []], loose: Solid[] = []; let id = 0;
+    const L: { z: number; go: () => void }[] = [], leaves: Solid[][] = [[], []]; let id = 0;
     STEM.forEach((q, i) => {
       const born = 0.06 + q[5], g = 1 - (1 - seg(p, born, born + 0.27)) ** 2.2; if (g <= 0.01) return; const N = 54, W = q[4], sway = 0.012 * Math.sin(t * 1.3 + i), fat = 0.45 + 0.55 * seg(p, born + 0.05, 0.44);
       const at = (f: number): V3 => { const v = stem(b, i, f); return [v[0] + sway * f * 6, v[1], v[2]]; }, P = Array.from({ length: N }, (_, j) => at((j / (N - 1)) * g)), wide = (f: number) => W * fat * (1 - 0.45 * f * g) * (1 - f ** 5) ** 0.7, tone = lerp(0.5, 1, clamp((q[3] + 0.9) / 1.4));
@@ -51,7 +78,7 @@ export const overgrow: Play = {
     });
     // 再从四周探进来一圈叶子，把镜头框在林子里
     for (let i = 0; i < 22; i++) { id++; const f = i / 22, side = i % 2 ? 1 : -1, y = lerp(-b.down, b.up, (Math.floor(i / 2) + 0.5 * b.r(i, 171)) / 11), e = back(seg(p, 0.2 + 0.16 * b.r(i, 172), 0.32 + 0.16 * b.r(i, 172))); void f; if (e <= 0.02) continue; const l = leaf(b, id, [side * (b.ex * 0.9 + 0.1 * b.r(i, 173)), y, 0.6], side > 0 ? Math.PI - 0.5 + 1.1 * b.r(i, 174) : -0.5 + 1.1 * b.r(i, 174), 0.24 + 0.12 * b.r(i, 175), e, { blur: 1.4 }); l.c = [l.c![0] * 0.62, l.c![1] * 0.62, l.c![2] * 0.62]; if (s <= 0) leaves[1].push(l); else fall(id, l); }
-    function fall(i: number, l: Solid) { const e = Math.max(0, s - 0.03 - 0.26 * b.r(i, 176)); if (e <= 0) { loose.push(l); return; } const v = 1.1 + 1.5 * b.r(i, 177), ph = b.r(i, 178) * 6, sw = 2.6 + 2 * b.r(i, 179), kick = Math.exp(-e * 2.4), y = l.at[1] - v * e - 0.5 * e * e + 0.45 * (1 - kick) * b.r(i, 180); if (y < -b.down - 0.4) return; const sg = b.r(i, 181) - 0.5; loose.push({ ...l, at: [l.at[0] + 0.2 * Math.sin(e * sw + ph) - 0.2 * Math.sin(ph) - 0.7 * (1 - kick) * (0.5 + sg), y, clamp(l.at[2] + 0.5 * sg * e, -1, 1.2)], rot: [0.95 * Math.sin(e * sw * 0.9 + ph), 0.9 * Math.cos(e * sw + ph) * clamp(e * 3) + l.rot![1] * (1 - clamp(e * 3)), l.rot![2] + sg * e * 5] }); }
+    function fall(i: number, l: Solid) { const e = Math.max(0, s - 0.03 - 0.26 * b.r(i, 176)); if (e <= 0) { loose.push(l); return; } const v = 1.1 + 1.5 * b.r(i, 177), ph = b.r(i, 178) * 6, sw = 2.6 + 2 * b.r(i, 179), kick = Math.exp(-e * 2.4), y = l.at[1] - v * e - 0.5 * e * e + 0.45 * (1 - kick) * b.r(i, 180); const X = l.at[0] + 0.2 * Math.sin(e * sw + ph) - 0.7 * (1 - kick) * 0.5, seat = b.r(i, 214) < 0.55 ? tops.filter((q) => X > q.x0 && X < q.x1 && q.y < l.at[1] - 0.15).sort((u, v) => v.y - u.y)[Math.floor(b.r(i, 215) * 3)]?.y ?? floor + 0.24 * b.r(i, 216) ** 2 : -9; if (y < seat + 0.02) { const r = b.r(i, 217); loose.push({ ...l, blur: 0, size: Math.min(l.size, 0.2), at: [clamp(X, -b.ex, b.ex), seat + 0.02 + 0.03 * r, 0.12 + 0.1 * r], rot: [-0.95, 0.5 * (r - 0.5), (b.r(i, 218) - 0.5) * 5], k: 1 - seg(p, 0.9 + 0.05 * r, 0.96 + 0.03 * r) }); return; } if (y < -b.down - 0.4) return; const sg = b.r(i, 181) - 0.5; loose.push({ ...l, at: [l.at[0] + 0.2 * Math.sin(e * sw + ph) - 0.2 * Math.sin(ph) - 0.7 * (1 - kick) * (0.5 + sg), y, clamp(l.at[2] + 0.5 * sg * e, -1, 1.2)], rot: [0.95 * Math.sin(e * sw * 0.9 + ph), 0.9 * Math.cos(e * sw + ph) * clamp(e * 3) + l.rot![1] * (1 - clamp(e * 3)), l.rot![2] + sg * e * 5] }); }
     L.sort((q, r) => q.z - r.z); const mid_ = L.filter((q) => q.z < 0.4), front = L.filter((q) => q.z >= 0.4);
     mid_.forEach((q) => q.go()); b.solids(leaves[0].sort((q, r) => q.at[2] - r.at[2]), { shadow: [0.035, -0.06, 0.4] });
 
@@ -61,7 +88,7 @@ export const overgrow: Play = {
     // 比人还高的镰刀：从林子后头立起来，亮一下刃，往后一拉，一刀
     const rise = out(seg(p, 0.455, 0.525)), pull = io(seg(p, 0.527, cut - 0.028)), sw = seg(p, cut - 0.028, cut + 0.024), swing = sw < 0.5 ? 2 * sw * sw : 1 - 2 * (1 - sw) ** 2, away = inn(seg(p, 0.655, 0.72)), z = 1.62, piv: V3 = [0.16, -2.5, 0.35];
     const ang = (e: number) => lerp(0.04, -0.44, pull) + 2.3 * e + 0.35 * away, pose = (e: number): { m: ReturnType<typeof turn>; at: V3 } => { const m = mulM(turn(0.02 - 0.2 * Math.sin(e * 3.1), lerp(-0.42, 0.25, Math.max(rise * 0.7, e)), 0), turn(0, 0, ang(e))); return { m, at: along(m, [piv[0] - 0.4 * e, piv[1] - 3.4 * (1 - rise) - 2.6 * away, piv[2]], z) }; };
-    if (rise > 0 && away < 1) { const n = pose(swing), mv = hump(sw, 0, 0.5, 1); hero(b, x, 'scythe', { size: z, ...n, sweep: 1.3 - 1.7 * seg(p, 0.49, 0.56), flash: 0.3 * hump(p, 0.535, 0.56, 0.58), shadow: [0.09, -0.13, 0.7], em: 0.06 + 0.2 * mv, halo: 0, rim: 0.03, met: 0.96, edge: [0.16, 0.3, 0.1], key: [0.9, 0.95, 0.75], ghosts: mv > 0.02 ? Array.from({ length: 7 }, (_, i) => ({ ...pose(Math.max(0, swing - (i + 1) * 0.05)), k: 0.24 * (1 - i / 7) })) : undefined }); const g = along(n.m, n.at, z * 0.62, -z * 0.45, 0.1), q = flat(g), gl = hump(p, 0.53, 0.552, 0.58); if (gl > 0) b.star(q[0], q[1], 0.55 * gl, 2.4 * gl, PALE); }
+    if (rise > 0 && away < 1) { const n = pose(swing), mv = hump(sw, 0, 0.5, 1); hero(b, x, 'scythe', { size: z, ...n, sweep: 1.3 - 1.7 * seg(p, 0.49, 0.56), flash: 0.3 * hump(p, 0.535, 0.56, 0.58), shadow: [0.09, -0.13, 0.7], em: 1 + 0.8 * mv, halo: 0.12 * mv, edge: [0.16, 0.3, 0.1], key: [0.9, 0.95, 0.75], ghosts: mv > 0.02 ? Array.from({ length: 7 }, (_, i) => ({ ...pose(Math.max(0, swing - (i + 1) * 0.05)), k: 0.24 * (1 - i / 7) })) : undefined }); const g = along(n.m, n.at, z * 0.62, -z * 0.45, 0.1), q = flat(g), gl = hump(p, 0.53, 0.552, 0.58); if (gl > 0) b.star(q[0], q[1], 0.55 * gl, 2.4 * gl, PALE); }
     { const f = Math.exp(-Math.max(0, s) * 6.5); if (sw > 0.1 && f > 0.02) for (const [r, wd, k] of [[2.55, 0.62, 0.55], [2.95, 0.2, 2.0], [2.2, 0.1, 1.0]] as const) b.band(Array.from({ length: 30 }, (_, i): V3 => { const e = Math.max(0, swing - 0.62) + (swing - Math.max(0, swing - 0.62)) * (i / 29), a = ang(e) + 0.32; return [piv[0] - 0.4 * e - Math.sin(a) * r * 1.02, piv[1] + Math.cos(a) * r, 0.42]; }), { wide: (u) => wd * 1.5 * u ** 1.6 * (1 - u) ** 0.4, mat: 0, k: k * f, fade: (u) => u * u, a: GLOW, w: PALE, over: true }); }
     if (s > -0.02) { const a = Math.max(0, s); jolt(b, a, 1.7, 11); b.post.flash = Math.max(b.post.flash, 0.3 * Math.exp(-a * 14)); b.wave(seg(a, 0, 0.55), 3.4, { at: [0, 0.3], w: 0.06, push: 0.06, k: 0.12 });
       // 刀口上一条亮线，先愣半拍，再裂开
@@ -72,9 +99,12 @@ export const overgrow: Play = {
     // 剩下一截：底边冒出一根新芽，开一朵花
     const g = io(seg(p, 0.7, 0.8)), bl = back(seg(p, 0.775, 0.85)), gone = seg(p, 0.945, 0.995), bw: V3 = [0.02 + 0.03 * Math.sin(t * 1.2), -1.55, 0.62]; if (g > 0 && gone < 1) { const P = Array.from({ length: 24 }, (_, i): V3 => { const f = (i / 23) * g; return [-0.34 + 0.36 * f + 0.16 * Math.sin(f * 3.6) + 0.03 * Math.sin(t * 1.2) * f, -b.down - 0.1 + (bw[1] + b.down + 0.1) * f, 0.55]; }); vine(b, P, (f) => 0.05 * (1 - 0.5 * f), { young: 0.8, seed: 4, k: 1 - gone }); const V = [0.3, 0.52, 0.72].map((f, i) => { const q = P[Math.round((f / Math.max(g, f)) * 23)]; return leaf(b, 900 + i, q, i % 2 ? 0.35 : 2.7, 0.24 - 0.03 * i, back(seg(g, f, f + 0.25)), { k: 1 - gone }); }); b.solids(V, { shadow: [0.04, -0.06, 0.35] });
       if (bl > 0) { const c = flat(bw); b.glow(c[0], c[1], 1.1, 0.4 * bl * (1 - gone), [1, 0.55, 0.6]); const F = (z: number, r: number, k: number, d: number): Solid => ({ id: 'flower', at: [bw[0], bw[1], bw[2] + d], size: z * bl, rot: [-0.35 + 0.1 * Math.sin(t), 0.2 * Math.sin(t * 0.8) + 0.15, r + (1 - bl) * 1.8], mat: 'petal', c: [1.05, 0.74 * k, 0.8 * k], p: 1.1, dis: gone, k: 1 }); b.solids([F(0.44, 0.1, 0.86, 0), F(0.31, 0.72, 1.12, 0.06)], { shadow: [0.05, -0.08, 0.35], key: [1.7, 1.55, 1.35], edge: [1, 0.7, 0.6] }).bits({ n: 90, age: (p - 0.79) * D, life: 1.3, at: bw, v: [0.1, 1.1], drag: 2, grav: -0.2, size: [0.005, 0.016], br: 1.8, c: [[1, 1, 0.9], [1, 0.75, 0.6], LIME], seed: 88 }); } }
-    // 彩蛋：渴了。落一场雨，满屏的花一起开
+    // 彩蛋：渴了。一瓶水歪过来，浇在那根新芽上
+    if (egg) { const i0 = back(seg(p, 0.655, 0.70)) * (1 - io(seg(p, 0.835, 0.875))), tip = io(seg(p, 0.69, 0.725)) * (1 - io(seg(p, 0.80, 0.83))); if (i0 > 0.01) { const m = turn(0, 0.35, 0.15 + 1.75 * tip + 0.03 * Math.sin(t * 9) * tip), at: V3 = [0.86 + 1.1 * (1 - i0), -0.42 + 0.03 * Math.sin(t * 2), 0.75], z = 0.42, o = along(m, at, z * 0.92); b.model([{ id: 'bottle', at, size: z, m }], { shadow: [0.05, -0.08, 0.45], halo: 0.12, layer: 'over' });
+      const f = io(seg(p, 0.715, 0.75)), e = io(seg(p, 0.80, 0.845)); if (f > e + 0.02) { const fall = (u: number): V3 => [lerp(o[0], 0.06, u ** 0.62), lerp(o[1], -1.42, u * u * 0.85 + 0.15 * u), 0.72]; b.stream(Array.from({ length: 22 }, (_, i) => fall(lerp(e, f, i / 21))), { wide: (u) => 0.035 * (1 - 0.35 * u) * (1 + 0.2 * Math.sin(u * 22 - t * 26)), k: 1, len: 3, seed: 3 }); if (f > 0.96) b.bits({ n: 34, life: 0.5, at: [0.06, -1.40, 0.75], dir: [0, 1, 0.3], cone: 1.1, v: [0.3, 1.3], grav: 4, size: [0.006, 0.018], br: 1.2, c: [[1, 1, 1], [0.7, 0.95, 1], [0.5, 0.85, 1]], seed: 5 }); } } }
+    // 然后落一场雨，满屏的花一起开
     if (egg && p > 0.62) { const e = seg(p, 0.64, 0.72) * (1 - gone); b.sea = [0.6, 0, 0, 0]; b.drops(Array.from({ length: 26 }, (_, i) => { const u = (p * D * (1.5 + b.r(i, 185)) + b.r(i, 186) * 4) % 4.6; return { at: [(b.r(i, 187) - 0.5) * 2.4 * b.ex, b.up - u, 0.4 * b.r(i, 188)] as V3, size: 0.02 + 0.02 * b.r(i, 189), f: -1, k: e }; }), e); const N: Solid[] = []; for (let i = 0; i < 9; i++) { const o = back(seg(p, 0.7 + 0.015 * i, 0.77 + 0.015 * i)); if (o > 0) N.push({ id: 'flower', at: [(b.r(i, 190) - 0.5) * 2.1, 1.7 - i * 0.42, 0.2 + 0.3 * b.r(i, 191)], size: (0.17 + 0.14 * b.r(i, 192)) * o, rot: [-0.3, 0.3 * Math.sin(t + i), i], mat: 'petal', c: i % 3 === 0 ? [1, 0.93, 0.75] : [1, 0.62, 0.7], p: 0.9, dis: gone }); } b.solids(N, { shadow: [0.04, -0.06, 0.35] }); }
-    b.lens.zoom += 0.12 * io(seg(p, 0.08, 0.42)) * (1 - seg(p, cut, cut + 0.12)); b.lens.y += 0.02 * hump(p, 0.08, 0.25, 0.42); b.lens.roll += 0.03 * pull * (1 - swing) - 0.05 * hump(p, cut - 0.02, cut + 0.015, cut + 0.12); b.lens.blur += 0.18 * hump(sw, 0, 0.6, 1); b.post.bloom = 0.95; safe(b); void go; void w; void h;
+    b.lens.zoom += 0.12 * io(seg(p, 0.08, 0.42)) * (1 - seg(p, cut, cut + 0.12)); b.lens.y += 0.02 * hump(p, 0.08, 0.25, 0.42); b.lens.roll += 0.03 * pull * (1 - swing) - 0.05 * hump(p, cut - 0.02, cut + 0.015, cut + 0.12); b.lens.blur += 0.18 * hump(sw, 0, 0.6, 1); b.post.bloom = 0.95; safe(b); 
     trail(b, { spr: 'leaf', c: [LIME, GREEN, GREEN] });
   },
   lite(b, p, x) {

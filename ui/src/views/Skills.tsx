@@ -12,6 +12,7 @@ import { cardIndex } from '../lib/indexes';
 import { cutOf } from '../fx/cut';
 import { castOn, dragOn, knockOn, litAs, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
 import { rubbed, type Backdrop } from '../fx/rub';
+import { haunt } from '../fx/stay';
 import { asNamed, sigFor, sigOf, SIGS, staged } from '../fx/sig';
 import { splitPage } from '../motion/split';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
@@ -103,6 +104,10 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
     return () => { clearTimeout(timer); end(); d.removeEventListener('pointerdown', down); d.removeEventListener('scroll', roll); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, table, id]);
+  // 招式退下去以后，留点东西在页面上给手指玩
+  useEffect(() => { const d = box.current?.closest('dialog'); return on && d && moving() ? haunt(d, table, id, aura) : undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, table, id, aura?.main, aura?.weapon]);
   return <><i ref={box} className="entrance" aria-hidden="true" />{tip && <span className="poster-tip" aria-hidden="true" onAnimationEnd={() => setTip(false)}>点一下海报，放下一招</span>}</>;
 }
 /** 海报就是放招的地方：点一下放一招，再点放下一招 */
@@ -118,6 +123,11 @@ export function CastHost() {
   return x ? createPortal(<Cast key={x.n} x={x} />, topModal() || document.body) : null;
 }
 type Casting = NonNullable<ReturnType<typeof useMi.getState>['casting']>;
+/** 彩蛋里插的一句话：从几成演到几成 */
+const ASIDE: Record<string, [number, number, string]> = {
+  circuit: [0.70, 0.93, '跳闸了……等两秒。'], gaze: [0.52, 0.86, '一颗星的一辈子。'], tide: [0.765, 0.94, '嘘，水面平了。'], lattice: [0.47, 0.72, '卡带花屏了，吹一吹。'], chainfire: [0.49, 0.70, '抓稳，要俯冲了！'],
+  forge: [0.27, 0.94, '99%……工作永远做不完的。'], stomp: [0.40, 0.80, '照着你敲的拍子来。'], vacuum: [0.78, 0.97, '····'], overgrow: [0.645, 0.84, '渴了，先喝口水。'], rift: [0.60, 0.88, '背后也开着一扇门。'],
+};
 /** 连点几下出彩蛋；两下之间最多隔多久 */
 const EGG = 3, GAP = 1600, HINT = 'mi_fx_egg';
 /** 刚敲出来的节奏，0 是第一下、1 是最后一下，再原样来一遍 */
@@ -138,7 +148,7 @@ function Cast({ x }: { x: Casting }) {
   /** 专属大招：冲着眼前这一页来，手指划过去还能搭把手 */
   const sig = onGpu() ? sigOf(aura, x.move) : null, own = sig && SIGS[sig];
   /** 有彩蛋可看（正放着的就是彩蛋，那就没有了） */
-  const more = !!own && !x.egg && moving(), [plainly] = useState(() => eggs() < 2);
+  const rift = !sig && onGpu() && cutOf(aura, x.move)?.gap === 0.1, more = (!!own || rift) && !x.egg && moving(), [plainly] = useState(() => eggs() < 2);
   const ms = own ? own.ms : castMs(x.move), [name, also] = splitName(row ? titleOf(row) : ''), kind = labelOf(names, x.move);
   /** 念出来的名字：自己改过就用改过的 */
   const said = calledOn(names, x.id, aura.skills.find((s) => s.move === x.move && s.name === x.name) || { name: x.name || info.label, move: x.move });
@@ -156,7 +166,7 @@ function Cast({ x }: { x: Casting }) {
     const still = !moving(), slit = still || !onGpu() || sig ? null : cutOf(aura, x.move), d = document.querySelector<HTMLDialogElement>('dialog.record[open]');
     const beat = x.egg && sig === 'stomp' ? beatOf : undefined;
     // 先把眼前这一页拓下来，再盖上去。拓不下来的话，用几块空框代替
-    const page = sig ? rubbed() : null;
+    const page = sig || (slit && rift) ? rubbed() : null;
     // 主人的图在哪儿：特效站到人的身后去
     const art = !sig || !page ? null : document.querySelector<HTMLImageElement>(`.cardstage[open] .cs-card[data-who="${CSS.escape(x.id)}"] .cs-art img`) || (d && d.scrollTop < 60 ? d.querySelector<HTMLImageElement>('.poster img') : null), hand = sig && page && !art && !topModal() ? document.querySelector<Backdrop>('.space > canvas')?.mi?.held()?.art?.() : null, mine = art || hand ? cardIndex(useMi.getState().archive).cover.get(x.id) || '' : '';
     try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
@@ -217,6 +227,7 @@ function Cast({ x }: { x: Casting }) {
         {x.table === 'characters' ? <span className="cast-who"><Portrait id={x.id} name={name} size="l" /></span> : row && <span className="cast-who world"><Planet w={row as World} moons={0} /></span>}
         <div className="cast-say"><small>{name}{also ? ' · ' + also : ''}</small><strong>{[...said].map((c, i) => <span key={i} style={{ ['--i' as string]: i }}>{c}</span>)}</strong>{said !== kind && <em>{kind}</em>}</div>
       </div>}
+      {x.egg && ASIDE[sig || (rift ? 'rift' : '')] && (([from, to, text]) => <p className="cast-aside" style={{ ['--a' as string]: from, ['--z' as string]: to - from }} aria-hidden="true">{[...text].map((c, i) => <span key={i} style={{ ['--i' as string]: i }}>{c}</span>)}</p>)(ASIDE[sig || 'rift'])}
       <div className="cast-foot">
         {more && <span className="cast-pips" data-n={pips} data-won={pips >= EGG ? '' : undefined} aria-hidden="true"><span>{Array.from({ length: EGG }, (_, i) => <i key={i} data-on={i < pips ? '' : undefined} />)}</span>{pips >= EGG ? <b>彩蛋来了</b> : plainly && <b>连点三下有彩蛋</b>}</span>}
         <button type="button" className="cast-skip">跳过</button>

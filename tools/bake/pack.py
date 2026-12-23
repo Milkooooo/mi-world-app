@@ -35,7 +35,7 @@ def water(k,h,w,cols,q):
     H=np.load(O+k+'.npz')['H']; H=size(H,h,w)*border(h,w,.03) if k=='slam' else size(H,h,w); H=H[:,::-1] if k=='crown' else H; put(k,[grid((np.clip(H,0,1.3)/1.3)**.75,cols)],q); M[k]=dict(n=len(H),cols=cols,w=w,h=h,p=1)
 water('slam',208,208,6,66); water('crown',168,210,6,66)
 # 立体件：一张大图里排好，五层
-names=['flesh','bones','claws','scyth','grip','charm','rock0','rock1','rock2','rock3','ice0','ice1','ice2','ice3','leaf0','leaf1','leaf2','flower','feather']
+names=['flesh','bones','rock0','rock1','rock2','rock3','ice0','ice1','ice2','ice3','leaf0','leaf1','leaf2','flower','feather']
 P={k:np.load(O+'c_'+k+'.npz') for k in names}; order=sorted(names,key=lambda k:-P[k]['a'].shape[0]); W=1024;x=y=0;rh=0;pos={}
 for k in order:
     hh,ww=P[k]['a'].shape

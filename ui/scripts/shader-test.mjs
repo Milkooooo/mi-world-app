@@ -11,7 +11,7 @@ import { rolldown } from 'rolldown';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-shader-')), entry = '\0shader-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, moduleTypes: { '.webp': 'dataurl' }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; window.fx = { SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
+const bundle = await rolldown({ input: entry, moduleTypes: { '.webp': 'dataurl' }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; import { World } from ${src('fx/gl/stay.ts')}; import { toyFor } from ${src('fx/gl/toys.ts')}; window.fx = { World, toyFor, SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
 const file = path.join(tmp, 'fx.js');
 await bundle.write({ file, format: 'iife' });
 
@@ -38,18 +38,26 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
     // 平时把最后兜底的那一层拿掉，看算式本身干不干净；broken：故意算坏，看兜底接不接得住
     // last：只查合成的最后一道（贴到卡上、铺满整屏），坏点涂成洋红好数；中途算坏、后来又被盖过去的也算
     if (mode === 'last') code = /uShade|uFl;|uFlC/.test(code) ? code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);') : code;
+    // 改页面的那些写到八位的图上，坏点存不住：一样涂成洋红
+    else if (mode === 'strict' && /uniform sampler2D[^;]*\buTc\b/.test(code)) code = code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);');
     else code = mode === 'broken' ? code.replace('main_();', 'main_();o=vec4(zBad());') : code.replace('if(bad_(o))o=vec4(0.);o=clamp(o,0.,64.);', '');
     const k = code.indexOf(at) + at.length;
     return set.call(this, s, code.slice(0, k) + head + code.slice(k));
   };
 };
 const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
-  const { Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
+  const { World, toyFor, Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
   for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain']) lab.art(id); await lab.settle(); // 素材齐了再画
   const H = lab.buf('main', 60, 132), a = new Float32Array(H.w * H.h * 4);
-  let layers = 0, lit = 0;
+  let layers = 0, lit = 0; const pages = new Set();
+  const read = (B, tag, was) => { gl.bindFramebuffer(gl.FRAMEBUFFER, B.fb); gl.readPixels(0, 0, H.w, H.h, gl.RGBA, gl.FLOAT, a); let n = 0; for (let i = 0; i < a.length; i++) { if (!(Math.abs(a[i]) < 1e4)) n++; else if (a[i] > 0.01) lit++; } layers++; if (n) { const k = `${tag}（${was}）`; bad.set(k, Math.max(bad.get(k) || 0, n)); } };
+  const u8 = new Uint8Array(H.w * H.h * 4);
   const run = (tag) => {
-    for (const L of [s.soft, s.back, s.main, s.over]) for (const d of L) {
+    // 底下那一页：改成什么样了
+    if (s.paper) { const id = s.paper.id, G = lab.sheetOf(s, H.w, H.h); if (G) { pages.add(id); gl.bindFramebuffer(gl.FRAMEBUFFER, G.fb); gl.readPixels(0, 0, H.w, H.h, gl.RGBA, gl.UNSIGNED_BYTE, u8); let n = 0; for (let i = 0; i < u8.length; i += 4) if (u8[i] === 255 && !u8[i + 1] && u8[i + 2] === 255) n++; layers++; if (n) { const k = `${tag}（p:${id}）`; bad.set(k, Math.max(bad.get(k) || 0, n)); } } }
+    // 水：先看有多厚，再隔着水看
+    if (s.wet.length || s.sea[0] > 0.5) { for (const d of s.wet) { lab.into(H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); d(lab, H.w / s.w, H); read(H, tag, '水有多厚'); } gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); const all = [s.soft, s.back, s.main, s.over, s.dry]; [s.soft, s.back, s.main, s.over, s.dry] = [[], [], [], [], []]; lab.water(s, lab.buf('t-dip', H.w, H.h), H, H.w / s.w, false); [s.soft, s.back, s.main, s.over, s.dry] = all; read(H, tag, '隔着水看'); }
+    for (const L of [s.soft, s.back, s.main, s.over, s.dry]) for (const d of L) {
       const used = new Set(), prog = lab.prog;
       lab.prog = function (k) { used.add(k); return prog.call(lab, k); };
       lab.into(H); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -78,6 +86,13 @@ const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
       }
       lab.givePage(null); s.plan = null;
     }
+    // 招放完留下来的小玩意儿：划几下、点几下，日夜各看一遍
+    { const b = blankPics(plan), toy = toyFor(who), w = new World(96, 208); lab.givePage(b.pic, b.map); w.w = 412; w.h = 915; w.plan = plan; w.seed = 0.37; w.opened = 9; w.salt(0.4); toy.fresh(w);
+      for (let i = 0; i < 90; i++) { const H = w.hand; w.dt = 1 / 24; w.t += w.dt; w.age += w.dt; w.quiet += w.dt; w.day = i > 45; H.on = i > 40 && i < 76; if (i === 30) w.taps.push([120, 420]); if (i === 78) w.taps.push([260, 300]); if (H.on) { const x = 60 + (i - 41) * 8, y = 300 + 60 * Math.sin(i * 0.3); w.segs.push([H.x || x, H.y || y, x, y]); H.vx = 190; H.x = x; H.y = y; H.held += w.dt; H.far += 8; w.quiet = 0; } toy.step(w); w.segs = []; w.taps = []; w.acts = [];
+        if (i % 11 === 5) { s.begin(412, 915, 14 + w.t, 0.37); s.day = false; s.onPaper = w.day; s.at(206, 402, 165); s.plan = plan; s.fake = false; s.sheet('plain'); lab.giveRub(w.mark); toy.draw(s, w); run((sig ? SIGS[sig].title : '剑') + '·余韵'); } }
+      s.onPaper = false; lab.givePage(null); s.plan = null; }
+    // 拿在手里的大卡面：卡后头一层、卡面上一层，歪着、拎着、晃着
+    for (const face of [false, true]) for (const [n, sway] of [[0, { a: 0, up: 0, fall: -1 }], [1, { a: 0.4, up: 60, fall: -1 }], [2, { a: -0.2, up: 0, fall: 0.2 }], [3, { a: 0, up: 0, fall: 1.1 }]]) { const [w, h] = face ? [268, 394] : [390, 560]; s.begin(w, h, 9.3 + n * 2.1, 0.37); if (!face) s.at(195, 300, 190); else s.at(134, 197, 190); s.touch = face ? [{ x: 0.1, y: 0.2, s: 0.15 }, { x: -0.3, y: -0.4, s: 0.5 }] : []; idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: -1, card: face ? [134, 197, 268, 394] : [195, 280, 268, 394], face, sway }); run((sig ? SIGS[sig].title : '剑') + (face ? '·卡面' : '·卡外')); }
     for (const [w, h] of [[412, 260], [180, 260], [390, 118]]) for (const t of [3.1, 5.6, 6.9, 31.7]) { s.begin(w, h, t, 0.37); s.day = t > 6; s.touch = t > 5 ? [{ x: 0, y: 0, s: 0.2 }] : []; idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: t > 6 ? 0.4 : -1 }); run((sig ? SIGS[sig].title : '剑') + '·平时'); }
   });
   // 拿真兵器的那几招：一把护手上带星芒的剑（切开屏幕）、一条鞭子
@@ -92,7 +107,7 @@ const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
       for (const q of [-1, 0.1, 0.3, 0.6]) { s.begin(412, 260, 31.7, 0.37); idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: Math.max(0, q), poke: q }); run(kind + '·平时'); }
     }
   }
-  return { layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
+  return { pages: [...pages], layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
 const last = async ({ pairs }) => {
@@ -140,6 +155,7 @@ const [end, ...parts] = await Promise.all([go('last', { pairs: PAIRS }, last), .
 const bad = parts.flatMap((p) => p.bad), layers = parts.reduce((n, p) => n + p.layers, 0);
 check('每一种特效都画得出东西', parts.every((p) => p.lit > 1e5) && layers > parts[0].moves * 20, `${layers} 层`);
 check('照最较真的显卡来算，一个坏点也没有', !bad.length, [...new Set(bad.map((b) => b.replace(/^.*（(.*)）.*$/, '$1')))].join('、') + '：' + bad.slice(0, 12).join('；'));
+{ const seen = new Set(parts.flatMap((p) => p.pages)), all = ['burn', 'rend', 'frost', 'quake', 'whirl', 'power', 'gaze', 'tide', 'forge', 'stomp', 'grow', 'mist', 'code', 'rime', 'lamp', 'singe'], miss = all.filter((k) => !seen.has(k)); check('页面的每一种变法都查到了', !miss.length, miss.join('、')); }
 check('叠到卡面、铺到整屏的最后一道，也没有坏点', !end.bad.length && end.shots > 150 && end.lit > 1e5, `${end.shots} 张 ${end.lit} ` + end.bad.slice(0, 12).join('；'));
 const broken = await go('broken', { from: 0, step: 12, few: 6 });
 check('万一还是算坏了：当它没亮过，不会糊掉一大片', !broken.bad.length && !broken.lit, broken.bad.slice(0, 6).join('；'));

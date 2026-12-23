@@ -14,9 +14,12 @@ import { Scene } from './scene';
 import { KNOCK_S } from './knock';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
 
+export type Sway = { a: number; v: number; to: number; up: number; high: number; t: number; shook: number };
+/** 里头的水、挂着的东西跟着手走，但慢半拍，还会晃过头 */
+function swing(s: Sway, t: number) { let d = Math.min(0.12, Math.max(0, t - s.t)); s.t = t; for (; d > 0; d -= 0.012) { const h = Math.min(d, 0.012); s.v += ((s.to - s.a) * 70 - s.v * 5.5) * h; s.a += s.v * h; s.up += (s.high - s.up) * Math.min(1, h * 9); } return { a: s.a, up: s.up, fall: t - s.shook < 2 ? t - s.shook : -1 }; }
 export type Cel = {
   cv: OffscreenCanvas; g: OffscreenCanvasRenderingContext2D; look: Look; born: number; poke: number; charge: number; /** 自己放的小招：动静小一点，别盖住字 */ hush?: boolean;
-  taps: Tap[]; /** 拎着的卡现在在哪儿 */ pos?: [number, number]; path: Tap[]; shown: boolean;
+  taps: Tap[]; /** 拎着的卡现在在哪儿 */ pos?: [number, number]; path: Tap[]; shown: boolean; /** 手里这张卡的姿势：往哪边歪（带点惯性）、拎起来多高、什么时候使劲晃过 */ sway?: Sway;
 };
 const SHADE = { left: 1, corner: 2, face: 3, foot: 4, edge: 5, base: 6, around: 7 };
 const AFTER = ['down', 'up', 'rays', 'final'];
@@ -39,7 +42,7 @@ export class Bench {
   /** 趁闲着把颜料调好；还有没调的就返回 true */
   warm(n = 1) { while (n-- > 0) { const k = COMMON.shift(); if (!k) return false; this.lab.prog(k); } return COMMON.length > 0; }
 
-  private who(L: Look): Cast {
+  who(L: Pick<Look, 'aura' | 'arm'>): Cast {
     let arm: Arm | undefined = L.arm;
     if (arm?.id && !this.lab.hasArm(arm.id)) arm = undefined; // 图还在路上：先不亮，免得闪一下别的
     else if (arm?.id && !this.lab.thing('arm:' + arm.id)) arm = arm.kind ? { kind: arm.kind } : undefined; // 图抠不出来：照种类画
@@ -58,7 +61,7 @@ export class Bench {
       const d = s.dense; s.dense = d * 0.8; idleScene(s, x, { k: 0.95 * k, figure: false, side: null, poke: q }); s.dense = d;
     } else {
       s.touch = c.taps.filter((p) => t - p.t < TAP_S).map((p) => { const a = s.on(p.x, p.y); return { x: a[0], y: a[1], s: t - p.t }; });
-      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, card: L.card || (L.shade === 'around' || L.shade === 'edge' ? L.hole : undefined), grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
+      idleScene(s, x, { k: L.k * clamp(age / 0.45, 0, 1), figure: L.figure, face: L.face, sway: c.sway ? swing(c.sway, t) : L.card || L.hole ? { a: 0.05 * Math.sin(t * 0.8), up: 0, fall: -1 } : undefined, card: L.card || (L.shade === 'around' || L.shade === 'edge' ? L.hole : undefined), grown: still ? 1 : out(clamp((age - 0.1) / 1.5)), side: L.side, charge: c.charge, poke: q, punch: c.hush ? 0.55 : L.pic ? 0.5 : L.shade === 'around' ? 0.42 : 0.75 });
       if (c.taps.length) { c.taps = c.taps.filter((p) => t - p.t < TAP_S); paintInk(s, L.aura.main, x); sparks(s, c.taps, t); }
     }
     s.need.add('cell');
@@ -139,7 +142,7 @@ export class Bench {
     const born = performance.now();
     // 专属大招要拿这一页来折腾；没拓到就给它几块空框
     this.trail = []; this.taps = []; this.nth = 0; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
-    if (!o.lite && sigOf(o.aura, o.move)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
+    if (!o.lite && (sigOf(o.aura, o.move) || page)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
     page?.pic.close(); page?.map.close();
     s.need.clear();
     for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);

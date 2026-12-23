@@ -6,7 +6,7 @@ import type { Held } from '../motion/unfold';
 
 export type Box = [x: number, y: number, w: number, h: number, r: number];
 /** 后台那边要用的几何：都是屏幕像素。blocks 最外层的一块块（互不重叠），inner 嵌在里面的小框，lines 一行行字，hero 人物大图（face 是整张图铺在哪儿，有一部分露在外面） */
-export type Plan = { w: number; h: number; blocks: Box[]; inner: Box[]; lines: Box[]; hero: Box | null; face?: [number, number, number, number]; bg: string; ink: string };
+export type Plan = { w: number; h: number; blocks: Box[]; inner: Box[]; lines: Box[]; hero: Box | null; face?: [number, number, number, number]; bg: string; ink: string; /** 按钮、图、输入框在哪儿：别挡着人家 */ keep?: Box[] };
 export type Rub = { plan: Plan; pic: ImageBitmap; map: ImageBitmap };
 
 /** 纵览的画布：会自己当场再画一帧，也说得出手里那张卡在哪儿 */
@@ -43,7 +43,7 @@ function gradient(g: C2, css: string, x: number, y: number, w: number, h: number
 }
 
 /** scale：一个屏幕像素画几个点 */
-export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCanvas; rel: OffscreenCanvas } | null {
+export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCanvas; rel: OffscreenCanvas; els: Map<Box, Element> } | null {
   const W = innerWidth, H = innerHeight, t0 = performance.now();
   const cv = new OffscreenCanvas(Math.round(W * scale), Math.round(H * scale)), half = Math.max(0.5, scale / 2), rel = new OffscreenCanvas(Math.round(W * half), Math.round(H * half));
   const g0 = cv.getContext('2d', { alpha: false }), m0 = rel.getContext('2d', { alpha: false });
@@ -103,7 +103,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
       a = lo + 1;
     }
   }
-  const loose: Box[] = [];
+  const loose: Box[] = [], els = new Map<Box, Element>();
   let hand = null as Held | null;
   let fading = false;
   const gradientOf = (cs: CSSStyleDeclaration) => { const k = cs.maskImage || cs.webkitMaskImage; return k && /^linear-gradient/.test(k) && split(k).length === 1 ? k : ''; };
@@ -155,7 +155,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
   }
   /** 一个元素连同它里面的。cover：上面压着的弹层，整个被盖住的就不用画了 */
   function walk(el: Element, clip: R4, boxed: boolean, cover: R4 | null) {
-    if (el.tagName === 'DIALOG' && el !== top_ || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('cast-all') || el.classList.contains('entrance') || performance.now() - t0 > MAX_MS) return;
+    if (el.tagName === 'DIALOG' && el !== top_ || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('cast-all') || el.classList.contains('entrance') || el.classList.contains('stay') || el.classList.contains('poster-tip') || performance.now() - t0 > MAX_MS) return;
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0' || cs.contentVisibility === 'hidden' || turned(el, cs)) return;
     const r = el.getBoundingClientRect(), loud = cs.display !== 'contents' && (r.width > 0 || r.height > 0);
@@ -179,7 +179,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
         const v = meet({ l: r.left, t: r.top, r: r.right, b: r.bottom }, clip), vw = v.r - v.l, vh = v.b - v.t;
         if (vw >= 34 && vh >= 20 && r.width * r.height < W * H * 0.5 && vh > Math.min(r.height * 0.3, 90) && !/poster|fx|cs-under|blankback/.test(el.className) && (paint || edge)) {
           const B: Box = [v.l, v.t, vw, vh, Math.min(R, vw / 2, vh / 2)];
-          if (!boxed && blocks.length < 26) { blocks.push(B); mine = true; path(m, B[0], B[1], B[2], B[3], B[4]); m.fillStyle = '#700'; m.fill(); } else if (inner.length < 40) inner.push(B);
+          if (!boxed && blocks.length < 26) { blocks.push(B); els.set(B, el); mine = true; path(m, B[0], B[1], B[2], B[3], B[4]); m.fillStyle = '#700'; m.fill(); } else if (inner.length < 40) inner.push(B);
           path(m, B[0] + 0.75, B[1] + 0.75, B[2] - 1.5, B[3] - 1.5, B[4]); m.strokeStyle = boxed ? '#007' : '#00f'; m.lineWidth = 1.5; m.stroke();
         }
       }
@@ -221,7 +221,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
   }
   for (const k of blocks) if (k[4] < 0) k[4] = 0.01;
   blocks.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-  return { plan: { w: W, h: H, blocks, inner, lines, hero, face, bg, ink: body.color }, cv, rel };
+  return { plan: { w: W, h: H, blocks, inner, lines, hero, face, bg, ink: body.color }, cv, rel, els };
 }
 /** 拓好了直接打包成能送去后台的 */
 export function rubbed(scale = 1.4): (Rub & { ms: number }) | null {
@@ -229,5 +229,17 @@ export function rubbed(scale = 1.4): (Rub & { ms: number }) | null {
   try {
     const r = rub(scale);
     return r && { plan: r.plan, pic: r.cv.transferToImageBitmap(), map: r.rel.transferToImageBitmap(), ms: performance.now() - t0 };
+  } catch (e) { console.warn('页面没拓下来', e); return null; }
+}
+
+/** 只要弹层里露着的那一截（给余韵用）：r 是那一截在屏幕上的位置。另外交代每块框是页面上的哪个元素、哪儿有按钮 */
+export function rubbedIn(d: HTMLElement, r: { x: number; y: number; w: number; h: number }, scale = 1): { rub: Rub; els: (HTMLElement | null)[] } | null {
+  try {
+    const a = rub(scale); if (!a) return null;
+    const crop = (c: OffscreenCanvas) => { const k = c.width / innerWidth, o = new OffscreenCanvas(Math.max(1, Math.round(r.w * k)), Math.max(1, Math.round(r.h * k))); o.getContext('2d', { alpha: false })!.drawImage(c, r.x * k, r.y * k, r.w * k, r.h * k, 0, 0, o.width, o.height); return o.transferToImageBitmap(); };
+    const mv = (q: Box): Box => { const x = Math.max(0, q[0] - r.x), y = Math.max(0, q[1] - r.y); return [x, y, Math.min(r.w, q[0] + q[2] - r.x) - x, Math.min(r.h, q[1] + q[3] - r.y) - y, q[4]]; }, ok = (q: Box) => q[2] > 4 && q[3] > 4, all = (L: Box[]) => L.map(mv).filter(ok);
+    const els: (HTMLElement | null)[] = [], blocks: Box[] = []; for (const q of a.plan.blocks) { const b = mv(q); if (ok(b)) { blocks.push(b); els.push((a.els.get(q) as HTMLElement) || null); } }
+    const keep: Box[] = []; for (const e of d.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [role="button"], .record-body img')) { if (keep.length > 70) break; const q = e.getBoundingClientRect(); if (q.width > 2 && q.height > 2 && q.bottom > r.y && q.top < r.y + r.h) keep.push(mv([q.left, q.top, q.width, q.height, 0])); }
+    const P = a.plan; return { rub: { plan: { ...P, w: r.w, h: r.h, blocks, inner: all(P.inner), lines: all(P.lines), hero: P.hero && ok(mv(P.hero)) ? mv(P.hero) : null, face: P.face && [P.face[0] - r.x, P.face[1] - r.y, P.face[2], P.face[3]], keep }, pic: crop(a.cv), map: crop(a.rel) }, els };
   } catch (e) { console.warn('页面没拓下来', e); return null; }
 }

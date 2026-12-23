@@ -18,7 +18,7 @@ import { CARD, frameStyle, useCover } from '../lib/covers';
 import { hasOriginal, sharpUrl } from '../lib/pack';
 import type { Photo } from '../lib/photos';
 import { CATALOG } from '../fx/catalog';
-import { charge } from '../fx/live';
+import { charge, sway } from '../fx/live';
 import { burstAt } from '../motion/burst';
 import { buzz } from '../motion/haptic';
 import { markBusy } from '../motion/busy';
@@ -50,13 +50,17 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
   const [dealing, setDealing] = useState(false);
   const table = useRef<HTMLDivElement>(null);
   const hand = useRef<HTMLDivElement>(null);
-  const s = useRef({ x: new Spring(0, 170, 21), y: new Spring(0, 170, 21), rx: new Spring(0, 150, 15), ry: new Spring(0, 150, 15), turn: new Spring(0, 120, 16), on: new Spring(0.2, 60, 14), raf: 0, last: 0, held: false, gx: 0, gy: 0 }).current;
+  const s = useRef({ x: new Spring(0, 170, 21), y: new Spring(0, 170, 21), rx: new Spring(0, 150, 15), ry: new Spring(0, 150, 15), turn: new Spring(0, 120, 16), on: new Spring(0.2, 60, 14), raf: 0, last: 0, held: false, gx: 0, gy: 0, told: 0, a: 0, up: 0 }).current;
 
   const draw = useCallback(() => {
     const el = hand.current;
     if (!el) return;
     const ry = s.ry.x + s.gx, rx = s.rx.x + s.gy;
     el.style.transform = `translate3d(${s.x.x.toFixed(1)}px, ${s.y.x.toFixed(1)}px, 0) rotateZ(${(s.x.x * 0.045).toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateY(${(ry + s.turn.x).toFixed(2)}deg)`;
+    // 卡外头那一层跟着手一起走，卡里卡外还是同一件东西；歪了多少、拎起来多高也告诉特效
+    const near = Math.abs(s.x.x) < innerWidth * 0.6, deck = table.current?.querySelector<HTMLElement>('.fx-deck'), now = performance.now(), a = near ? clamp(ry * 0.018 + s.x.x * 0.0009, -0.6, 0.6) : 0, up = Math.max(0, -s.y.x);
+    if (deck) deck.style.transform = near ? `translate3d(${s.x.x.toFixed(1)}px, ${s.y.x.toFixed(1)}px, 0) rotateZ(${(s.x.x * 0.045).toFixed(2)}deg)` : '';
+    if (now - s.told > 40 && (Math.abs(a - s.a) > 0.012 || Math.abs(up - s.up) > 2)) { s.told = now; s.a = a; s.up = up; for (const f of table.current?.querySelectorAll<HTMLElement>('.fx') || []) sway(f, a, up); }
     // 反光只挪位置、改浓淡，不用整张重画
     const foil = el.querySelector<HTMLElement>('.cs-foil'), glare = el.querySelector<HTMLElement>('.cs-glare');
     if (!foil || !glare) return;
@@ -120,13 +124,13 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     power.raf = requestAnimationFrame(step);
   }, [power, glow, ult]);
   useEffect(() => ease0, [ease0]);
-  const g = useRef<{ id: number; x: number; y: number; t: number; px: number; vx: number; pt: number; r: DOMRect; moved: boolean } | null>(null);
+  const g = useRef<{ id: number; x: number; y: number; t: number; px: number; vx: number; pt: number; r: DOMRect; moved: boolean; /** 来回晃：正往哪头走、走到了哪儿、哪几下掉的头 */ way: number; peak: number; turns: number[] } | null>(null);
   const spent = useRef(false); // 这一下已经用来翻面了：随后补来的点击别再落到背面的头像上，不然会跳去别人那张
   const down = (e: React.PointerEvent) => {
     spent.current = false;
     if (!e.isPrimary || dealing || (e.target as HTMLElement).closest('button')) return;
     const r = hand.current!.getBoundingClientRect();
-    g.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, px: e.clientX, vx: 0, pt: e.timeStamp, r, moved: false };
+    g.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, px: e.clientX, vx: 0, pt: e.timeStamp, r, moved: false, way: 0, peak: e.clientX, turns: [] };
     e.currentTarget.setPointerCapture(e.pointerId);
     s.held = true; s.on.to = 1;
     lean(e.clientX, e.clientY);
@@ -144,6 +148,14 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
     if (!h || e.pointerId !== h.id) return;
     const dx = e.clientX - h.x, dy = e.clientY - h.y, dt = Math.max(1, e.timeStamp - h.pt);
     h.vx = h.vx * 0.6 + ((e.clientX - h.px) / dt) * 0.4; h.px = e.clientX; h.pt = e.timeStamp;
+    // 一秒里来回掉头三次：这是在晃卡。看走了多远，不看多快：手机卡顿时也认得出来
+    const run = e.clientX - h.peak;
+    if (h.way && run * h.way > 0) h.peak = e.clientX;
+    else if (Math.abs(run) > 26) {
+      if (h.way) h.turns = [...h.turns, e.timeStamp].filter((t) => e.timeStamp - t < 1000);
+      h.way = Math.sign(run); h.peak = e.clientX;
+      if (h.turns.length >= 3) { h.turns = []; buzz('thud'); for (const f of table.current!.querySelectorAll<HTMLElement>('.fx')) sway(f, s.a, s.up, true); }
+    }
     if (Math.hypot(dx, dy) > 8) { h.moved = true; if (Math.hypot(dx, dy) > 18 || !power.v) ease0(); }
     lean(e.clientX, e.clientY);
     const edge = (dx < 0 && i >= ids.length - 1) || (dx > 0 && i <= 0);
@@ -265,7 +277,7 @@ function Deck({ ids, at }: { ids: string[]; at: string }) {
         <button className="cs-cover" disabled={dealing} onClick={() => openCover({ id: ids[i] })}><Icon name="photo" size={15} />换封面</button>
         {ult && <button className="cs-cast" disabled={dealing} style={{ ['--h' as string]: ult.aura.hue }} onClick={ult.fire}><Icon name="spark" size={15} />放招</button>}
       </div>
-      <p className="cs-tip">{i + 1} / {ids.length} · 点一下翻面，{ult ? '按住蓄力放招，' : ''}左右甩换人</p>
+      <p className="cs-tip">{i + 1} / {ids.length} · 点一下翻面，{ult ? '按住蓄力放招，' : ''}左右甩换人{ult ? '，捏着晃一晃试试' : ''}</p>
     </>
   );
 }

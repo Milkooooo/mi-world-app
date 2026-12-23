@@ -1,6 +1,6 @@
 // 显卡画特效的工作台：一块看不见的画布，所有卡片和整屏放招都在它上面画，画完再分发出去。
 // 手机一般只让同时开几块显卡画布，所以不能一张卡开一块。
-import { brewed, guard, makeProg, type Prog } from '../../scene/gl';
+import { brewed, guard, makeProg, type Prog, type V3 } from '../../scene/gl';
 import { BEAST } from '../figures';
 import { BAND_FS, BAND_VS, cordOf, pairOf, cutOut, drawArm, drawIcon, drawSpirit, forge, PROP_FS, PROP_VS, PTS_H, PTS_W, type Glint, type Thing } from './arms';
 import { BITS_FS, BITS_VS, drawGlyphs, drawSprites, noiseBytes } from './bits';
@@ -12,6 +12,9 @@ import { unpack, type ArtId } from './art';
 import { AQUA_FS, FLOWW_FS, PUFF_FS, PUFF_N, PUFF_VS, SOLID_FS, SOLID_N, SOLID_VS } from './real';
 import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, UP_FS } from './post';
 import type { Scene } from './scene';
+import { MESH_N, type Mesh } from './mesh';
+import { WORKS } from './smith';
+import { MATS, MELD_FS, STEEL_FS, STEEL_VS } from './steel';
 import { CORD, PAIR, RATIO } from './scene';
 
 export type Buf = { w: number; h: number; tex: WebGLTexture; fb: WebGLFramebuffer };
@@ -23,6 +26,10 @@ export type Real = { tex: WebGLTexture; nrm: WebGLTexture; pts: WebGLTexture; co
 export const RUB_W = 96, RUB_H = 208;
 const HEAD: Record<string, string> = { 'head/dragon': 'M-.8 -.5L-.2 -.62L-.9 -1.4L.1 -.72L.5 -.4L1.3 -.24L1.5 .02L1.1 .1L1.36 .3L.6 .42L-.1 .6L-.8 .5L-1.3 .9L-1 .2L-1.5 0ZM.36 -.24L.62 -.12L.4 -.06Z', 'head/snake': 'M-.9 -.42C-.2 -.8 .7 -.5 1.2 0C.7 .5 -.2 .8 -.9 .42ZM.42 -.26L.66 -.12L.44 -.08Z' };
 
+const EYE = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+/** 立体的一件：哪件、在哪儿、怎么转、多大（半高）；out：从尖上数露出来几成 */
+export type Part = { id: string; m?: Float32Array; at: V3; size: number; /** 露出来几成（从尖那头数） */ out?: number; /** 从这个高度截断：[高度, 1 留上头 / -1 留下头 / ±2 边是流动的] */ cut?: [number, number] };
+export type ModelOpt = { k?: number; key?: V3; edge?: V3; light?: V3; tone?: V3; /** 屋子转了多少：金属上的光跟着流 */ spin?: number; em?: number; sweep?: number; flash?: number; dis?: number; hot?: number; halo?: number; /** 虚焦（屏幕像素） */ blur?: number; /** 影子往哪儿偏、多深 */ shadow?: V3; /** 挥起来的拖影：绕着哪一点转了多少，再加上挪了多少 */ smear?: { at: [number, number] | V3; ang?: number; grow?: number; mv?: [number, number] }; ghosts?: { parts: Part[]; k: number }[] };
 export class Lab {
   gl: WebGL2RenderingContext; hdr = true; soft: boolean; lost = false;
   /** 画卡片用的那张大画布有多大 */
@@ -56,13 +63,13 @@ export class Lab {
   prog(key: string): Prog {
     let p = this.progs.get(key);
     if (!p) {
-      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'puff' ? [PUFF_VS, PUFF_FS] : key === 'solid' ? [SOLID_VS, SOLID_FS] : key === 'floww' ? [BAND_VS, FLOWW_FS] : key === 'aqua' ? [FULL_VS, AQUA_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
+      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'puff' ? [PUFF_VS, PUFF_FS] : key === 'solid' ? [SOLID_VS, SOLID_FS] : key === 'floww' ? [BAND_VS, FLOWW_FS] : key === 'aqua' ? [FULL_VS, AQUA_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'steel' ? [STEEL_VS, STEEL_FS] : key === 'meld' ? [FULL_VS, MELD_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
       this.progs.set(key, p = makeProg(this.gl, vs, guard(fs), this.soft));
     }
     return p;
   }
   /** 这几样都调好了没有；没叫过的顺手开始调 */
-  ready(keys: Iterable<string>) { let ok = true; for (const k of keys) if (k.startsWith('art:')) { this.art(k.slice(4) as ArtId); if (this.arts.get(k.slice(4) as ArtId) === 'wait') ok = false; } else if (!brewed(this.gl, this.prog(k).p)) ok = false; return ok; }
+  ready(keys: Iterable<string>) { let ok = true; for (const k of keys) if (k.startsWith('mesh:')) this.mesh(k.slice(5)); else if (k.startsWith('art:')) { this.art(k.slice(4) as ArtId); if (this.arts.get(k.slice(4) as ArtId) === 'wait') ok = false; } else if (!brewed(this.gl, this.prog(k).p)) ok = false; return ok; }
   /* ---------- 提前算好的素材 ---------- */
   private arts = new Map<ArtId, 'wait' | 'none' | { tex: WebGLTexture; more?: WebGLTexture }>(); private wait: Promise<void>[] = [];
   /** 要用哪一张。第一次要的时候才解开，解开之前先是空的 */
@@ -143,14 +150,16 @@ export class Lab {
     if (!pg || !P) return null;
     const b = this.buf8('page', w, h), p = this.prog('p:' + P.id).use();
     this.into(b, false); gl.disable(gl.BLEND);
-    this.bind(p, 'uPg', 1, pg.pic); this.bind(p, 'uMp', 2, pg.map); this.bind(p, 'uTc', 3, pg.rub); this.noiseTo(p, 0); if (P.id === 'forge') this.glyphTo(p, 4); if (P.id === 'frost') { const g = this.art('grain'); this.bind(p, 'uGn', 4, g ? g.tex : this.noise); }
+    this.bind(p, 'uPg', 1, pg.pic); this.bind(p, 'uMp', 2, pg.map); this.bind(p, 'uTc', 3, pg.rub); this.noiseTo(p, 0); if (P.id === 'forge' || P.id === 'rend' || P.id === 'code') this.glyphTo(p, 4); if (P.id === 'frost' || P.id === 'rime') { const g = this.art('grain'); this.bind(p, 'uGn', 4, g ? g.tex : this.noise); }
     const v = (n: string, a: number[] = []) => p.v4(n, a[0] || 0, a[1] || 0, a[2] || 0, a[3] || 0);
-    p.v2('uS', s.w, s.h).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W); v('uX', P.x); v('uY', P.y); v('uZ', P.z); v('uV', P.v);
+    p.v2('uS', s.w, s.h).f('uT', s.t % 100).f('uPan', s.pan).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W); v('uX', P.x); v('uY', P.y); v('uZ', P.z); v('uV', P.v); v('uU', P.u);
     this.square();
     gl.enable(gl.BLEND);
-    if (s.tiles) { const q = this.prog('slab').use(); this.bind(q, 'uPg', 1, pg.pic); this.noiseTo(q, 0); q.v2('uO', s.cx, s.cy).v2('uS', s.w, s.h).f('uR', s.R).f('uCam', 3.2).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W).v3('uL', s.sun); q.i('uLay', 1); this.slabs(s.tiles.one, 1); q.i('uLay', LAYERS); this.slabs(s.tiles.many, LAYERS); }
+    if (s.tiles) this.loose(s, s.tiles);
     return b;
   }
+  /** 不垫整页，只把这几块画进画面里：页面自己正被切成两半的时候用 */
+  loose(s: Scene, t: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> }) { const { pg } = this; if (!pg) return; const q = this.prog('slab').use(); this.bind(q, 'uPg', 1, pg.pic); this.noiseTo(q, 0); q.v2('uO', s.cx, s.cy).v2('uS', s.w, s.h).f('uR', s.R).f('uCam', 3.2).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W).v3('uL', s.sun); q.i('uLay', 1); this.slabs(t.one, 1); q.i('uLay', LAYERS); this.slabs(t.many, LAYERS); }
   private inst = new Map<string, { vao: WebGLVertexArrayObject; buf: WebGLBuffer }>();
   /** 一大批小块共用一套画法。parts：每一格占几个数 */
   private crowd(key: string, parts: number[], d: Float32Array<ArrayBuffer>, n: number, each: number) {
@@ -170,6 +179,54 @@ export class Lab {
   tufts(d: Float32Array<ArrayBuffer>) { this.crowd('tuft', [4, 4, 4, 4], d, d.length / TUFT_N, 1); }
   /** 装页面颜色的画布：不用存很亮的光，省一半地方 */
   private buf8(name: string, w: number, h: number): Buf { const was = this.hdr; this.hdr = false; const b = this.buf(name, w, h); this.hdr = was; return b; }
+
+  /* ---------- 立体兵器 ---------- */
+  private forged = new Map<string, { vao: WebGLVertexArrayObject; n: number; type: number; box: Mesh['box'] } | null>(); private anvil: { w: number; h: number; ms: WebGLFramebuffer; fb: WebGLFramebuffer; tex: WebGLTexture; rb: WebGLRenderbuffer[] } | null = null;
+  /** 打好的兵器：第一次要用的时候才打，打一件十几毫秒 */
+  mesh(id: string) {
+    let x = this.forged.get(id); if (x !== undefined) return x;
+    const W = WORKS[id], { gl } = this; if (!W) { this.forged.set(id, null); return null; }
+    const M = W.mesh(), vao = gl.createVertexArray()!; gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, M.d, gl.STATIC_DRAW);
+    let off = 0; [3, 3, 2, 2].forEach((c, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, c, gl.FLOAT, false, MESH_N * 4, off); off += c * 4; });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, M.ix, gl.STATIC_DRAW); gl.bindVertexArray(this.quad);
+    this.forged.set(id, x = { vao, n: M.ix.length, type: M.ix instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, box: M.box }); return x;
+  }
+  /** 打铁的台子：带远近、抗锯齿的一块画布，只增不减 */
+  private table(w: number, h: number) {
+    const { gl } = this, a = this.anvil; if (a && a.w >= w && a.h >= h) return a;
+    const W = Math.ceil(Math.max(w, a?.w || 0) / 128) * 128, H = Math.ceil(Math.max(h, a?.h || 0) / 128) * 128; if (a) { gl.deleteTexture(a.tex); gl.deleteFramebuffer(a.ms); gl.deleteFramebuffer(a.fb); for (const r of a.rb) gl.deleteRenderbuffer(r); }
+    const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number), tex = gl.createTexture()!, fb = gl.createFramebuffer()!, ms = gl.createFramebuffer()!, c = gl.createRenderbuffer()!, d = gl.createRenderbuffer()!;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, W, H); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, W, H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ms); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+    return (this.anvil = { w: W, h: H, ms, fb, tex, rb: [c, d] });
+  }
+  /** 画几件立体的东西（它们之间自己分前后），再合进 b。s：一个屏幕像素几个点 */
+  steel(sc: Pick<Scene, 'cx' | 'cy' | 'h' | 'R' | 't' | 'A' | 'W' | 'key' | 'edge' | 'amb'>, L: Part[], o: ModelOpt, k: number, s: number, b: Buf) {
+    const { gl } = this, CAM = 3.2, R = sc.R * s, ox = sc.cx * s, oy = (sc.h - sc.cy) * s, F = (m: Float32Array | undefined) => m || EYE;
+    const rect = (P: Part[]): [number, number, number, number] | null => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { const g = this.mesh(p.id), m = F(p.m); if (!g) continue; for (let i = 0; i < 8; i++) { const v = [g.box[i & 1][0] * p.size, g.box[(i >> 1) & 1][1] * p.size, g.box[i >> 2][2] * p.size], z = CAM / Math.max(0.12, CAM - (m[2] * v[0] + m[5] * v[1] + m[8] * v[2] + p.at[2])), x = ox + (m[0] * v[0] + m[3] * v[1] + m[6] * v[2] + p.at[0]) * z * R, y = oy + (m[1] * v[0] + m[4] * v[1] + m[7] * v[2] + p.at[1]) * z * R; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } } x0 = Math.max(0, Math.floor(x0 - 3)); y0 = Math.max(0, Math.floor(y0 - 3)); x1 = Math.min(b.w, Math.ceil(x1 + 3)); y1 = Math.min(b.h, Math.ceil(y1 + 3)); return x1 - x0 < 1 || y1 - y0 < 1 ? null : [x0, y0, x1 - x0, y1 - y0]; };
+    const p = this.prog('steel').use(), pg = this.page, one = (q: Part, gh: number) => {
+      const g = this.mesh(q.id), M = WORKS[q.id]?.mats; if (!g || !M) return;
+      for (let i = 0; i < Math.min(MATS, M.length); i++) { const m = M[i], e = m.em || [0, 0, 0]; p.v4(`uMa[${i}]`, m.c[0], m.c[1], m.c[2], m.met ?? 0).v4(`uMb[${i}]`, m.rough ?? 0.35, m.kind ?? 0, m.z ?? 8, 0).v3(`uMc[${i}]`, e); }
+      p.v3('uPos', q.at).f('uZ', q.size).f('uGh', gh).v2('uCut', ...(q.cut || (q.out === undefined ? [0, 0] : [1 - 2 * q.out, 1])) as [number, number]); p.m3('uM', F(q.m)); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.n, g.type, 0);
+    };
+    this.noiseTo(p); this.bind(p, 'uPg', 1, pg ? pg.tex : this.noise);
+    p.v2('uO', ox, oy).v2('uS', b.w, b.h).f('uR', R).f('uCam', CAM).f('uT', sc.t % 600).v3('cA', sc.A).v3('cW', sc.W).v3('uKy', o.key || sc.key).v3('uRm', o.edge || sc.edge || sc.A).v3('uL', o.light || [-1.5, 2.2, 2.6]).v3('uTone', o.tone || [1, 1, 1]).f('uPk', pg ? sc.amb : 0).f('uSpin', o.spin ?? 0.35 * Math.sin(sc.t * 0.8)).f('uEm', o.em ?? 1).f('uSweep', o.sweep ?? -9).f('uDis', o.dis ?? 0).f('uFl', o.flash ?? 0).f('uHot', o.hot ?? 0);
+    for (const g of o.ghosts || []) for (const q of g.parts) one(q, g.k * k);
+    const r = rect(L); if (!r) return;
+    const T = this.table(b.w, b.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, T.ms); gl.viewport(0, 0, b.w, b.h); gl.enable(gl.SCISSOR_TEST); gl.scissor(...r); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+    for (const q of L) one(q, 0);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND);
+    // 合的时候要往外多取一圈，旁边得是干净的
+    const pad = 4; gl.disable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.ms); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.fb); gl.clear(gl.COLOR_BUFFER_BIT); gl.blitFramebuffer(r[0], r[1], r[0] + r[2], r[1] + r[3], r[0], r[1], r[0] + r[2], r[1] + r[3], gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.ms); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); gl.viewport(0, 0, b.w, b.h);
+    const q = this.prog('meld').use(), S = o.smear, c = S ? [ox + S.at[0] * R, oy + S.at[1] * R] : [0, 0], mv = S?.mv ? [S.mv[0] * R, S.mv[1] * R] : [0, 0], sh = o.shadow, far = pad + (sh ? Math.hypot(sh[0], sh[1]) * R * 1.6 + 6 : 0) + (o.halo ? 26 : 0) + (o.blur || 0) * s; this.bind(q, 'uH', 1, T.tex);
+    q.v2('uPx', 1 / T.w, 1 / T.h).v2('uMv', mv[0], mv[1]).v4('uSm', c[0], c[1], S?.ang || 0, S?.grow || 0).v3('uSw', sh ? [sh[0] * R, sh[1] * R, sh[2]] : [0, 0, 0]).f('uHalo', o.halo ?? 0).f('uBl', (o.blur ?? 0) * s).f('uK', k).v3('cA', sc.A).v3('cW', sc.W);
+    if (!S) { gl.enable(gl.SCISSOR_TEST); const x = Math.max(0, r[0] - far), y = Math.max(0, r[1] - far); gl.scissor(x, y, Math.max(0, Math.min(b.w, r[0] + r[2] + far) - x), Math.max(0, Math.min(b.h, r[1] + r[3] + far) - y)); }
+    this.square(); gl.disable(gl.SCISSOR_TEST);
+  }
 
   /* ---------- 兵器、星兽 ---------- */
   /** 外面送来一张兵器参考图。抠不出来就记成没有 */
@@ -218,10 +275,10 @@ export class Lab {
     this.bind(p, 'uPic', 5, t || this.noise);
     p.f('uPk', t ? back : 0).v4('uPm', m ? m[0] / px : 0, m ? m[1] / px : 0, m ? m[2] : 0, m ? m[3] : 0).v2('uPf', (pic?.foot?.[0] || 0) * px, (pic?.foot?.[1] || 0) * px);
   }
-  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点；see：底下的页面被照亮几成 */
-  cast(s: Scene, scale: number, pic?: PicOn, see = 0) {
+  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点；see：底下的页面被照亮几成；share：跟小卡片共用一张大画布，不改它的大小。返回画面从画布的哪一行开始 */
+  cast(s: Scene, scale: number, pic?: PicOn, see = 0, share = false) {
     const { gl } = this, w = Math.max(8, Math.round(s.w * scale)), h = Math.max(8, Math.round(s.h * scale));
-    if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
+    if (share) this.sheet(w, h); else if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
     const G = this.page = this.sheetOf(s, w, h), wet = s.wet.length > 0 || s.sea[0] > 0.5, H = this.buf(wet ? 'main2' : 'main', w, h);
     if (wet) this.water(s, this.buf('main', w, h), H, scale, true); else this.draw(s, H, scale, true);
     this.page = null;
@@ -238,14 +295,14 @@ export class Lab {
     this.into(null, true, w, h);
     const p = this.prog('final').use();
     this.noiseTo(p); this.bind(p, 'uH', 1, H.tex); this.bind(p, 'uB', 2, L[0].tex); this.bind(p, 'uY', 3, Y.tex); this.bind(p, 'uAv', 4, L[4].tex);
-    p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see);
+    p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see).f('uInk', s.onPaper ? 1 : 0);
     const Q = s.cut; p.v4('uCa', Q ? Q.x : 0, Q ? 1 - Q.y : 0, Q ? Math.cos(Q.ang) : 1, Q ? Math.sin(Q.ang) : 0).v4('uCb', Q ? Q.gap : 0, Q ? Q.slide : 0, Q ? Q.run : 0, Q ? Q.hot : 0).v3('uSA', s.A).v3('uSB', s.B);
     const V = s.lens; p.v4('uLe', 1 / (1 + Math.max(0, V.zoom)), V.roll, V.x, V.y).f('uMb', V.blur);
     this.picTo(p, pic, scale, 1 - P.front);
     this.bind(p, 'uPg', 6, G ? G.tex : this.noise); this.bind(p, 'uMp', 7, G ? this.pg!.map : this.noise); p.v4('uPa', G ? 1 : 0, s.amb, s.lit, s.fake ? 1 : 0);
     for (let i = 0; i < 4; i++) { const k = P.waves[i]; p.v4(`uW[${i}]`, k ? k[0] : 0, k ? k[1] : 0, k ? k[2] : 0, k ? k[3] : 0); }
     this.square();
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); return this.cv.height - h;
   }
   /** 一张小卡片：画到工作台的 (x, y) 那一块 */
   cell(s: Scene, scale: number, x: number, y: number, o: { dark: boolean; shade: number; loud: number; hole?: number[]; cut?: boolean; edge?: number; tone?: number[]; pic?: PicOn }) {

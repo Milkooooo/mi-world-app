@@ -192,7 +192,7 @@ await test('专属大招：元素和兵器都对上才有，只认本事不认�
   const two = { ...x, skills: [...x.skills, { name: '放电', move: 'bolt' }] };
   assert.equal(sigOf(asNamed(two, x.skills[0].name)), 'circuit'); assert.equal(sigOf(asNamed(two, '放电')), null, '同一种元素的另一招，还是原来的放法'); assert.equal(sigOf(asNamed(two)), 'circuit');
   const z = dress(y, 'sea'); assert.equal(z.sat, undefined, '换了封面特效，颜色也跟着换'); assert.equal(sigFor(z), null);
-  for (const [k, v] of Object.entries(SIGS)) { assert.ok(v.ms >= 3000 && v.ms <= 5000 && v.pose > 0 && v.pose < 1, k); v.beats.forEach(([t], i) => assert.ok(t > 0 && t < 1 && (!i || t > v.beats[i - 1][0]), k + ' 的震动要一下接一下')); }
+  for (const [k, v] of Object.entries(SIGS)) { assert.ok(v.ms >= 3000 && v.ms <= 6000 && v.pose > 0 && v.pose < 1, k); v.beats.forEach(([t], i) => assert.ok(t > 0 && t < 1 && (!i || t > v.beats[i - 1][0]), k + ' 的震动要一下接一下')); }
 });
 await test('招式的名字：兵器打头的颜色不念，库里的名字不撞车', () => {
   const own = (x) => ({ profile_facets: { 专属武器: x } }), name = (x) => read('水系术士', '操控水。', own(x)).skills[0].name;

@@ -7,7 +7,7 @@ import { spriteAt, WAY, type Sprite, type Way } from './bits';
 import { pack, type Leaf } from './deck';
 import { SOFT } from './fields';
 import { frame, joints, type HandOpt } from './hand';
-import type { Buf, Lab, Real } from './lab';
+import type { Buf, Lab, ModelOpt, Part, Real } from './lab';
 import { packPuffs, packSolids, type Puff, type Solid } from './real';
 import { reel, type Reel } from './art';
 import { packSlabs, packTufts, type Box, type Plan, type Slab, type Tuft } from './page';
@@ -72,16 +72,17 @@ export class Scene {
   /** 屏幕被划开：刀口过哪一点（占宽、占高）、多斜、张多宽、错多少（占高）、刀锋走到哪儿、边上多亮 */ cut: { x: number; y: number; ang: number; gap: number; slide: number; run: number; hot: number } | null = null;
   /** 镜头：zoom 推近几成、roll 歪多少、x/y 挪多少（占宽高）、blur 往中间糊多少 */ lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
   /** 眼前这一页：框和字都在哪儿；没有真页面可拓就是几块空框（fake） */ plan: Plan | null = null; fake = false;
-  /** 页面这一刻的样子：哪一种变法、几组数（见 page.ts） */ paper: { id: string; x?: number[]; y?: number[]; z?: number[]; v?: number[] } | null = null;
+  /** 页面这一刻的样子：哪一种变法、几组数（见 page.ts） */ paper: { id: string; x?: number[]; y?: number[]; z?: number[]; v?: number[]; u?: number[] } | null = null;
+  /** 拓下来以后页面又滑过去多少（像素） */ pan = 0;
   /** 掀起来的那些块 */ tiles: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> } | null = null; /** 照着它们的灯在哪边 */ sun: V3 = [-0.45, 0.75, 0.8];
   /** 页面自己还亮几成、被特效照亮几成 */ amb = 1; lit = 1;
-  /** 画没画毛（毛是白的，别被光的颜色染了） */ furry = false; /** 画在白天的浅底子上 */ day = false; /** 手指划过的点：在哪儿（以半径为 1）、过了几秒 */ touch: { x: number; y: number; s: number }[] = []; /** 放招时点过的地方：在哪儿、过了几秒、第几下 */ knock: { x: number; y: number; s: number; i: number }[] = []; /** 连着放第几次了 */ combo = 0; /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
+  /** 画没画毛（毛是白的，别被光的颜色染了） */ furry = false; /** 画在白天的浅底子上 */ day = false; /** 余韵铺在白天的页面上：光换成有颜色的墨 */ onPaper = false; /** 手指划过的点：在哪儿（以半径为 1）、过了几秒 */ touch: { x: number; y: number; s: number }[] = []; /** 放招时点过的地方：在哪儿、过了几秒、第几下 */ knock: { x: number; y: number; s: number; i: number }[] = []; /** 连着放第几次了 */ combo = 0; /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
   need = new Set<string>();
   post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, /** 冲到人物前面来几成 */ front: 0, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
     this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = this.whip = this.furry = false; this.flow = '';
-    this.soft = []; this.back = []; this.main = []; this.over = []; this.wet = []; this.dry = []; this.sea = [0, 0, 0, 0]; this.key = [1, 0.98, 0.95]; this.edge = null; this.cut = null; this.paper = this.tiles = null; this.amb = this.lit = 1; this.sun = [-0.45, 0.75, 0.8]; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
-    this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
+    this.soft = []; this.back = []; this.main = []; this.over = []; this.wet = []; this.dry = []; this.sea = [0, 0, 0, 0]; this.key = [1, 0.98, 0.95]; this.edge = null; this.cut = null; this.paper = this.tiles = null; this.amb = this.lit = 1; this.pan = 0; this.sun = [-0.45, 0.75, 0.8]; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
+    this.onPaper = false; this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
     return this;
   }
@@ -97,8 +98,10 @@ export class Scene {
   /** 屏幕像素 → 台上的位置，和反过来 */
   on(x: number, y: number, z = 0): V3 { return [(x - this.cx) / this.R, (this.cy - y) / this.R, z]; }
   px(p: V3): [number, number] { const s = CAM / Math.max(0.2, CAM - p[2]); return [this.cx + p[0] * s * this.R, this.cy - p[1] * s * this.R]; }
-  /** 这一页怎么变。x y z v：四组数，各种变法自己认 */
-  sheet(id: string, x?: number[], y?: number[], z?: number[], v?: number[]) { this.need.add('p:' + id); if (id === 'frost') this.need.add('art:grain'); this.paper = { id, x, y, z, v }; return this; }
+  /** 这一页怎么变。x y z v u：五组数，各种变法自己认 */
+  sheet(id: string, x?: number[], y?: number[], z?: number[], v?: number[], u?: number[]) { this.need.add('p:' + id); if (id === 'frost' || id === 'rime') this.need.add('art:grain'); this.paper = { id, x, y, z, v, u }; return this; }
+  /** 同一种块，但是当成画面里的东西画，不碰底下那一页 */
+  loose(all: Slab[]) { if (!all.length) return this; this.need.add('slab'); const t = packSlabs(all, FLAT); this.main.push((lab) => lab.loose(this, t)); return this; }
   slabs(all: Slab[]) { if (!all.length) return this; this.need.add('slab'); const k = this.k; this.tiles = packSlabs(k < 1 ? all.map((s) => ({ ...s, k: (s.k ?? 1) * k })) : all, FLAT); return this; }
   /** 一撮撮的毛 / 羽毛 / 叶子 / 花瓣：实心的，会挡住后面。先给的先画 */
   tufts(L: Tuft[], o: { kind?: 0 | 1 | 2 | 3; k?: number; over?: boolean } = {}) {
@@ -227,6 +230,12 @@ export class Scene {
       }
     });
     return this;
+  }
+  /** 立体的兵器：几件一起画，自己分前后 */
+  model(L: Part[], o: ModelOpt & { layer?: Layer } = {}) {
+    const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
+    this.need.add('steel').add('meld'); for (const p of L) this.need.add('mesh:' + p.id);
+    const { cx, cy, h, R, t, A, W, key, edge, amb } = this; this[o.layer || 'main'].push((lab, s, b) => lab.steel({ cx, cy, h, R, t, A, W, key, edge, amb }, L, o, k, s, b)); return this;
   }
   /** 一只手。返回关节的位置，好让牌跟着指尖走 */
   hand(o: HandOpt) {

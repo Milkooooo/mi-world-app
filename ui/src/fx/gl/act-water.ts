@@ -1,5 +1,6 @@
 // 水：整页沉到水底，三叉戟从头顶砸下来，水全立起来绕着它转，最后一股脑拍在屏幕玻璃上。
 import { back, inn, io, out, TAU } from '../kit';
+import { boxes, heft, lift } from './boxes';
 import { aim, along, burst, clamp, flat, go, hero, jolt, lerp, recede, safe, shafts, span } from './stage';
 import { hump, seg, type Puff, type Scene, type V3 } from './scene';
 import { stand, trail, type Play } from './sig-kit';
@@ -18,15 +19,33 @@ function beads(b: Scene, s: number, at: V3, n: number, v: number, k: number, see
   if (s <= 0 || s > 1.4) return; const L = []; for (let i = 0; i < n; i++) { const r = (j: number) => b.r(i + seed * 60, 160 + j), a = r(1) * TAU, z = r(2) * 2 - 1, q = Math.sqrt(1 - z * z), V = v * (0.35 + r(3)), e = (1 - Math.exp(-1.5 * s)) / 1.5, vx = (Math.cos(a) * q + dir[0]) * V, vy = (Math.sin(a) * q + dir[1]) * V, y = at[1] + vy * e - 0.5 * grav * s * s, sy = vy * Math.exp(-1.5 * s) - grav * s, sx = vx * Math.exp(-1.5 * s), sp = Math.hypot(sx, sy); L.push({ at: [at[0] + vx * e, y, Math.min(2, at[2] + (z * 0.5 + dir[2]) * V * e)] as V3, size: 0.01 + 0.032 * r(5) ** 3, k: k * (1 - seg(s, 0.9, 1.4)) * 1.3, long: 1 + Math.min(1.2, sp * 0.22), rot: Math.atan2(sy, sx) - Math.PI / 2 }); } b.drops(L);
 }
 
+/** 页面上的框也泡在水里：水漫过来就松开、慢慢漂；戟一砸全被水掀起来，绕着戟打转；最后跟着那一巴掌糊在玻璃上，贴一会儿，再自己滑回原来的地方 */
+function adrift(b: Scene, p: number, o: { lv: number; hit: number; slap: number }) {
+  const { hit, slap } = o, t = b.t, all = boxes(b, 16, 26, 14), n = all.length; if (p > 0.93) return;
+  b.slabs(lift(b, all, (q, i, c) => {
+    const w = heft(b, q), r = (j: number) => b.r(i, 170 + j), home = b.on(...c), soak = p < hit ? io(clamp((o.lv - (b.h - c[1])) / 150)) : 1, up = out(seg(p, hit, hit + 0.05 + 0.03 * r(0))), all_ = io(seg(p, 0.6, slap - 0.01)), heavy = w > 0.6;
+    // 漂着
+    const bob: V3 = [0.05 * Math.sin(t * 1.1 + i * 1.7), 0.05 + 0.05 * Math.sin(t * 1.5 + i * 2.3), 0.1 + 0.04 * Math.sin(t * 1.3 + i)], sw = 0.16 * Math.sin(t * 1.2 + i * 2.1);
+    // 绕着戟转
+    const a0 = Math.atan2(home[1], home[0]) + r(1), a = a0 - 1.2 * up - (p - hit) * b.dur * (3.2 + r(2)) - 2.4 * all_, R = lerp(1.0 + 0.3 * r(3), 0.62, all_), ring: V3 = heavy ? [home[0] * 0.92 + 0.1 * Math.sin(t * 5 + i), home[1] * 0.9 + 0.3 * up + 0.08 * Math.cos(t * 4 + i), 0.16] : [Math.cos(a) * R * b.ex * 0.86, lerp(-1.25, 1.35, (i + 0.5) / n) + 0.12 * Math.sin(t * 3 + i), Math.sin(a) * R * 0.75 + 0.1];
+    // 糊在玻璃上 → 滑回去
+    const hold = out(seg(p, slap - 0.012, slap + 0.012)), back_ = io(seg(p, slap + 0.055 + 0.05 * r(4), slap + 0.15 + 0.05 * r(4))), slide = Math.max(0, p - slap) * b.dur * 0.22 * (0.5 + r(5)), glass: V3 = [(r(6) - 0.5) * 1.25 * b.ex, (r(7) - 0.45) * 2.2 - slide, heavy ? 0.45 : 0.85];
+    let at: V3 = [home[0] + bob[0] * soak, home[1] + bob[1] * soak, bob[2] * soak]; at = go(at, ring, up); at = go(at, glass, hold); at = go(at, [home[0], home[1], 0], back_); const e = Math.max(soak * (1 - up), up * (1 - back_)); if (e < 0.004 && back_ >= 1) return null;
+    const spin = up * (1 - hold), z = (1 - back_) * hold;
+    return { e: 1, up: 0, at: [at[0] - home[0], at[1] - home[1], at[2]], pit: 0.85 * clamp(e * 5), shade: 0.5, rx: (sw * soak * (1 - up)) + spin * (heavy ? 0.35 * Math.sin(t * 4 + i) : 0.5 * Math.sin(a * 2 + i)), ry: spin * (heavy ? 0.4 * Math.cos(t * 3.4 + i) : 1.05 * Math.cos(a)), rz: sw * 0.8 * soak * (1 - up) + spin * 0.5 * Math.sin(t * 2.6 + i * 2) + (r(8) - 0.5) * 1.1 * z, lit: (1.05 + 0.25 * up * (1 - back_)) / Math.max(0.5, b.amb), size: heavy ? 1 - 0.18 * up * (1 - back_) : 1 };
+  }));
+}
+
 export const tide: Play = {
   cast(b, p, x) {
     const D = b.dur, t = b.t, hit = 0.375, spinUp = 0.44, slap = 0.7, s1 = (p - hit) * D, s2 = (p - slap) * D, H = b.h, S = stand(b), egg = b.combo >= 3; b.edge = [0.35, 0.85, 1]; b.key = [0.9, 1, 1.08];
     // 水位：先从底下漫上来，没过头顶；戟砸下来那一下，全被抽上去
     const rise = io(seg(p, 0.0, 0.17)), drain = out(seg(p, hit - 0.01, hit + 0.075)), lv = (H + 90) * rise * (1 - drain), under = clamp((lv - H * 0.35) / (H * 0.6));
-    if (lv > 1) b.sea = [lv, 26 * Math.sin(t * 1.7) * (1 - rise * 0.5), 9 + 16 * (1 - rise) + 30 * drain, 0.9 + 0.5 * drain];
+    if (lv > 1) b.sea = [lv, 26 * Math.sin(t * 1.7) * (1 - rise * 0.5), 9 + 16 * (1 - rise) + 30 * drain, 0.62 + 0.78 * drain];
     const dark = 0.42 * span(p, 0.02, 0.16, 0.74, 0.95) + 0.18 * span(p, hit, hit + 0.05, 0.62, 0.8); b.sun = [-0.4, 0.9, 0.7];
     const glass = s2 > 0 ? (1 - seg(p, 0.74, 0.86)) * clamp(s2 * 16) : 0, drops = s2 > 0 ? (1 - io(seg(p, 0.88, 0.97))) * clamp(s2 * 5) : 0;
     if (s2 > 0) { b.sheet('tide', [0, 0, 0, 0], [0, 0, 0, 1], [glass, drops, 0, 0.7], [0, 0, 0, 0]); b.amb = 1 - dark; b.post.front = clamp(dark * 3); } else recede(b, dark, 0.32 * span(p, hit - 0.06, hit, 0.6, 0.69), 0, 0.5 * span(p, 0.1, 0.2, 0.6, 0.7));
+    adrift(b, p, { lv, hit, slap });
     // 水底：头顶斜着打下来的光、一串串往上冒的气泡、浮着的细沙
     if (under > 0.01 && p < hit + 0.05) {
       const k = under * (1 - drain); shafts(b, 0.95 * k, { n: 7, lean: 0.3, wide: 0.24, c: [0.55, 0.9, 1] });
@@ -53,7 +72,7 @@ export const tide: Play = {
     if (show > 0) {
       const at = go([0, -b.down + 0.4, 0.3], [0, S.y - 0.62, 0.25], back(up)), sw = seg(p, 0.605, 0.655), Z = -1.25 * io(sw) + 2.6 * inn(seg(p, 0.655, slap)), m = aim(0.12, 0.42 * Math.sin(t * 1.9), Z * 0.62 + 0.03 * Math.sin(t * 7)), z = 1.7, g = out(seg(p, spinUp - 0.03, 0.56));
       coils(b, at, 1.5, -1.55, 0.92 - 0.34 * pull, g, show * (1 - pull * 0.25), 0.115);
-      hero(b, x, 'trident', { size: z, m, at, k: show, halo: 0.1 + 0.4 * pull, sweep: -0.3 + 2 * seg(p, 0.47, 0.6), rim: 0.3, flash: 0.12 * pull });
+      hero(b, x, 'trident', { size: z, m, at, k: show, halo: 0.1 + 0.4 * pull, sweep: -0.3 + 2 * seg(p, 0.47, 0.6), flash: 0.12 * pull });
       // 三股在戟尖上拧成一股：越攒越大的一团水
       const tip = along(m, at, z * 0.98), ball = io(seg(p, 0.55, 0.655)); if (ball > 0) { b.puffs('slam', Array.from({ length: 6 }, (_, i) => ({ at: [tip[0] + Math.cos(t * 5 + i * 1.05) * 0.16 * ball, tip[1] + Math.sin(t * 6 + i * 1.9) * 0.14 * ball, tip[2] + 0.1] as V3, size: 0.24 * ball * (0.8 + 0.4 * b.r(i, 4)), f: -1, k: 0.5 })), { wet: 1 }); b.glow(...(flat(tip).slice(0, 2) as [number, number]), 0.9, 0.7 * ball); }
       b.bits({ n: 260, way: 'orbit', r: [0.7, 1.5], box: [0, 1.6, 0], at, w: 6.2, size: [0.005, 0.016], long: 1.4, tw: 0.6, br: 1.3 * show * g, m: aim(1.25, 0, 0.1), c: [[1, 1, 1], b.W, b.A] }); shafts(b, 0.2 * show, { n: 4, wide: 0.3, c: [0.5, 0.85, 1], seed: 3 });

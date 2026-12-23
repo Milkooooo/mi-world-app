@@ -1,6 +1,7 @@
 // 画特效的后台线程。界面那边只说“这会儿画这几张”，画完的画面由浏览器直接送上屏幕，不占用滑动和点按的力气。
 // 有显卡就交给 gl/bench（粒子、光照、泛光都在那边）；没有、或者中途丢了，就用 paint 里的老办法画，照样能看。
 import { Bench, type Cel } from './gl/bench';
+import { Linger, type Heard, type Poke, type Stay } from './gl/linger';
 import { matte, PIC_W } from './gl/relight';
 import type { Rub } from './rub';
 import { castMs, paint, paintCast, POKE_S, type Look, type Show } from './paint';
@@ -14,6 +15,7 @@ export type Say =
   | { k: 'touch'; id: number; t: number; x: number; y: number }
   | { k: 'move'; id: number; t: number; x: number; y: number }
   | { k: 'charge'; id: number; v: number }
+  | { k: 'sway'; id: number; t: number; a: number; up: number; shake?: boolean }
   | { k: 'arm'; id: string; kind: string; pic: ImageBitmap | null }
   /** 封面图：光要照在上面 */
   | { k: 'pic'; id: string; pic: ImageBitmap }
@@ -23,8 +25,16 @@ export type Say =
   | { k: 'drag'; n: number; x: number; y: number }
   /** 放招时手指点了一下 */
   | { k: 'knock'; n: number; x: number; y: number }
-  | { k: 'hush'; n?: number };
-export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number };
+  | { k: 'hush'; n?: number }
+  /** 余韵：招放完了，留点东西在页面上给手指玩。stay 摆上来，leaf 换一页，poke 手指的动静，roll 页面在滑，tilt 手机歪了，rest 歇一歇，leave 收走 */
+  | { k: 'stay'; n: number; canvas: OffscreenCanvas; o: Stay }
+  | { k: 'leaf'; n: number; page: Rub; soft?: boolean; strong?: boolean }
+  | { k: 'prod'; n: number; p: Poke }
+  | { k: 'roll'; n: number; y: number; d: number }
+  | { k: 'tilt'; n: number; x: number; y: number }
+  | { k: 'rest'; n: number; on: boolean }
+  | { k: 'leave'; n: number };
+export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number } | { k: 'stay'; n: number; m: Heard };
 
 type G = CanvasRenderingContext2D;
 type Cell = Cel & { id: number; still: boolean };
@@ -94,6 +104,11 @@ function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
   frame();
 }
 
+/* ---------- 余韵 ---------- */
+let linger: { n: number; it: Linger } | null = null;
+const mine = (n: number) => (linger?.n === n ? linger.it : null);
+function stay(n: number, cv: OffscreenCanvas, o: Stay) { linger?.it.stop(); linger = null; const b = gpu(); if (!b) return; const it = new Linger(b, cv, o, b.who(o), (m) => tell({ k: 'stay', n, m })); if (it.can) linger = { n, it }; }
+
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'hello') { want = m.gl; q0 = m.q; open(); }
   else if (m.k === 'put') {
@@ -101,7 +116,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     if (m.canvas) cells.set(m.id, c = { id: m.id, cv: m.canvas, g: m.canvas.getContext('2d')!, look: m.look, born: m.t, poke: -9, charge: 0, taps: [], path: [], shown: false, still: m.still });
     if (!c) return;
     c.look = m.look; c.still = m.still;
-    if (m.fresh) { c.born = m.t; c.poke = -9; c.charge = 0; c.taps = []; c.path = []; c.pos = undefined; c.shown = false; }
+    if (m.fresh) { c.sway = undefined; c.born = m.t; c.poke = -9; c.charge = 0; c.taps = []; c.path = []; c.pos = undefined; c.shown = false; }
     const w = Math.round(m.look.w * m.look.dpr), h = Math.round(m.look.h * m.look.dpr);
     if (c.cv.width !== w || c.cv.height !== h) { c.cv.width = w; c.cv.height = h; } else if (m.fresh) { c.g.setTransform(1, 0, 0, 1, 0, 0); c.g.clearRect(0, 0, w, h); }
     const b = gpu();
@@ -118,7 +133,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
       for (let i = 0; i < n; i++) { const c = all[(turn + i) % n], z = c.look.dpr * b.q; area += c.look.w * c.look.h * z * z; if (list.length && area > 1.5e6) break; list.push(c); }
       turn = (turn + list.length) % Math.max(1, n);
       for (const c of draw(b, list, m.t, false)) up(c);
-      b.after((ms) => { b.judge(ms); tell({ k: 'done', ms, q: b.q }); });
+      b.after((ms) => { if (!linger?.it.awake) b.judge(ms); tell({ k: 'done', ms, q: b.q }); });
       return;
     }
     const t0 = performance.now();
@@ -129,6 +144,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   } else if (m.k === 'poke') { const c = cells.get(m.id); if (!c) return; if (m.x !== undefined) c.taps.push({ x: m.x, y: m.y!, t: m.t, hard: true }); if (m.t - c.poke > POKE_S * 0.6) { c.poke = m.t; c.hush = m.hush; } }
   else if (m.k === 'touch') { const c = cells.get(m.id); if (c) { c.taps.push({ x: m.x, y: m.y, t: m.t }); if (c.taps.length > 26) c.taps.shift(); } }
   else if (m.k === 'move') { const c = cells.get(m.id); if (c) { const l = c.path.at(-1); c.pos = [m.x, m.y]; if (!l || Math.hypot(l.x - m.x, l.y - m.y) > 16) { c.path.push({ x: m.x, y: m.y, t: m.t }); if (c.path.length > 16) c.path.shift(); } } }
+  else if (m.k === 'sway') { const c = cells.get(m.id); if (c) { const s = (c.sway ||= { a: 0, v: 0, to: 0, up: 0, high: 0, t: m.t, shook: -9 }); s.to = m.a; s.high = m.up; if (m.shake && m.t - s.shook > 1.6) s.shook = m.t; } }
   else if (m.k === 'charge') { const c = cells.get(m.id); if (c) c.charge = m.v; }
   else if (m.k === 'arm') {
     let im: ImageData | null = null;
@@ -145,6 +161,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     if (b) { const wait = [...cells.values()].filter((c) => c.still && c.shown && c.look.pic?.id === m.id); if (wait.length) { draw(b, wait, 0, true); retry(); } }
   } else if (m.k === 'warm') { const b = gpu(); if (b) for (const l of m.looks) b.foresee(l); }
   else if (m.k === 'cast') {
+    linger?.it.yield();
     stop?.(); stop = null; show = m.n;
     const b = gpu(), n = m.n;
     if (b) stop = b.cast(m.canvas, m.show, m.still, m.show.ms || castMs(m.show.move), (k) => { if (k === 'end' && show === n) show = 0; tell({ k, n }); }, next, m.page);
@@ -152,4 +169,11 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   } else if (m.k === 'drag') { if (show === m.n) bench?.drag(m.x, m.y);
   } else if (m.k === 'knock') { if (show === m.n) bench?.knock(m.x, m.y); }
   else if (m.k === 'hush') { if (m.n && m.n !== show) return; show = 0; stop?.(); stop = null; }
+  else if (m.k === 'stay') stay(m.n, m.canvas, m.o);
+  else if (m.k === 'leaf') { const it = mine(m.n); if (it && !show) it.page(m.page, m); else { m.page.pic.close(); m.page.map.close(); } }
+  else if (m.k === 'prod') mine(m.n)?.poke(m.p);
+  else if (m.k === 'roll') mine(m.n)?.roll(m.y, m.d);
+  else if (m.k === 'tilt') mine(m.n)?.tilt(m.x, m.y);
+  else if (m.k === 'rest') mine(m.n)?.rest(m.on);
+  else if (m.k === 'leave') { if (linger?.n === m.n) { linger.it.stop(); linger = null; if (!show) bench?.lab.givePage(null); } }
 };
