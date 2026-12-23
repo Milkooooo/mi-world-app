@@ -16,6 +16,7 @@ import { onLift } from '../lib/sortable';
 import { CATALOG, type Aura } from './catalog';
 import type { PicOn } from './gl/lab';
 import type { Look } from './paint';
+import type { Rub } from './rub';
 import type { Hear, Say } from './fx.worker';
 import FxWorker from './fx.worker?worker&inline';
 
@@ -241,14 +242,16 @@ function hurry() { clearTimeout(timer); timer = setTimeout(beat, 0); }
 /* ---------- 整屏放招 ---------- */
 let castSeq = 0;
 /** who：谁放的（兵器跟着人走） */
-export function castOn(cv: HTMLCanvasElement, who: [string, string], show: Extract<Say, { k: 'cast' }>['show'], still: boolean, on: (m: 'go' | 'end') => void): () => void {
+export function castOn(cv: HTMLCanvasElement, who: [string, string], show: Extract<Say, { k: 'cast' }>['show'], still: boolean, on: (m: 'go' | 'end') => void, page?: Rub | null): () => void {
   if (!lab()) { on('end'); return () => undefined; }
   for (const f of [...casts.values()]) f('end'); // 台上只站得下一个
   const n = ++castSeq, canvas = cv.transferControlToOffscreen();
   casts.set(n, (m) => { if (m === 'end') casts.delete(n); on(m); });
-  say({ k: 'cast', n, canvas, show: { ...show, arm: armFor(...who, show.aura) }, still }, [canvas]);
+  say({ k: 'cast', n, canvas, show: { ...show, arm: armFor(...who, show.aura) }, still, page: page || undefined }, page ? [canvas, page.pic, page.map] : [canvas]);
   return () => { casts.delete(n); say({ k: 'hush', n }); start(); };
 }
+/** 放着招，手指划到了 (x, y) */
+export const dragOn = (x: number, y: number) => { if (casts.size) say({ k: 'drag', n: castSeq, x, y }); };
 /** 档案顶上那张海报自己亮一下 */
 export const pokePoster = (d: Element) => poke(d.querySelector<HTMLElement>('.fx-poster'));
 /** 显卡在画吗（放招的快慢、要不要另外撒纸屑，跟着它走） */

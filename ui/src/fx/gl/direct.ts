@@ -5,6 +5,8 @@ import { clamp, hump, seg, type Flow, type Scene } from './scene';
 import { cutOf } from '../cut';
 import { crackle } from './arcs';
 import { slice } from './blade';
+import { sigOf, SIGS } from '../sig';
+import { SIGPLAY } from './sigs';
 import { beast, sky } from './figure';
 import { PLAYS } from './plays';
 import { rest, wield, type Arm } from './wield';
@@ -13,7 +15,7 @@ import { WINDS, type Cam } from './winds';
 export type Cast = Aura & { arm?: Arm };
 /** 前面这么多用来蓄力，后面放出来 */
 export const LET = 0.32;
-export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
+export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && sigOf(x, id) === 'gaze') { /* TA 的光是冷白的，没有温度 */ b.A = [0.62, 0.78, 1]; b.B = [0.5, 0.63, 0.86]; b.W = [0.95, 0.975, 1]; } else if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
 
 /* ---------- 平时 ---------- */
 export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number };
@@ -62,8 +64,21 @@ function shoot(b: Scene, p: number, cam: Cam, side: number, lite?: boolean) {
   // 往旁边挪多少就多推近一点，不然会露出画面外头
   L.x = x * k; L.y = y * k; L.roll = roll * k; L.zoom = zoom * k + 0.02 + 2 * Math.max(Math.abs(L.x), Math.abs(L.y)) + Math.abs(L.roll) * 0.9; L.blur = blur * k;
 }
+/** 专属大招：从头到尾自己排，不走“蓄力、放出去”那一套 */
+function signature(b: Scene, x: Cast, id: ReturnType<typeof sigOf> & string, p: number, o: { lite?: boolean; ms?: number }) {
+  const ms = o.ms || SIGS[id].ms, S = SIGPLAY[id];
+  b.t = (p * ms) / 1000 + b.seed * 3; b.full = true; b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip'; b.dur = ms / 1000; b.core = 0.6;
+  paintInk(b, x.main, x);
+  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; S.lite(b, p, x); return; }
+  // 开头结尾和真页面一模一样，换过来看不出来
+  b.k = 1 - io(seg(p, 0.93, 0.995)); b.lit = b.k; b.sheet('plain');
+  S.cast(b, p, x);
+  const e = 1 - b.k; b.amb += (1 - b.amb) * e;
+}
 export function castScene(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms?: number } = {}) {
   // 放招用自己的钟，从零走起：不少转速是边转边变的，拿开机以来的总时间去乘，app 开久了就会乱转
+  const own_ = sigOf(x, id);
+  if (own_) return signature(b, x, own_, p0, o);
   b.t = (p0 * (o.ms || castMs(id))) / 1000 + b.seed * 3;
   const slit = !o.lite && !!cutOf(x, id, x.arm?.kind), p = slit || PLAYS[id]?.bare ? p0 : beat(p0);
   b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip';

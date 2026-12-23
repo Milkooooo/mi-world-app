@@ -5,7 +5,10 @@ import type { Look, Show } from '../paint';
 import { POKE_S } from '../paint';
 import { clamp, hump, seg } from './scene';
 import { out } from '../kit';
-import { Lab } from './lab';
+import { Lab, RUB_H, RUB_W } from './lab';
+import { blankPics, blankPlan, type Plan } from './page';
+import type { Rub } from '../rub';
+import { sigOf } from '../sig';
 import { castScene, idleScene, paintInk, type Cast } from './direct';
 import { Scene } from './scene';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
@@ -99,24 +102,43 @@ export class Bench {
   }
 
   /* ---------- 整屏 ---------- */
+  /** 眼前这一页、手指划过的路、擦过的地方 */
+  private plan: Plan | null = null; private fake = false; private trail: { x: number; y: number; t: number }[] = []; private mark = new Uint8Array(RUB_W * RUB_H); private wet = false; private now = 0; private size: [number, number] = [1, 1]; private last: [number, number, number] | null = null;
+  drag(x: number, y: number) {
+    const l = this.last; this.last = [x, y, this.now];
+    this.trail.push({ x, y, t: this.now }); if (this.trail.length > 40) this.trail.shift();
+    // 从上一点到这一点，一路擦过去
+    const [w, h] = this.size, go = l && this.now - l[2] < 0.2 ? Math.max(1, Math.ceil(Math.hypot(x - l[0], y - l[1]) / 10)) : 1, R = 25, kx = RUB_W / w, ky = RUB_H / h;
+    for (let i = 1; i <= go; i++) {
+      const cx = (go > 1 ? l![0] + ((x - l![0]) * i) / go : x) * kx, cy = (go > 1 ? l![1] + ((y - l![1]) * i) / go : y) * ky, rx = R * kx, ry = R * ky;
+      for (let v = Math.max(0, Math.floor(cy - ry)); v <= Math.min(RUB_H - 1, cy + ry); v++) for (let u = Math.max(0, Math.floor(cx - rx)); u <= Math.min(RUB_W - 1, cx + rx); u++) { const d = 1 - Math.hypot((u - cx) / rx, (v - cy) / ry), j = v * RUB_W + u; if (d > 0) this.mark[j] = Math.max(this.mark[j], Math.min(255, d * 520)); }
+    }
+    this.wet = true;
+  }
   private stage(o: Show, x: Cast, p: number, sec: number) {
     const { s } = this;
     s.begin(o.w, o.h, sec + o.seed * 97, o.seed);
     s.at(...(o.at || ([o.w / 2, o.h * (o.w > o.h ? 0.46 : 0.4), Math.min(o.w * 0.4, o.h * 0.27)] as [number, number, number])));
     s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
+    s.plan = this.plan; s.fake = this.fake; s.combo = o.combo || 0; s.beat = o.beat; s.touch = [];
+    if (this.plan) for (const q of this.trail) { const e = this.now - q.t; if (e < 1.6) { const a = s.on(q.x, q.y); s.touch.push({ x: a[0], y: a[1], s: e }); } }
     castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
   }
   /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
   foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5 }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); }
   /** on：go 开演、end 散场。返回的函数用来叫停 */
-  cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void): () => void {
+  cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void, page?: Rub): () => void {
     const g = cv.getContext('bitmaprenderer')!, { lab, s } = this, x = this.who(o as unknown as Look), need = new Set<string>(AFTER);
     let off = false, t0 = 0, last = 0, seen = 0, slow = 0, flying = 0;
     const born = performance.now();
+    // 专属大招要拿这一页来折腾；没拓到就给它几块空框
+    this.trail = []; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
+    if (!o.lite && sigOf(o.aura, o.move)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
+    page?.pic.close(); page?.map.close();
     s.need.clear();
-    for (const p of [0.05, 0.2, 0.3, 0.33, 0.4, 0.5, 0.62, 0.75, 0.9]) this.stage(o, x, p, 2);
+    for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);
     for (const k of s.need) need.add(k);
-    const show = (p: number, sec: number) => { this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
+    const show = (p: number, sec: number) => { this.now = sec; if (this.wet) { lab.giveRub(this.mark); this.wet = false; } this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
     const frame = () => {
       if (off) return;
       if (lab.lost) { off = true; return on('end'); }
@@ -132,11 +154,11 @@ export class Bench {
       }
       last = now;
       const p = (now - t0) / ms;
-      if (p >= 1) { off = true; g.transferFromImageBitmap(null); if (slow && slow < 18 && this.cq < 1) { this.cq = Math.min(1, this.cq * 1.06); this.keep(this.q, this.cq); } return on('end'); }
+      if (p >= 1) { off = true; lab.givePage(null); this.plan = null; g.transferFromImageBitmap(null); if (slow && slow < 18 && this.cq < 1) { this.cq = Math.min(1, this.cq * 1.06); this.keep(this.q, this.cq); } return on('end'); }
       if (flying < 2) { flying++; show(p, (now - t0) / 1000 + 2); this.after(() => { flying--; }); }
       next(frame);
     };
     frame();
-    return () => { off = true; };
+    return () => { off = true; lab.givePage(null); this.plan = null; };
   }
 }

@@ -133,11 +133,11 @@ o=vec4(c*uK*uG,al*uK);}`,
 float gx=s.x+tan(aim)*(s.y+1.25);vec2 e=(p-vec2(gx,-1.25))*vec2(1.7,6.);c+=mix(k,cW,.4)*exp(-dot(e,e))*.5*uG;}o=vec4(c*uK,0.);}`,
 
   /** 眼睛：虹膜一根根的纹、瞳孔会缩、眼皮压下来的影子、两点高光。uX：睁多大、往哪儿看 xy、半宽 */
-  eye: `void main(){vec2 u=p/uX.w;float m=max(0.,1.-u.x*u.x),top=.62*uX.x*pow(m,.72),bot=-.44*uX.x*pow(m,.9);float in_=S(-.012,.012,top-u.y)*S(-.012,.012,u.y-bot)*step(abs(u.x),1.);vec2 g=u-uX.yz*.3;float r=length(g),a=atan(g.y,g.x);vec2 d2=vec2(cos(a),sin(a));const float R=.43;float pr=.13+.025*sin(uT*1.7)+.05*(1.-uG);
-vec3 c=mix(cA*.12,mix(cA,cW,.55)*.5,S(1.05,.3,length(u*vec2(.95,1.1))));float vein=ridge(u*vec2(2.6,5.)+3.);c+=cA*pow(vein,6.)*.5*S(.45,.95,abs(u.x));
+  eye: `void main(){vec3 cL=uY.x>.5?vec3(.66,.80,1.):cA;vec2 u=p/uX.w;float m=max(0.,1.-u.x*u.x),top=.62*uX.x*pow(m,.72),bot=-.44*uX.x*pow(m,.9);float in_=S(-.012,.012,top-u.y)*S(-.012,.012,u.y-bot)*step(abs(u.x),1.);vec2 g=u-uX.yz*.3;float r=length(g),a=atan(g.y,g.x);vec2 d2=vec2(cos(a),sin(a));const float R=.43;float pr=.13+.025*sin(uT*1.7)+.05*(1.-uG);
+vec3 c=mix(cL*.12,mix(cL,cW,.55)*.5,S(1.05,.3,length(u*vec2(.95,1.1))));float vein=ridge(u*vec2(2.6,5.)+3.);c+=cL*pow(vein,6.)*.5*S(.45,.95,abs(u.x));
 if(r<R){float f1=fbm(d2*8.+r*1.1+3.),f2=n1(d2*23.+r*2.),fi=pow(clamp(f1*1.25,0.,1.),2.2)*2.4+f2*.35;float z=S(pr,R,r);vec3 k=mix(mix(cW,cB,.75),mix(cA,cB,.25),S(.0,.55,z+(f1-.5)*.5));c=k*(.16+fi*(1.15-.45*z));c+=mix(cB,cW,.4)*exp(-abs(r-pr-.055)*34.)*(.4+f2);c*=S(R,R-.075,r)*.92+.08;c*=S(pr-.012,pr+.018,r);c+=cA*exp(-length(g-vec2(.05,-.24))*7.)*S(pr,R,r)*1.3;}
 c*=.28+.9*S(0.,.34,top-u.y);vec2 h=u-vec2(-.13,.17)-uX.yz*.16;c+=cW*exp(-dot(h,h)*230.)*5.+cW*exp(-dot(h-vec2(.27,-.3),h-vec2(.27,-.3))*900.)*2.;c*=in_;
-float e=min(abs(top-u.y),abs(u.y-bot)),ed=exp(-e*46.)*step(abs(u.x),1.02);c+=mix(cA,cW,.55)*ed*(1.5+.8*S(0.,.1,u.y))*pow(m,.25);float out_=max(max(u.y-top,bot-u.y),0.)+max(abs(u.x)-1.,0.);c+=cA*exp(-out_*4.6)*(1.-in_)*.42*uG;float li=max(0.,u.y-top);c+=cA*S(.5,.9,n1(vec2(u.x*17.+u.x*li*9.,3.)))*exp(-li*13.)*(1.-in_)*step(0.,u.y)*1.1*pow(m,.5);
+float e=min(abs(top-u.y),abs(u.y-bot)),ed=exp(-e*46.)*step(abs(u.x),1.02);c+=mix(cL,cW,.55)*ed*(1.5+.8*S(0.,.1,u.y))*pow(m,.25);float out_=max(max(u.y-top,bot-u.y),0.)+max(abs(u.x)-1.,0.);c+=cL*exp(-out_*4.6)*(1.-in_)*.42*uG;float li=max(0.,u.y-top);c+=cL*(uY.x>.5?.45:1.)*S(.5,.9,n1(vec2(u.x*17.+u.x*li*9.,3.)))*exp(-li*13.)*(1.-in_)*step(0.,u.y)*1.1*pow(m,.5);
 o=vec4(c*uK,in_*uK);}`,
 
   /** 月亮：坑坑洼洼的球面，云从前面飘过。uX.x 半径、uX.yz 位置、uX.w 缺多少 */

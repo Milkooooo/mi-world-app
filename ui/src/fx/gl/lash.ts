@@ -5,19 +5,19 @@ import { flash, tree } from './arcs';
 import { clamp, hump, seg, turn, type Line, type Scene, type V3 } from './scene';
 
 const GOLD: V3 = [1, 0.62, 0.16], PALE: V3 = [1, 0.95, 0.78], N = 84;
-type Rope = (f: number) => V3;
+export type Rope = (f: number) => V3;
 /** 台上的一点，在画面上落在哪儿（光斑是平贴的，得自己算远近） */
 const spot = (p: V3): [number, number, number] => { const s = 3.2 / Math.max(0.2, 3.2 - p[2]); return [p[0] * s, p[1] * s, s]; };
 const mix3 = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 const blend = (a: Rope, b: Rope, k: number): Rope => (k <= 0 ? a : k >= 1 ? b : (f) => mix3(a(f), b(f), k));
 
 /** 绕着人一圈圈盘下来，越往下圈越大，最后贴着地。wind：又多绕上去几弧度（别拿一直在走的钟乘进来，会越绕越密） */
-const coil = (t: number, h: V3, wide: number, tall: number, turns: number, wind: number): Rope => (f) => {
+export const coil = (t: number, h: V3, wide: number, tall: number, turns: number, wind: number): Rope => (f) => {
   const an = 2.5 - f * turns * TAU - wind * f, r = wide * (0.55 + 0.5 * f), x = Math.cos(an) * r, y = h[1] - f * tall + Math.sin(an) * r * 0.2, k = clamp(f * 7);
   return mix3(h, [x, y + Math.sin(t * 1.7 + f * 9) * 0.025, Math.sin(an) * 0.62], io(k));
 };
 /** 鞭身上那个弯跑到几成（0…1）：弯的前头已经绷直，后头还往回拖着 */
-const loop = (h: V3, to: V3, e: number, side: number, r0 = 0.62): Rope => {
+export const loop = (h: V3, to: V3, e: number, side: number, r0 = 0.62): Rope => {
   const dx = to[0] - h[0], dy = to[1] - h[1], L = Math.hypot(dx, dy) || 1, u = [dx / L, dy / L], n = [-u[1] * side, u[0] * side], d = L * e, r = r0 * (1 - e) ** 0.7 * 0.9 + 0.012, TH = 1.95, arc = TH * r, ex = Math.cos(TH), ox = Math.sin(TH);
   return (f) => {
     const s = f * L * 1.04; let a = s, o = 0;
@@ -27,12 +27,12 @@ const loop = (h: V3, to: V3, e: number, side: number, r0 = 0.62): Rope => {
   };
 };
 /** 抽直以后来回弹的那几下 */
-const taut = (h: V3, to: V3, s: number, amp = 0.34): Rope => { const dx = to[0] - h[0], dy = to[1] - h[1], L = Math.hypot(dx, dy) || 1; return (f) => { const w = Math.sin(f * 11 - s * 34) * amp * f * (1 - 0.4 * f) * Math.exp(-s * 5) * clamp(s * 9) + Math.sin(f * Math.PI) * 0.16 * clamp(s * 1.6); return [h[0] + dx * f - (dy / L) * w, h[1] + dy * f + (dx / L) * w - 0.5 * f * f * clamp(s - 0.12) * 1.1, h[2] + (to[2] - h[2]) * f ** 1.5 * Math.exp(-s * 1.3)]; }; };
+export const taut = (h: V3, to: V3, s: number, amp = 0.34): Rope => { const dx = to[0] - h[0], dy = to[1] - h[1], L = Math.hypot(dx, dy) || 1; return (f) => { const w = Math.sin(f * 11 - s * 34) * amp * f * (1 - 0.4 * f) * Math.exp(-s * 5) * clamp(s * 9) + Math.sin(f * Math.PI) * 0.16 * clamp(s * 1.6); return [h[0] + dx * f - (dy / L) * w, h[1] + dy * f + (dx / L) * w - 0.5 * f * f * clamp(s - 0.12) * 1.1, h[2] + (to[2] - h[2]) * f ** 1.5 * Math.exp(-s * 1.3)]; }; };
 /** 圈成一个环，把里头的东西锁住 */
 const ring = (t: number, r: number, tilt = 0.9): Rope => (f) => { const an = 2.3 - f * TAU * 1.12 - t * 1.6; return [Math.cos(an) * r * (1 - f * 0.05), Math.sin(an) * r * Math.cos(tilt) + Math.cos(an) * 0.14 * r - 0.06, Math.sin(an) * r * Math.sin(tilt) * 0.8]; };
 
 /** 鞭身：two 股拧在一起的电。hot 0…1 多猛 */
-function cord(b: Scene, R: Rope, o: { k: number; hot: number; size: number; len?: number; seed?: number; over?: boolean }) {
+export function cord(b: Scene, R: Rope, o: { k: number; hot: number; size: number; len?: number; seed?: number; over?: boolean }) {
   const { t } = b, len = clamp(o.len ?? 1), P: V3[] = []; if (len < 0.03) return P;
   for (let i = 0; i < N; i++) P.push(R((i / (N - 1)) * len));
   const tick = Math.floor(t * (o.hot > 0.5 ? 26 : 13)), z = o.size, A: V3[] = [], B: V3[] = [], C: V3[] = [];
@@ -57,7 +57,7 @@ function cord(b: Scene, R: Rope, o: { k: number; hot: number; size: number; len?
   return P;
 }
 /** 柄：尾巴上的紫晶亮着 */
-function grip(b: Scene, h: V3, ang: number, z: number, k: number, hot = 0) {
+export function grip(b: Scene, h: V3, ang: number, z: number, k: number, hot = 0) {
   const s = z * 0.2, m = turn(0, Math.sin(b.t * 0.7) * 0.25, ang), c: V3 = [h[0] + Math.sin(ang) * s, h[1] - Math.cos(ang) * s, h[2]], g: V3 = [h[0] + Math.sin(ang) * s * 1.8, h[1] - Math.cos(ang) * s * 1.8, h[2]];
   b.prop('arm/grip', { size: s, m, at: c, k, halo: 0.5 + hot, rim: 0.8, em: 0.35 });
   const G = spot(g), H = spot(h); b.glow(G[0], G[1], z * 0.13, k * (0.7 + hot)).glow(H[0], H[1], z * 0.14, k * (0.4 + hot), GOLD);

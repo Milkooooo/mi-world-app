@@ -16,6 +16,12 @@ export type Glint = { x: number; y: number; tips: [number, number][] };
 export const PTS_W = 64, PTS_H = 40;
 const max3 = (a: number, b: number, c: number) => (a > b ? (a > c ? a : c) : b > c ? b : c);
 
+/** 弓弦是哪一竖：从头到尾几乎不断的一条细线 */
+export function cordOf(t: { w: number; h: number; rgba: Uint8Array | Uint8ClampedArray }): number {
+  const { w, h, rgba } = t, r = Math.max(1, Math.round(w * 0.012)), y0 = Math.round(h * 0.1), y1 = Math.round(h * 0.9), hit = (x: number) => { let n = 0, all = 0; for (let y = y0; y < y1; y += 2) { all++; for (let i = -r; i <= r; i++) if (rgba[(y * w + x + i) * 4 + 3] > 70) { n++; break; } } return n / Math.max(1, all); };
+  let best = 0, at = 0; for (let x = r; x < w - r; x++) { const f = x / w; if (f > 0.42 && f < 0.58) continue; const v = hit(x) + 0.05 * Math.abs(f - 0.5); if (v > best) { best = v; at = f; } }
+  return best > 0.84 ? at : 0;
+}
 /** 去掉纯色的底。底色不纯（是一张场景图）就返回 null */
 export function cutOut(im: ImageData): ImageData | null {
   const { width: w, height: h, data: s } = im, n = w * h, d = new Uint8ClampedArray(s), edge: number[] = [];
@@ -187,11 +193,11 @@ export function drawSpirit(d: string, detail = true, z = 1): ImageData {
 /* ---------- 怎么打光 ---------- */
 export const PROP_VS = `layout(location=0) in vec2 a;uniform vec2 uO,uS,uZ;uniform float uR,uCam,uPad;uniform vec3 uPos;uniform mat3 uM;out vec2 u;out vec3 wp;
 void main(){vec2 q=a*uPad;u=vec2(q.x*.5+.5,.5-q.y*.5);vec3 P=uM*vec3(q*uZ,0.)+uPos;wp=P;float z=uCam/max(uCam-P.z,.12);gl_Position=vec4((uO+P.xy*z*uR)/uS*2.-1.,0.,1.);}`;
-export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh,uInk;out vec4 o;
+export const PROP_FS = `in vec2 u;in vec3 wp;uniform sampler2D uIm,uNo,uN;uniform mat3 uM;uniform vec3 cA,cB,cW,uL,uTone;uniform float uK,uT,uEm,uRim,uSweep,uDis,uHalo,uSpirit,uFl,uGh,uInk,uCrop;out vec4 o;
 float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
 void main(){vec2 v=clamp(u,0.,1.);
 if(uHalo>0.){float a=0.;for(int i=0;i<12;i++){float t=float(i)*2.39996,r=sqrt((float(i)+.5)/12.)*.105;vec2 q=u+vec2(cos(t),sin(t))*r*vec2(1.3,1.);if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.)a+=textureLod(uIm,q,3.2).a;}a/=12.;float fl=.72+.5*n1(vec2(u.x*5.,u.y*7.+uT*1.6))*1.1;o=vec4((cA*a*1.5+mix(cA,cW,.5)*pow(a,3.)*1.5)*fl*uHalo*uK,0.);return;}
-if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)discard;vec4 t=texture(uIm,v);if(t.a<.01)discard;vec4 n=texture(uNo,v);float nz=n1(u*vec2(9.,13.))*.62+n1(u*vec2(31.,41.))*.38;float burn=0.;
+if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)discard;if((uCrop<0.?u.x<-uCrop:u.x>uCrop)&&abs(u.y-.5)<.462)discard;vec4 t=texture(uIm,v);if(t.a<.01)discard;vec4 n=texture(uNo,v);float nz=n1(u*vec2(9.,13.))*.62+n1(u*vec2(31.,41.))*.38;float burn=0.;
 if(uDis>0.){float th=uDis*1.25-.12;if(nz<th)discard;burn=smoothstep(th+.16,th,nz);}
 if(uGh>0.){o=vec4(mix(cA,cW,.4)*t.a*uGh*uK,0.);return;}
 vec3 N=normalize(uM*vec3(n.xy*2.-1.,.75)),L=normalize(uL-wp),V=normalize(vec3(0.,0.,3.2)-wp),H=normalize(L+V);float df=max(dot(N,L),0.),sp=pow(max(dot(N,H),0.),46.),fr=pow(1.-max(dot(N,V),0.),2.6);float e=pow(1.-n.w,2.2);vec3 b=t.rgb;
@@ -212,6 +218,8 @@ else if(uMat==2){float z=sqrt(max(0.,1.-y*y));vec2 g=vec2(u*uLen*8.,asin(clamp(y
 else if(uMat==3){float z=sqrt(max(0.,1.-y*y));float br=abs(fract(u*uLen*5.+y*.35)-.5)*2.;float df=max(0.,y*.5+.62)*z;c=mix(vec3(.05,.03,.07),cA*.4,.4)*(.3+1.3*df)*(.55+.6*br)+cW*pow(df,9.)*.9+mix(cA,cW,.65)*exp(-sq((br-.02)*9.))*1.2;float pu=pow(.5+.5*sin(u*uLen*3.-uT*13.),9.);c+=cA*pu*2.2;al=1.;}
 else if(uMat==4){float n=n1(vec2(u*uLen*2.2-uT*1.5,y*1.7+uSd*9.))*.6+n1(vec2(u*uLen*5.-uT*2.7,y*4.))*.4;float e=1.-abs(y);float d=clamp(e*1.5-(1.-n)*(.45+u*.75),0.,1.);c=mix(cA,cB,n*e)*d*1.7+cW*pow(d*n*1.35,3.)*2.4+cA*exp(-abs(abs(y)-.72)*12.)*.22;al=d*.28;}
 else if(uMat==7){float q=u*uLen*2.6,i=floor(q),f=fract(q)-.5;float od=mod(i,2.);vec2 g=vec2(f*1.0,y);float d;if(od<.5){vec2 e=abs(g)-vec2(.30,.18);d=abs(length(max(e,0.))-.34)-.2;}else{vec2 e=abs(g)-vec2(.46,.0);d=length(max(e,0.))-.17;}float m=smoothstep(.05,-.03,d);float z=sqrt(clamp(-d/.2,0.,1.));float hl=pow(max(0.,z*.7+(y*.5+.2)),6.);c=mix(cA*.25,mix(cB,cW,.4),z)*(.25+1.1*z*(y*.35+.65))+cW*hl*1.5+cA*(1.-z)*1.1;float pu=pow(.5+.5*sin(q*.9-uT*9.),12.);c+=mix(cA,cW,.5)*pu*1.8;c*=m;al=m;c+=cA*exp(-max(d,0.)*9.)*.25*(1.-m);}
+else if(uMat==13){/* 实心的一小块：眼睛、牙、鼻头、舌头。cA 亮面 cB 暗面，cW 高光 */float e=1.-y*y;c=mix(cB,cA,smoothstep(-.9,.7,y*.6+e*.5))+cW*pow(max(0.,1.-abs(y-.35)*2.2),4.)*uLen;al=smoothstep(1.,.86,abs(y));c*=al;}
+else if(uMat==12){/* 火刺：一根一根实的，根上白热，身子橙，边和尖是红的，尖上燎着 */float n=n1(vec2(u*uLen*2.6-uT*2.1,y*1.4+uSd*9.))*.65+n1(vec2(u*uLen*7.-uT*4.4,y*3.+uSd*5.))*.35;float e=1.-abs(y);float d=smoothstep(.02,.30,e-(1.-n)*(.18+.62*u));float hot=clamp(e*1.35*(1.05-u)+(n-.5)*.5,0.,1.);c=mix(cA*.75,cB,smoothstep(.10,.62,hot))*d*1.15;c+=cW*pow(hot,2.6)*d*1.5;c+=cA*smoothstep(.34,.12,e)*d*.5;al=d*.8*(1.-.5*u);}
 else if(uMat==8){float q=u*uLen*2.2-uT*.5,f=fract(q)-.5;float e=smoothstep(1.,.97,abs(y));vec2 h=vec2(fract(q*5.)-.5,abs(y)-.82);float ho=step(max(abs(h.x)*.9,abs(h.y)*4.2),.30);float fr=step(abs(f),.44)*step(abs(y),.62);float n=n1(vec2(floor(q)*3.7,y*2.+f*3.))*.6+n1(vec2(floor(q)*7.1+f*9.,y*5.))*.4;c=vec3(.035,.03,.045)+cA*.05*(y+1.);c=mix(c,mix(cA,cB,n)*(.25+1.6*n*n)+cW*pow(n,5.)*3.,fr);c=mix(c,cW*1.6,ho);c+=cW*pow(max(0.,1.-abs(y-.3-.4*sin(u*6.+uT))*3.),6.)*.5;c*=e;al=e;}
 else if(uMat==9){float f=sin(y*15.+sin(u*uLen*1.6+uT*.9)*1.2+sin(u*uLen*4.-uT*.5)*.35)*.5+.5;float n=n1(vec2(y*30.,u*uLen*3.));float s=pow(f,1.6);c=cA*(.10+.95*s)*(.75+.35*n)+mix(cA,cW,.4)*pow(f,9.)*.55+cB*exp(-abs(y+.93)*26.)*1.5;al=1.;}
 else if(uMat==6){float z=sqrt(max(0.,1.-y*y));float n=n1(vec2(u*uLen*9.,y*2.5+uSd*9.))*.6+n1(vec2(u*uLen*24.,y*6.))*.4;float df=max(0.,y*.55+z*.6),sp=pow(max(0.,y*.6+z*.72),16.);c=mix(cA*.35,cB*.8,n)*(.16+1.05*df)+cW*sp*.75+mix(cA,cW,.4)*pow(1.-z,1.6)*1.1;c+=mix(cA,cW,.3)*pow(.5+.5*sin(u*uLen*2.2-uT*3.),14.)*1.1;al=1.;}

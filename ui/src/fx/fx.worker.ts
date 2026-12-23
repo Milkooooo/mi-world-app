@@ -2,6 +2,7 @@
 // 有显卡就交给 gl/bench（粒子、光照、泛光都在那边）；没有、或者中途丢了，就用 paint 里的老办法画，照样能看。
 import { Bench, type Cel } from './gl/bench';
 import { matte, PIC_W } from './gl/relight';
+import type { Rub } from './rub';
 import { castMs, paint, paintCast, POKE_S, type Look, type Show } from './paint';
 
 export type Say =
@@ -17,7 +18,9 @@ export type Say =
   /** 封面图：光要照在上面 */
   | { k: 'pic'; id: string; pic: ImageBitmap }
   | { k: 'warm'; looks: Pick<Look, 'aura' | 'arm'>[] }
-  | { k: 'cast'; n: number; canvas: OffscreenCanvas; show: Show; still: boolean }
+  | { k: 'cast'; n: number; canvas: OffscreenCanvas; show: Show; still: boolean; /** 拓下来的那一页 */ page?: Rub }
+  /** 放招时手指在屏幕上划 */
+  | { k: 'drag'; n: number; x: number; y: number }
   | { k: 'hush'; n?: number };
 export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number };
 
@@ -142,7 +145,8 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   else if (m.k === 'cast') {
     stop?.(); stop = null; show = m.n;
     const b = gpu(), n = m.n;
-    if (b) stop = b.cast(m.canvas, m.show, m.still, m.show.ms || castMs(m.show.move), (k) => { if (k === 'end' && show === n) show = 0; tell({ k, n }); }, next);
+    if (b) stop = b.cast(m.canvas, m.show, m.still, m.show.ms || castMs(m.show.move), (k) => { if (k === 'end' && show === n) show = 0; tell({ k, n }); }, next, m.page);
     else cast(n, m.canvas, m.show, m.still);
-  } else if (m.k === 'hush') { if (m.n && m.n !== show) return; show = 0; stop?.(); stop = null; }
+  } else if (m.k === 'drag') { if (show === m.n) bench?.drag(m.x, m.y); }
+  else if (m.k === 'hush') { if (m.n && m.n !== show) return; show = 0; stop?.(); stop = null; }
 };

@@ -80,6 +80,8 @@ export type Show = {
   w: number; h: number; dpr: number; aura: Aura; move: MoveId; seed: number; arm?: { id?: string; kind?: string };
   /** 打开档案时的入场招：短，盖不住底下的字 */ lite?: boolean; /** 放多久（毫秒） */ ms?: number; /** 主角在哪儿、多大 */ at?: [number, number, number];
   pic?: PicOn;
+  /** 连着放的第几次 */ combo?: number;
+  /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
 };
 export { castMs };
 /** 整屏放招的一帧。底下永远是黑的，所以都按深色画 */

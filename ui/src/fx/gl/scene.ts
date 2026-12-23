@@ -8,8 +8,9 @@ import { pack, type Leaf } from './deck';
 import { SOFT } from './fields';
 import { frame, joints, type HandOpt } from './hand';
 import type { Buf, Lab, Real } from './lab';
+import { packSlabs, packTufts, type Box, type Plan, type Slab, type Tuft } from './page';
 
-export type { V3 };
+export type { Box, Plan, Slab, Tuft, V3 };
 type M3 = Float32Array;
 type Ink = (lab: Lab, scale: number, b: Buf) => void;
 export type FieldOpt = { /** 浓淡 */ k?: number; /** 有多旺 */ g?: number; q?: number; x?: number[]; y?: number[]; /** 圆心挪到哪儿 */ at?: [number, number]; /** 半径放大几倍 */ r?: number; ro?: number; a?: V3; b?: V3; w?: V3; /** 盖在兵器前面 */ over?: boolean; seed?: number };
@@ -21,7 +22,11 @@ export type BitOpt = {
   size?: [number, number]; /** 飞得快时拖多长 */ long?: number; spin?: number; tw?: number; /** 会翻身 */ flip?: number; fin?: number; fout?: number; w?: number; br?: number; /** 实心的（花瓣、石头），会挡住后面；给小数就是半透明 */ solid?: boolean | number;
   at?: V3; m?: M3; /** 副色占几成 */ mix?: number; arms?: number; c?: [V3, V3, V3]; thing?: string; fit?: [number, number, number, number]; /** 用实物自己的颜色 */ warm?: number; seed?: number; over?: boolean; k?: number; /** 要在上面加密还是照样 */ fixed?: boolean;
 };
-export type PropOpt = { at?: V3; m?: M3; /** 半高 */ size: number; k?: number; em?: number; rim?: number; sweep?: number; /** 烧掉几成 */ dis?: number; halo?: number; flash?: number; spirit?: boolean; tone?: V3; ghosts?: { m: M3; k: number; at?: V3; size?: number }[]; light?: V3 };
+export type PropOpt = { at?: V3; m?: M3; /** 半高 */ size: number; k?: number; em?: number; rim?: number; sweep?: number; /** 烧掉几成 */ dis?: number; halo?: number; flash?: number; spirit?: boolean; tone?: V3; ghosts?: { m: M3; k: number; at?: V3; size?: number }[]; light?: V3; /** 从这一竖往外不画（弓自己的弦，要换成拉得动的）。负数是从左边数 */ crop?: number };
+/** 每件兵器的宽高比，抠好图以后记在这儿 */
+export const RATIO = new Map<string, number>();
+/** 弓弦在图上的哪一竖（0 左 1 右），找不到就没有 */
+export const CORD = new Map<string, number>();
 export type Pt3 = [number, number, number?];
 /** 电丝网里的一根：路、多亮、光晕多宽、沿路怎么变 */
 export type Line = { p: V3[]; k: number; w: number; fade?: (f: number) => number };
@@ -59,12 +64,17 @@ export class Scene {
   soft: Ink[] = []; back: Ink[] = []; main: Ink[] = []; over: Ink[] = [];
   /** 屏幕被划开：刀口过哪一点（占宽、占高）、多斜、张多宽、错多少（占高）、刀锋走到哪儿、边上多亮 */ cut: { x: number; y: number; ang: number; gap: number; slide: number; run: number; hot: number } | null = null;
   /** 镜头：zoom 推近几成、roll 歪多少、x/y 挪多少（占宽高）、blur 往中间糊多少 */ lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
+  /** 眼前这一页：框和字都在哪儿；没有真页面可拓就是几块空框（fake） */ plan: Plan | null = null; fake = false;
+  /** 页面这一刻的样子：哪一种变法、几组数（见 page.ts） */ paper: { id: string; x?: number[]; y?: number[]; z?: number[]; v?: number[] } | null = null;
+  /** 掀起来的那些块 */ tiles: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> } | null = null; /** 照着它们的灯在哪边 */ sun: V3 = [-0.45, 0.75, 0.8];
+  /** 页面自己还亮几成、被特效照亮几成 */ amb = 1; lit = 1;
+  /** 手指划过的点：在哪儿（以半径为 1）、过了几秒 */ touch: { x: number; y: number; s: number }[] = []; /** 连着放第几次了 */ combo = 0; /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
   need = new Set<string>();
-  post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, waves: [] as [number, number, number, number][] };
+  post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, /** 冲到人物前面来几成 */ front: 0, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
     this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = this.whip = false; this.flow = '';
-    this.soft = []; this.back = []; this.main = []; this.over = []; this.cut = null; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
-    this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], waves: [] };
+    this.soft = []; this.back = []; this.main = []; this.over = []; this.cut = null; this.paper = this.tiles = null; this.amb = this.lit = 1; this.sun = [-0.45, 0.75, 0.8]; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
+    this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
     return this;
   }
@@ -76,6 +86,35 @@ export class Scene {
   get down() { return (this.h - this.cy) / this.R; }
   r(i: number, j = 0) { let x = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.floor(this.seed * 1e9)) | 0; x = Math.imul(x ^ (x >>> 15), 2246822519); x = Math.imul(x ^ (x >>> 13), 3266489917); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; }
 
+  /* ---------- 页面 ---------- */
+  /** 屏幕像素 → 台上的位置，和反过来 */
+  on(x: number, y: number, z = 0): V3 { return [(x - this.cx) / this.R, (this.cy - y) / this.R, z]; }
+  px(p: V3): [number, number] { const s = CAM / Math.max(0.2, CAM - p[2]); return [this.cx + p[0] * s * this.R, this.cy - p[1] * s * this.R]; }
+  /** 这一页怎么变。x y z v：四组数，各种变法自己认 */
+  sheet(id: string, x?: number[], y?: number[], z?: number[], v?: number[]) { this.need.add('p:' + id); this.paper = { id, x, y, z, v }; return this; }
+  slabs(all: Slab[]) { if (!all.length) return this; this.need.add('slab'); const k = this.k; this.tiles = packSlabs(k < 1 ? all.map((s) => ({ ...s, k: (s.k ?? 1) * k })) : all, FLAT); return this; }
+  /** 一撮撮的毛 / 羽毛 / 叶子 / 花瓣：实心的，会挡住后面。先给的先画 */
+  tufts(L: Tuft[], o: { kind?: 0 | 1 | 2 | 3; k?: number; over?: boolean } = {}) {
+    const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
+    this.need.add('tuft'); const d = packTufts(L), { cx, cy, h, R, t, A, B, W } = this;
+    (o.over ? this.over : this.main).push((lab, s, b) => { const p = lab.prog('tuft').use(); lab.noiseTo(p); p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).f('uT', t % 600).f('uK', k).i('uKind', o.kind || 0).v3('cA', A).v3('cB', B).v3('cW', W); lab.tufts(d); });
+    return this;
+  }
+  /** 一条条毛尾巴。按给的先后叠。wide：身子加上毛尖一共多宽 */
+  fur(L: { p: V3[]; wide: (f: number) => number; k?: number; lit?: number; rim?: number; seed?: number; long?: number }[], o: { k?: number; c?: V3; shade?: V3; over?: boolean; locks?: number } = {}) {
+    const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
+    this.need.add('fur'); const { cx, cy, h, R, A, W } = this, D = L.map((l) => { const n = l.p.length, d = new Float32Array(n * 12), P = l.p.map(([x, y, z]) => { const s = CAM / Math.max(0.2, CAM - z); return [x * s, y * s, s] as V3; }); for (let i = 0; i < n; i++) { const p = P[i], a = P[Math.max(0, i - 1)], c = P[Math.min(n - 1, i + 1)], q = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, nx = -(c[1] - a[1]) / q, ny = (c[0] - a[0]) / q, f = i / (n - 1), w = l.wide(f) * p[2]; d.set([p[0] + nx * w, p[1] + ny * w, f, 1, w, w, p[0] - nx * w, p[1] - ny * w, f, -1, -w, w], i * 12); } return d; });
+    (o.over ? this.over : this.main).push((lab, s, b) => { const p = lab.prog('fur').use(); lab.noiseTo(p); p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).v3('cA', A).v3('cW', W).v3('uC', o.c || [0.97, 0.975, 1]).v3('uSh', o.shade || [0.42, 0.45, 0.62]); L.forEach((l, i) => { p.f('uK', k * (l.k ?? 1)).f('uSd', mod(l.seed ?? i * 0.37)).v4('uF', o.locks ?? 9, l.lit ?? 1, l.rim ?? 0.1, l.long ?? 8); lab.strip(D[i]); }); });
+    return this;
+  }
+  /** 框的四边：从 (sx, sy) 最近的地方往两头走。g 走到几成 */
+  rim(q: Box, from: [number, number] | null, g = 1, pad = 0): V3[][] {
+    const [x, y, w, h] = [q[0] - pad, q[1] - pad, q[2] + pad * 2, q[3] + pad * 2], r = Math.min(q[4] + pad, w / 2, h / 2), P: [number, number][] = [], arc = (cx: number, cy: number, a: number) => { const n = r > 3 ? 5 : 1; for (let i = 0; i <= n; i++) P.push([cx + Math.cos(a + (i / n) * 1.5708) * r, cy + Math.sin(a + (i / n) * 1.5708) * r]); }, line = (x0: number, y0: number, x1: number, y1: number) => { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / 34)); for (let i = 1; i < n; i++) P.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]); };
+    arc(x + w - r, y + r, -1.5708); line(x + w, y + r, x + w, y + h - r); arc(x + w - r, y + h - r, 0); line(x + w - r, y + h, x + r, y + h); arc(x + r, y + h - r, 1.5708); line(x, y + h - r, x, y + r); arc(x + r, y + r, 3.1416); line(x + r, y, x + w - r, y);
+    let i0 = 0; if (from) { let d = 1e9; P.forEach((p, i) => { const e = Math.hypot(p[0] - from[0], p[1] - from[1]); if (e < d) { d = e; i0 = i; } }); }
+    const n = P.length, half = Math.ceil(n / 2), at = (i: number) => this.on(...P[((i % n) + n) % n]), m = half * Math.max(0, Math.min(1, g)), go = (s: number) => { const L: V3[] = [at(i0)]; for (let j = 1; j <= Math.floor(m); j++) L.push(at(i0 + j * s)); const f = m - Math.floor(m); if (f > 0.02 && m < half) { const a = at(i0 + Math.floor(m) * s), c = at(i0 + (Math.floor(m) + 1) * s); L.push([a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f, 0]); } return L; };
+    return g >= 1 && !from ? [[...P.map((_, i) => at(i)), at(0)]] : [go(1), go(-1)];
+  }
   /* ---------- 光、火、烟、水 ---------- */
   field(id: string, o: FieldOpt = {}) {
     const k = (o.k ?? 1) * this.k;
@@ -127,7 +166,7 @@ export class Scene {
       if (!th) return;
       const p = lab.prog('prop').use(), ar = th.w / th.h;
       lab.noiseTo(p); lab.bind(p, 'uIm', 1, th.tex); lab.bind(p, 'uNo', 2, th.nrm);
-      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).v3('uL', o.light || [Math.sin(t * 0.9) * 1.6, 1.5, 2]).v3('uTone', o.tone || [1, 1, 1]).f('uSpirit', o.spirit ? 1 : 0).f('uDis', o.dis ?? 0).f('uEm', o.em ?? 0.25).f('uRim', o.rim ?? 0.6).f('uSweep', o.sweep ?? -1).f('uFl', o.flash ?? 0).f('uInk', th.ink ?? 0);
+      p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uCam', CAM).v3('cA', A).v3('cB', B).v3('cW', W).f('uT', t % 600).v3('uL', o.light || [Math.sin(t * 0.9) * 1.6, 1.5, 2]).v3('uTone', o.tone || [1, 1, 1]).f('uSpirit', o.spirit ? 1 : 0).f('uDis', o.dis ?? 0).f('uEm', o.em ?? 0.25).f('uRim', o.rim ?? 0.6).f('uSweep', o.sweep ?? -1).f('uFl', o.flash ?? 0).f('uInk', th.ink ?? 0).f('uCrop', o.crop ?? 2);
       const one = (m: M3, at: V3, size: number, pad: number, kk: number, halo: number, gh: number) => { p.v2('uZ', size * ar, size).v3('uPos', at).f('uPad', pad).f('uK', kk).f('uHalo', halo).f('uGh', gh); p.m3('uM', m); lab.square(); };
       const m = o.m || FLAT, at = o.at || [0, 0, 0];
       if (o.halo) one(m, at, o.size, 1.35, k, o.halo * (1 - 0.72 * (th.ink ?? 0)), 0);
