@@ -6,7 +6,7 @@ import { cutOf } from '../cut';
 import { blankPlan } from './page';
 import { crackle } from './arcs';
 import { slice } from './blade';
-import { sigOf, SIGS } from '../sig';
+import { sigFor, sigOf, SIGS } from '../sig';
 import { SIGPLAY } from './sigs';
 import { idleOf } from './sig-idle';
 import { beast, sky } from './figure';
@@ -17,7 +17,7 @@ import { WINDS, type Cam } from './winds';
 export type Cast = Aura & { arm?: Arm };
 /** 前面这么多用来蓄力，后面放出来 */
 export const LET = 0.32;
-export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && sigOf(x, id) === 'gaze') { /* TA 的光是冷白的，没有温度 */ if (b.day) { b.A = [0.3, 0.45, 0.72]; b.B = [0.24, 0.36, 0.62]; b.W = [0.46, 0.6, 0.84]; } else { b.A = [0.62, 0.78, 1]; b.B = [0.5, 0.63, 0.86]; b.W = [0.95, 0.975, 1]; } } else if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
+export const paintInk = (b: Scene, id: MoveId, x?: Aura) => { const m = CATALOG[id] || CATALOG.starry; if (x && id === x.main && sigFor(x) === 'gaze') { /* TA 的光是冷白的，没有温度 */ if (b.day) { b.A = [0.3, 0.45, 0.72]; b.B = [0.24, 0.36, 0.62]; b.W = [0.46, 0.6, 0.84]; } else { b.A = [0.62, 0.78, 1]; b.B = [0.5, 0.63, 0.86]; b.W = [0.95, 0.975, 1]; } } else if (x && id === x.main && x.own !== undefined) b.ink(x.own, x.own + 44, m.sat); else b.ink(m.hue, m.hue2 ?? m.hue, m.sat ?? 80); return PLAYS[id] || PLAYS.starry; };
 
 /* ---------- 平时 ---------- */
 export type IdleOpt = { k?: number; /** 画不画星座、星兽、兵器 */ figure?: boolean; /** 长出来几成 */ grown?: number; side?: [number, number, number] | null; charge?: number; /** 被按了一下，走到几成（0～1） */ poke?: number; /** 按一下的动静多大 */ punch?: number };

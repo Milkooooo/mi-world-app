@@ -3,7 +3,7 @@
 import type { Archive, Character, Row, World } from '../data/types';
 import { hueOf } from '../components/Monogram';
 import { BEASTS, CATALOG as MOVES, WEAPONS, type Aura, type MoveId } from '../fx/catalog';
-import { sigOf, SIGS } from '../fx/sig';
+import { sigFor, SIGS } from '../fx/sig';
 import { SKY_NAMES } from '../fx/stars';
 import { alike } from './kin';
 import { rowBy, rowsOf } from './lookup';
@@ -119,7 +119,7 @@ function read(c: Character): Read {
 
 /** 招式表：封面上那一样的招排最前（翻开时先亮的就是它），认出来的名字在前，主招副招补在后面，每一招都不重样 */
 function finish(x: Aura & { arm?: string }): Aura {
-  const own = sigOf(x), skills = x.arm ? [{ name: x.arm + '·' + (own ? SIGS[own].title : MOVES[x.main].label), move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
+  const own = sigFor(x), skills = x.arm ? [{ name: x.arm + '·' + (own ? SIGS[own].title : MOVES[x.main].label), move: x.main }, ...x.skills] : x.skills.slice(), had = new Set(skills.map((s) => s.move));
   for (const id of [x.main, ...x.sub]) if (!had.has(id)) { had.add(id); skills.push({ name: MOVES[id].label, move: id }); }
   const tint = own && SIGS[own].tint;
   return { ...x, ...(tint && { hue: tint[0], sat: tint[1] }), skills: skills.sort((p, q) => +(q.move === x.main) - +(p.move === x.main)).slice(0, 6) };

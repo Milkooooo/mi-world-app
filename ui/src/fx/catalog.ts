@@ -12,7 +12,7 @@ export type MoveInfo = {
   ms?: number;
 };
 /** 一张卡的特效：主招、副招，加上星座 / 星兽 / 武器这几样身份 */
-export type Aura = { main: MoveId; sub: MoveId[]; sky?: string; beast?: string; weapon?: string; /** 招式：名字 + 放哪一个特效 */ skills: { name: string; move: MoveId }[]; hue: number; /** 颜色有多浓；没写就用这一招默认的 */ sat?: number; /** 用自己的颜色，不用这一招默认的 */ own?: number; /** 攒了几片叶子（这台手机上翻开过几次） */ leaf?: number };
+export type Aura = { main: MoveId; sub: MoveId[]; sky?: string; beast?: string; weapon?: string; /** 招式：名字 + 放哪一个特效 */ skills: { name: string; move: MoveId }[]; hue: number; /** 颜色有多浓；没写就用这一招默认的 */ sat?: number; /** 用自己的颜色，不用这一招默认的 */ own?: number; /** 这回放的不是专属大招 */ plain?: boolean; /** 攒了几片叶子（这台手机上翻开过几次） */ leaf?: number };
 
 export const CATALOG: Record<MoveId, MoveInfo> = {
   bolt: { label: '雷电', hue: 252, hue2: 214, sat: 66, bits: ['bolt', 'spark'] },

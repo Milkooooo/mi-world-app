@@ -16,5 +16,9 @@ export const SIGS: Record<Sig, SigInfo> = {
   overgrow: { title: '疯长', ms: 4800, pose: 0.44, beats: [[0.07, 'tap'], [0.2, 'tick'], [0.3, 'tick'], [0.46, 'tick'], [0.5, 'tick'], [0.54, 'tick'], [0.6, 'thud']] },
 };
 const WHO: Record<string, Sig> = { 'bolt/whip': 'circuit', 'light/mace': 'gaze', 'water/trident': 'tide', 'ice/kunai': 'lattice', 'fire/guns': 'chainfire', 'metal/claw': 'forge', 'earth/disc': 'stomp', 'wind/bow': 'vacuum', 'grass/scythe': 'overgrow' };
-/** 这一招是不是专属大招（只有放自己的看家本领才算） */
-export const sigOf = (x: Pick<Aura, 'main' | 'weapon'>, move: MoveId = x.main): Sig | null => (move === x.main && WHO[x.main + '/' + x.weapon]) || null;
+/** 这个人有没有专属大招 */
+export const sigFor = (x: Pick<Aura, 'main' | 'weapon'>): Sig | null => WHO[x.main + '/' + x.weapon] || null;
+/** 这一招是不是专属大招（只有放自己的看家本领才算；plain：放的是同一种元素的别的招） */
+export const sigOf = (x: Pick<Aura, 'main' | 'weapon' | 'plain'>, move: MoveId = x.main): Sig | null => (move === x.main && !x.plain && sigFor(x)) || null;
+/** 照招名认：TA 会好几招同一种元素的，只有写着大招名字的那一招才是 */
+export const asNamed = <A extends Aura>(x: A, name?: string): A => { const s = name && sigFor(x); return s && !name.endsWith(SIGS[s].title) && x.skills.some((k) => k.name.endsWith(SIGS[s].title)) ? { ...x, plain: true } : x; };

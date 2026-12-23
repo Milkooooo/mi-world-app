@@ -21,6 +21,8 @@ export type Held = {
   depth?: number;
   /** 封面。没有封面的是一颗球：档案从球心透出来 */
   face?: () => HTMLElement;
+  /** 卡面用的那张图（已经读好了的话），和它整张铺在屏幕的哪儿 */
+  art?: () => { img: HTMLImageElement; at: [x: number, y: number, w: number, h: number] } | null;
   /** 从哪边翻开：左边（卡、书）还是上边（票根） */
   hinge?: 'left' | 'top';
 };

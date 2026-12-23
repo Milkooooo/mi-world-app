@@ -2,11 +2,15 @@
 // 有了它，招式才能真的动到页面：水漫进来字会晃，冰能把框冻住，框能被掀起来、拆开、再装回去。
 // 只读不改：真页面一根指头也不碰。画得不全也不要紧，开头和结尾都是淡进淡出地换过来。
 import { topModal } from '../motion/modals';
+import type { Held } from '../motion/unfold';
 
 export type Box = [x: number, y: number, w: number, h: number, r: number];
 /** 后台那边要用的几何：都是屏幕像素。blocks 最外层的一块块（互不重叠），inner 嵌在里面的小框，lines 一行行字，hero 人物大图（face 是整张图铺在哪儿，有一部分露在外面） */
 export type Plan = { w: number; h: number; blocks: Box[]; inner: Box[]; lines: Box[]; hero: Box | null; face?: [number, number, number, number]; bg: string; ink: string };
 export type Rub = { plan: Plan; pic: ImageBitmap; map: ImageBitmap };
+
+/** 纵览的画布：会自己当场再画一帧，也说得出手里那张卡在哪儿 */
+export type Backdrop = HTMLCanvasElement & { mi?: { still(): void; held(): Held | null } };
 
 type C2 = OffscreenCanvasRenderingContext2D;
 type R4 = { l: number; t: number; r: number; b: number };
@@ -100,6 +104,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
     }
   }
   const loose: Box[] = [];
+  let hand = null as Held | null;
   let fading = false;
   const gradientOf = (cs: CSSStyleDeclaration) => { const k = cs.maskImage || cs.webkitMaskImage; return k && /^linear-gradient/.test(k) && split(k).length === 1 ? k : ''; };
   /** 输入框、下拉框里的字不在页面里，得自己写上去 */
@@ -130,6 +135,8 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
   function pic(el: HTMLImageElement | HTMLCanvasElement, cs: CSSStyleDeclaration, r: DOMRect, rad: number) {
     const im = el instanceof HTMLImageElement, iw = im ? el.naturalWidth : el.width, ih = im ? el.naturalHeight : el.height;
     if (!iw || !ih || (im && !/^(data|blob):/.test(el.currentSrc || el.src) && new URL(el.src, location.href).origin !== location.origin)) return;
+    const live = (el as Backdrop).mi;
+    if (live) { live.still(); hand = live.held(); }
     g.save(); path(g, r.left, r.top, r.width, r.height, rad); g.clip();
     const fit = im ? cs.objectFit : 'fill', z = parseFloat(cs.scale) || 1, [px, py] = cs.objectPosition.split(' ').map((v) => (v.endsWith('%') ? parseFloat(v) / 100 : 0.5));
     // getBoundingClientRect 已经算上了放大，照片本来就比框大
@@ -138,11 +145,19 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
     try { if (fit === 'fill') g.drawImage(el, r.left, r.top, r.width, r.height); else g.drawImage(el, r.left + (r.width - iw * k) * px, r.top + (r.height - ih * k) * py, iw * k, ih * k); } catch { /* 这张画不了就空着 */ }
     g.restore();
   }
+  /** 卡牌背过去的那一面：现在看不见，不用画 */
+  function turned(el: Element, cs: CSSStyleDeclaration) {
+    if (cs.backfaceVisibility !== 'hidden') return false;
+    const own = (c: CSSStyleDeclaration) => { const M = new DOMMatrix(c.transform === 'none' ? '' : c.transform), r = /^(?:y|0 1 0) (-?[\d.]+)deg$/.exec(c.rotate); return r ? new DOMMatrix().rotateAxisAngleSelf(0, 1, 0, Number(r[1])).multiplySelf(M) : M; };
+    let M = own(cs), p = el.parentElement;
+    for (; p; p = p.parentElement) { const c = getComputedStyle(p); if (c.transformStyle !== 'preserve-3d') break; M = own(c).multiply(M); }
+    return M.m33 < 0;
+  }
   /** 一个元素连同它里面的。cover：上面压着的弹层，整个被盖住的就不用画了 */
   function walk(el: Element, clip: R4, boxed: boolean, cover: R4 | null) {
     if (el.tagName === 'DIALOG' && el !== top_ || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('cast-all') || el.classList.contains('entrance') || performance.now() - t0 > MAX_MS) return;
     const cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0' || cs.contentVisibility === 'hidden') return;
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0' || cs.contentVisibility === 'hidden' || turned(el, cs)) return;
     const r = el.getBoundingClientRect(), loud = cs.display !== 'contents' && (r.width > 0 || r.height > 0);
     if (loud) { if (r.bottom < clip.t || r.top > clip.b || r.right < clip.l || r.left > clip.r) return; if (cover && r.left >= cover.l && r.right <= cover.r && r.top >= cover.t && r.bottom <= cover.b) return; }
     const mask = loud && r.height > 60 ? gradientOf(cs) : '';
@@ -162,7 +177,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
         if (img && !/no-repeat/.test(cs.backgroundRepeat)) for (const one of split(cs.backgroundImage).reverse()) { const f = gradient(g, one, r.left, r.top, r.width, r.height); if (f && cs.webkitBackgroundClip !== 'text') { g.fillStyle = f; g.fill(); } }
         if (edge) { if (bw && bb && bl && br) { path(g, r.left + bw / 2, r.top + bw / 2, r.width - bw, r.height - bw, R - bw / 2); g.strokeStyle = cs.borderTopColor; g.lineWidth = bw; g.stroke(); } else { if (bw) { g.fillStyle = cs.borderTopColor; g.fillRect(r.left, r.top, r.width, bw); } if (bb) { g.fillStyle = cs.borderBottomColor; g.fillRect(r.left, r.bottom - bb, r.width, bb); } } }
         const v = meet({ l: r.left, t: r.top, r: r.right, b: r.bottom }, clip), vw = v.r - v.l, vh = v.b - v.t;
-        if (vw >= 34 && vh >= 20 && r.width * r.height < W * H * 0.5 && vh > Math.min(r.height * 0.3, 90) && !/poster|fx/.test(el.className) && (paint || edge)) {
+        if (vw >= 34 && vh >= 20 && r.width * r.height < W * H * 0.5 && vh > Math.min(r.height * 0.3, 90) && !/poster|fx|cs-under|blankback/.test(el.className) && (paint || edge)) {
           const B: Box = [v.l, v.t, vw, vh, Math.min(R, vw / 2, vh / 2)];
           if (!boxed && blocks.length < 26) { blocks.push(B); mine = true; path(m, B[0], B[1], B[2], B[3], B[4]); m.fillStyle = '#700'; m.fill(); } else if (inner.length < 40) inner.push(B);
           path(m, B[0] + 0.75, B[1] + 0.75, B[2] - 1.5, B[3] - 1.5, B[4]); m.strokeStyle = boxed ? '#007' : '#00f'; m.lineWidth = 1.5; m.stroke();
@@ -171,7 +186,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
       if (el instanceof HTMLImageElement || el instanceof HTMLCanvasElement) pic(el, cs, r, R);
       else if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) { if (!/checkbox|radio|range|file|color/.test(el.type)) field(el, cs, r); g.globalAlpha = m.globalAlpha = a0; return; }
       else if (el.tagName === 'svg') { icon(el as unknown as SVGSVGElement, cs, r); g.globalAlpha = m.globalAlpha = a0; return; }
-      if (el.classList.contains('poster') && !hero) { const v = meet({ l: r.left, t: r.top, r: r.right, b: r.bottom }, clip); if (!empty(v)) hero = [v.l, v.t, v.r - v.l, v.b - v.t, 0]; }
+      if (/(^| )(poster|cs-front)( |$)/.test(String((el as HTMLElement).className)) && !hero) { const v = meet({ l: r.left, t: r.top, r: r.right, b: r.bottom }, clip); const i = el.classList.contains('poster') ? 0 : 5; /* 鉴赏里的卡：里圈站人，外圈照样是个能掀能亮的框 */ if (!empty(v)) hero = [v.l + i, v.t + i, v.r - v.l - i * 2, v.b - v.t - i * 2, 0]; }
     }
     const cut = cs.overflowX !== 'visible' && loud, next = cut ? meet(clip, { l: r.left, t: r.top, r: r.right, b: r.bottom }) : clip;
     if (cut) { if (empty(next)) { g.globalAlpha = m.globalAlpha = a0; return; } for (const c of [g, m]) { c.save(); path(c, r.left, r.top, r.width, r.height, R); c.clip(); } }
@@ -189,6 +204,12 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
     m.globalCompositeOperation = 'source-over'; m.fillStyle = '#000'; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'lighter';
     const back = getComputedStyle(top_, '::backdrop').backgroundColor; g.globalAlpha = 1; if (!clear(back)) { g.fillStyle = back; g.fillRect(0, 0, W, H); }
     walk(top_, full, false, null);
+  }
+  // 纵览里手里拿着的卡画在画布里，页面上找不到它：自己报上来
+  if (hand?.face && !hero) {
+    const k = hand, B: Box = [k.x - k.w / 2, k.y - k.h / 2, k.w, k.h, k.round ?? 14];
+    blocks.push(B); path(m, ...B); m.fillStyle = '#700'; m.fill(); path(m, B[0] + 0.75, B[1] + 0.75, B[2] - 1.5, B[3] - 1.5, B[4]); m.strokeStyle = '#00f'; m.lineWidth = 1.5; m.stroke();
+    hero = [B[0] + 5, B[1] + 5, B[2] - 10, B[3] - 10, 0];
   }
   // 没有框的字：挨着的几行归成一块，也能一起被掀起来
   loose.sort((a, b) => a[1] - b[1]);

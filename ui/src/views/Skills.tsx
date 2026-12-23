@@ -10,9 +10,9 @@ import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId } from '../fx/catalog';
 import { cardIndex } from '../lib/indexes';
 import { cutOf } from '../fx/cut';
-import { castOn, dragOn, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
-import { rubbed } from '../fx/rub';
-import { sigOf, SIGS } from '../fx/sig';
+import { castOn, dragOn, litAs, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
+import { rubbed, type Backdrop } from '../fx/rub';
+import { asNamed, sigFor, sigOf, SIGS } from '../fx/sig';
 import { splitPage } from '../motion/split';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
@@ -76,7 +76,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
   const aura = useAura(table, id), full = useMi((s) => s.fxLevel === 'full'), box = useRef<HTMLElement>(null), on = !!aura && full, [tip, setTip] = useState(false);
   useEffect(() => {
     const el = box.current, d = el?.closest('dialog');
-    if (on && sigOf(aura) === 'overgrow') sprout(id);
+    if (on && sigFor(aura) === 'overgrow') sprout(id);
     if (!on || !el || !d || !moving()) return;
     let stop: (() => void) | null = null, bye: Animation | null = null;
     const end = () => { stop?.(); stop = null; el.replaceChildren(); delete el.dataset.on; };
@@ -89,7 +89,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
       if (w < 50 || h < 50) return;
       el.replaceChildren(cv);
       let went = false;
-      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura, move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(118, h * 0.3), Math.min(w * 0.33, 134)], pic: litBy(el, d.querySelector<HTMLImageElement>('.poster img'), cardIndex(useMi.getState().archive).cover.get(id) || '', [104, 196]) }, false, (m) => {
+      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura: asNamed(aura, aura.skills[0]?.name), move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(118, h * 0.3), Math.min(w * 0.33, 134)], pic: litBy(el, d.querySelector<HTMLImageElement>('.poster img'), cardIndex(useMi.getState().archive).cover.get(id) || '', [104, 196]) }, false, (m) => {
         if (m === 'go') { went = true; el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
         end();
         if (!went) return pokePoster(d); // 颜料实在没调好：至少让海报自己亮一下
@@ -127,7 +127,7 @@ function Cast({ x }: { x: Casting }) {
   const a = useMi((s) => s.archive), picks = useMi((s) => s.fx), row = rowBy(a, x.table, x.id);
   const box = useRef<HTMLDivElement>(null), cv = useRef<HTMLCanvasElement>(null), [go, setGo] = useState(false), info = CATALOG[x.move];
   // 自己选了“不要特效”也还能在挑特效的面板里试放
-  const aura = useMemo<Aura>(() => wornBy(a, x.table, x.id, picks) || { main: x.move, sub: [], skills: [], hue: info.hue }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const aura = useMemo<Aura>(() => asNamed(wornBy(a, x.table, x.id, picks) || { main: x.move, sub: [], skills: [], hue: info.hue }, x.name), []); // eslint-disable-line react-hooks/exhaustive-deps
   /** 专属大招：冲着眼前这一页来，手指划过去还能搭把手 */
   const sig = onGpu() ? sigOf(aura, x.move) : null, own = sig && SIGS[sig];
   const ms = own ? own.ms : castMs(x.move), [name, also] = splitName(row ? titleOf(row) : ''), said = x.name || info.label;
@@ -138,13 +138,15 @@ function Cast({ x }: { x: Casting }) {
     const still = !moving(), slit = still || !onGpu() || sig ? null : cutOf(aura, x.move), now = performance.now(), d = document.querySelector<HTMLDialogElement>('dialog.record[open]');
     chain.n = chain.id === x.id && now - chain.at < 8000 ? chain.n + 1 : 1; chain.id = x.id; chain.at = now + ms;
     const beat = sig === 'stomp' ? rhythm() : undefined;
-    // 先把眼前这一页拓下来，再盖上去。纵览和鉴赏里是立体的画面，拓不了，用几块空框代替
-    const page = sig && !document.querySelector('.space, .cs-table') ? rubbed() : null, art = sig && page && d && d.scrollTop < 60 ? d.querySelector<HTMLImageElement>('.poster img') : null;
+    // 先把眼前这一页拓下来，再盖上去。拓不下来的话，用几块空框代替
+    const page = sig ? rubbed() : null;
+    // 主人的图在哪儿：特效站到人的身后去
+    const art = !sig || !page ? null : document.querySelector<HTMLImageElement>(`.cardstage[open] .cs-card[data-who="${CSS.escape(x.id)}"] .cs-art img`) || (d && d.scrollTop < 60 ? d.querySelector<HTMLImageElement>('.poster img') : null), hand = sig && page && !art && !topModal() ? document.querySelector<Backdrop>('.space > canvas')?.mi?.held()?.art?.() : null, mine = art || hand ? cardIndex(useMi.getState().archive).cover.get(x.id) || '' : '';
     try { el.showPopover?.(); } catch { /* 老浏览器：普通浮层 */ }
     let mend: (() => void) | null = null;
     if (slit) el.dataset.slit = '';
     const foot = art ? art.getBoundingClientRect().bottom : 0;
-    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: chain.n, beat, pic: art ? litOnScreen(art, cardIndex(useMi.getState().archive).cover.get(x.id) || '', [foot - 70, foot]) : undefined }, still, (m) => {
+    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: chain.n, beat, pic: art ? litOnScreen(art, mine, [foot - 70, foot]) : hand ? litAs(hand.img, mine, hand.at) : undefined }, still, (m) => {
       if (m === 'end') return shut();
       setGo(true);
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }
@@ -172,7 +174,7 @@ function Cast({ x }: { x: Casting }) {
     return () => { stop(); mend?.(); timers.forEach(clearTimeout); document.removeEventListener('click', skip, true); document.removeEventListener('keydown', skip, true); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const n = [...said].length, hue = own?.tint || [info.hue, info.sat ?? 80];
+  const n = [...said].length, hue = (x.move === aura.main && aura.sat !== undefined && [aura.hue, aura.sat]) || [info.hue, info.sat ?? 80];
   return (
     <div ref={box} className={'cast-all' + (go ? ' go' : '')} popover="manual" data-cast={x.move} data-sig={sig || undefined} style={{ ['--ms' as string]: ms + 'ms', ['--h' as string]: hue[0], ['--s' as string]: hue[1] + '%', ['--n' as string]: Math.max(4, n) }} role="status" aria-label={`${name}：${said}`}>
       <canvas ref={cv} aria-hidden="true" />

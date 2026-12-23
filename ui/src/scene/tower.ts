@@ -14,6 +14,7 @@ import { clamp } from '../motion/spring';
 import { motionLevel } from '../motion/level';
 import { add, dotCloud, frame4, hsl, makeMesh, makeProg, mixM, mulS, NOISE, norm, putPrint, QUAD, rng, type V3 } from './gl';
 import { board, face } from './paint';
+import { fit as place } from '../lib/frame';
 import { press, printer, toCanvas, type Print } from './press';
 import { useMi } from '../store';
 import { ease, type Host, type Label, type Scene, type Stage } from './stage';
@@ -115,6 +116,15 @@ export function tower(st: Stage, host: Host, a: Archive, pid: string, id?: strin
   let gone = false;
   /** 每张卡现在画的是哪张图、怎么取景 */
   const drawn = new Map<number, string>();
+  /** 手里这张卡面上的图：放招时特效要站到人身后去，得知道人在图里的哪儿 */
+  let art: HTMLImageElement | null = null, artId = '';
+  const artOf = (i: number) => {
+    const id = list[i].c.id, src = pics.get(id);
+    if (src && artId !== id + src) { artId = id + src; art = new Image(); art.src = src; }
+    if (!src || !palm || !art?.complete || !art.naturalWidth) return null;
+    const f = place(idx.frame.get(id), W / H), h = (palm.w * H) / W, k = Math.max(palm.w / art.naturalWidth, h / art.naturalHeight) * f.z, w1 = art.naturalWidth * k, h1 = art.naturalHeight * k;
+    return { img: art, at: [palm.x - palm.w / 2 + (palm.w - w1) * f.x, palm.y - h / 2 + (h - h1) * f.y, w1, h1] as [number, number, number, number] };
+  };
   const markOf = (id: string) => idx.cover.get(id) + JSON.stringify(idx.frame.get(id) || 0);
   const watch = (which: number[]) => {
     const byCover = new Map<string, number[]>(); // 联动卡和本尊会用同一张图：一张图可能要发给好几个人
@@ -437,7 +447,8 @@ c=far1(c*uDim,w);o=vec4(c*uFade,1.);}`);
     held(i) {
       if (on < 0 || list[on].c.id !== i || !palm) return null;
       const x = list[on];
-      return { ...palm, h: (palm.w * H) / W, round: palm.w * 0.05, hue: x.part.hue, depth: st.h / 2 / st.tan, face: () => { const b = big.find((q) => q.i === on); if (b?.p) return toCanvas(b.p); const [c, g] = board(...BIG); face(g, ...BIG, cardOf(x)); return c; } };
+      artOf(on); // 先读好，等会儿放招要用
+      return { ...palm, h: (palm.w * H) / W, round: palm.w * 0.05, hue: x.part.hue, depth: st.h / 2 / st.tan, art: () => artOf(on), face: () => { const b = big.find((q) => q.i === on); if (b?.p) return toCanvas(b.p); const [c, g] = board(...BIG); face(g, ...BIG, cardOf(x)); return c; } };
     },
     lend(v) { if (!v) going = false; if (lent && !v) { ring = 0.5; swing = 0.35; if (on >= 0 && full()) st.burst(add(st.eye, add(mulS(st.F, 2.6), mulS(st.U, 2.6 * st.tan * 0.2))), GOLD, 0.8); setArm(0); } lent = v; },
     near(i) { const at = list.findIndex((x) => x.c.id === i); return at < 0 ? null : { prev: list[at - 1]?.c.id, next: list[at + 1]?.c.id, at, total: n }; },

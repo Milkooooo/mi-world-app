@@ -1,6 +1,7 @@
 // 纵览模式：和平时的“档案模式”并排的另一种看法。底部五个栏目各有一个三维场景：
 // 书房 = 宇宙，世界 = 星系，时间线 = 时光隧道，人物 = 卡牌塔，档案馆 = 图书馆。
 // 这里只管外面这一圈：标题、切换、信息卡、返回；画面都在各自的场景文件里。
+import type { Backdrop } from '../fx/rub';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Fx } from '../components/Fx';
@@ -90,6 +91,8 @@ function Space({ view }: { view: View }) {
     try { st = new Stage(canvas.current!, tags.current!, () => { closeOverview(); notify('画面被系统收走了，再点一次「纵览」就回来', 'info'); }, () => { closeOverview(); notify('这个画面在这台手机上没画出来，先用档案模式吧', 'bad'); }); }
     catch (e) { closeOverview(); notify((e as Error).message + '，先用档案模式吧', 'bad'); return; }
     stage.current = st;
+    // 放大招时要把眼前这一幕拓下来：画面自己不留底，得当场再画一帧
+    (canvas.current as Backdrop).mi = { still: () => st.still(), held: () => { const x = live.current.pick; return (x && st.scene?.held?.(x.id)) || null; } };
     st.onHold = (on) => space.current?.toggleAttribute('data-hold', on);
     (window as unknown as { __miScene?: unknown }).__miScene = { probe: () => ({ ...st.scene?.probe?.(), fade: st.fade, frames: st.frames, w: st.w, h: st.h }), stage: st };
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]'), root = document.documentElement;

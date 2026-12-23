@@ -167,6 +167,8 @@ export class Stage {
     // 半路画不下去了：停笔、说一声，别留一块黑屏在那儿
     try { this.render(now); } catch (e) { this.paused.add('broken'); console.error(e); this.onFail(e as Error); }
   };
+  /** 现在就画一帧，趁它还在画布上，好让别人照着抄一张 */
+  still() { cancelAnimationFrame(this.raf); this.raf = 0; try { this.render(performance.now()); } catch { /* 抄不到就算了 */ } if (this.paused.size) { cancelAnimationFrame(this.raf); this.raf = 0; } }
   private render(now: number) {
     const gap = this.last ? now - this.last : 16;
     this.last = now;

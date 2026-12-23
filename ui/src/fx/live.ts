@@ -101,7 +101,11 @@ function litAt(img: HTMLImageElement, id: string, x0: number, y0: number, w: num
   if (w < 20 || h < 20) return undefined;
   const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * z, W = img.naturalWidth * k, H = img.naturalHeight * k;
   // 先铺满再从对齐的那一点放大，两步合起来还是同一个对齐比例
-  const x = x0 + (w - W) * px, y = y0 + (h - H) * py;
+  return lend(img, id, x0 + (w - W) * px, y0 + (h - H) * py, W, H, foot);
+}
+/** 整张图铺在哪儿已经知道了（纵览里手里那张卡） */
+export const litAs = (img: HTMLImageElement, id: string, at: [number, number, number, number]) => (gpu && id && lab() ? lend(img, id, ...at) : undefined);
+function lend(img: HTMLImageElement, id: string, x: number, y: number, W: number, H: number, foot?: [number, number]): PicOn {
   if (!lent.has(id)) { lent.add(id); if (lent.size > 40) lent.delete(lent.values().next().value!); createImageBitmap(img).then((b) => say({ k: 'pic', id, pic: b }, [b]), () => lent.delete(id)); }
   return { id, map: [1 / W, 1 / H, -x / W, -y / H], foot };
 }
