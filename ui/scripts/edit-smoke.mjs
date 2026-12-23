@@ -10,8 +10,8 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space', 'unfold', 'gl', 'kin'];
-const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'kin'].includes(PART); // 这几段共用一套假数据
+const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'kin'], GPU = PART === 'gl' || PART === 'sig';
+const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -73,8 +73,9 @@ if (PART === 'cards' || PART === 'things' || NEWER) {
 if (PART === 'kin') { // 同一个人在另外两个故事里也有卡：一张一模一样的名字，一张名字后面带着“（某某世界）”
   DB.characters.push({ ...DB.characters[0], id: 'k1', project_id: 'p2', role_label: '联动客人' }, { ...DB.characters[0], id: 'k2', project_id: 'p3', canonical_name: '角色01（长夜）', display_name: '角色01（长夜）', role_label: '另一个世界' });
 }
-if (PART === 'fx' || PART === 'gl') { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
+if (PART === 'fx' || GPU) { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
   Object.assign(DB.characters[0], { role_label: '天蝎座守门人', abilities: '绝技：赤潮一击（Red Tide）、霜环（Frost Ring）。用毒针刺中要害。' });
+  if (PART === 'sig') Object.assign(DB.characters[3], { role_label: '雷系术士', abilities: '操控雷电。绝招：落雷（Thunderfall）。', profile_facets: { ...DB.characters[3].profile_facets, 专属武器: '长鞭' } }); // 元素和兵器都对得上：有专属大招
   Object.assign(DB.characters[1], { role_label: '金系元素使／黑客', abilities: '金元素：操控金属。擅长电脑技术、破解密码。' });
   DB.relationship_stage_history = ['初识', '第一次争吵', '和解', '心动', '告白'].map((stage_name, i) => ({ id: 'h' + i, relationship_id: 'r1', story_order: i + 1, stage_name, stage_detail: '这一步的经过 ' + (i + 1), emotional_change: '心情 ' + (i + 1), active: i === 2 }));
 }
@@ -105,7 +106,7 @@ const served = new Map();
 const audit = (table, row, was) => { revision++; DB.change_log.unshift({ id: 'cl' + revision, revision, table_name: table, row_id: row.id, action_label: was ? '修改' : '新增', summary: table, created_at: new Date().toISOString() }); };
 
 const results = [];
-const check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(extra)]); };
+const T0 = Date.now(), check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(extra)]); if (process.env.TIMES) console.error(((Date.now() - T0) / 1000).toFixed(1), ok ? '✓' : '✗', name); }; // TIMES=1：边跑边报用了多久
 const json = (r, status, body) => r.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
 const matches = (rows, params) => {
   for (const [k, v] of params) {
@@ -208,10 +209,10 @@ else await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () =
 
 if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(new EventTarget(), { type: 'wifi' }); window.__net = net; Object.defineProperty(navigator, 'connection', { get: () => net }); });
 
-if (PART === 'gl') await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
+if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__said = []; const post = Worker.prototype.postMessage;
-  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast)$/.test(m.k)) window.__said.push({ k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush }); return post.call(this, m, ...rest); };
+  Worker.prototype.postMessage = function (m, ...rest) { if (m && /^(arm|pic|put|poke|move|touch|cast|drag)$/.test(m.k)) window.__said.push({ page: m.page?.plan && { blocks: m.page.plan.blocks, hero: m.page.plan.hero, lines: m.page.plan.lines.length, ok: !!(m.page.pic?.width && m.page.map?.width) }, combo: m.show?.combo, k: m.k, id: m.id, kind: m.kind, pic: !!m.pic, on: m.look?.pic?.id, map: m.look?.pic?.map, hush: !!m.hush }); return post.call(this, m, ...rest); };
 });
 if (PART === 'fx') await ctx.addInitScript(() => { window.__launched = 0; new MutationObserver(() => { if (document.querySelector('.launch') && !window.__launched) window.__launched = 1; }).observe(document, { childList: true, subtree: true }); });
 const page = await ctx.newPage();
@@ -288,7 +289,7 @@ if (NEWER) { // 换封面要有图可换：画几张假的人像，脸都在上�
   });
   if (PART === 'kin') { DB.character_reference_images.find((x) => x.id === 'im3').world_id = 'w1'; Object.assign(DB.character_reference_images.find((x) => x.id === 'im5'), { character_id: 'k2' }); } // 礼服那张只属于世界线 1；另一个世界的 TA 自己有一张
 }
-if (PART === 'gl') { // 一张假的武器图：白底上一把长柄剑
+if (GPU) { // 一张假的武器图：白底上一把长柄剑
   const full = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 500; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 500, 900); g.fillStyle = '#6b4a2c'; g.fillRect(238, 260, 24, 600); g.fillStyle = '#8fa3b8'; g.beginPath(); g.moveTo(250, 40); g.lineTo(300, 230); g.lineTo(250, 290); g.lineTo(200, 230); g.fill(); g.fillStyle = '#b3282d'; g.fillRect(214, 286, 72, 30); return c.toDataURL('image/png'); });
   const storage_path = `${USER.id}/c02/arm.png`;
   objects.set('character-references/' + storage_path, { type: 'image/png', body: Buffer.from(full.split(',')[1], 'base64') });
@@ -1030,6 +1031,7 @@ await settle(700);
 await tapScene(); await settle(900);
 check('点一张卡，飞到眼前', !!(await sc()).on && /角色|客人|奥托/.test(await card()), await card());
 check('手里这张身后亮起 TA 的特效', await until(() => document.querySelector('.space > .fx-held canvas.up'), null, 9000));
+check('放大招要拓的画面，画布能当场再画一帧，也说得出手里那张卡在哪儿', await page.evaluate(() => { const c = document.querySelector('.space > canvas'), t = document.createElement('canvas'); t.width = t.height = 40; const g = t.getContext('2d'); c.mi.still(); g.drawImage(c, 0, 0, 40, 40); const d = g.getImageData(0, 0, 40, 40).data, h = c.mi.held(); let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, d[i] + d[i + 1] + d[i + 2]); return m > 200 && h && h.w > 100 && h.h > h.w && h.x > 60 && h.x < innerWidth - 60; }));
 await page.click('.sc-cast'); check('在纵览里也能放一招，放完还在原地', (await until(() => document.querySelector('.cast-all.go'))) && (await until(() => !document.querySelector('.cast-all'), null, 9000)) && !!(await sc()).on);
 await shot('m9-4-tower');
 await page.evaluate(() => window.__miScene.stage.scene.focus(null)); await page.evaluate(() => { const st = window.__miScene.stage.scene; st.jump(0); }); await settle(300);
@@ -1726,11 +1728,43 @@ await page.click('.top [aria-label*="设置"]'); await page.waitForSelector('#mi
 await settle(1400); await page.evaluate(() => { window.__said.length = 0; }); await settle(4500);
 check('选了“安静点”就不自己放了', !(await said('poke')).length && (await lit('.page.active [data-char="c01"] .fx')), (await said('poke')).length);
 };
+/* ---------- 专属大招：冲着眼前这一页来的 ---------- */
+PARTS.sig = async () => {
+const said = (k) => page.evaluate((k) => window.__said.filter((m) => m.k === k), k);
+const casting = () => page.evaluate(() => !!document.querySelector('.cast-all'));
+const tap = async () => { const [x, y] = await page.evaluate(() => { const d = document.querySelector('dialog.record[open]').getBoundingClientRect(); return [d.left + d.width * 0.55, d.top + 40]; }); await page.touchscreen.tap(x, y); };
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('#peoplePage select', 'p1');
+check('走的是显卡那套', await until(() => document.documentElement.dataset.miFx === 'gl', null, 15000));
+await page.click('.page.active [data-char="c04"]'); await page.waitForSelector('dialog.record[open] .skill');
+check('专属大招有自己的招名', /长鞭·合闸/.test((await texts('dialog.record .skill')).join()) && /落雷/.test((await texts('dialog.record .skill')).join()), (await texts('dialog.record .skill')).join());
+await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await settle(500);
+// 点一下换一招：轮到另一招时先让它过去，再点
+const skip = async () => { await settle(420); await page.touchscreen.tap(200, 600); return until(() => !document.querySelector('.cast-all'), null, 1500); };
+const sigGo = async (press) => { for (let i = 0; i < 5; i++) { await press(); if (!(await until(() => document.querySelector('.cast-all.go'), null, 20000))) continue; if (await page.evaluate(() => document.querySelector('.cast-all')?.dataset.sig === 'circuit')) return true; await skip(); } return false; };
+check('点海报，放的是专属大招', await sigGo(tap));
+const sent = async () => (await said('cast')).at(-1);
+check('把眼前这一页拓下来交给显卡了：有框、有字、有海报', await until(() => { const p = window.__said.filter((m) => m.k === 'cast').at(-1)?.page; return p && p.ok && p.blocks.length >= 3 && p.lines > 5 && p.hero; }), JSON.stringify(await sent()).slice(0, 300));
+const mark = await page.evaluate(() => { const m = document.querySelector('.cast-mark'), L = [...m.querySelectorAll('strong span')].map((e) => { return [e.offsetTop, e.offsetTop + e.offsetHeight, m.getBoundingClientRect().right]; }); return { say: m.querySelector('strong').textContent, L, ok: L.length === 2 && L[1][0] >= L[0][1] - 1 && L.every((r) => r[2] <= innerWidth) }; });
+check('招名竖着写在边上，字不叠、不出屏', mark.say === '合闸' && mark.ok, JSON.stringify(mark));
+await shot('m14-6-sig');
+if (!(await casting())) await sigGo(tap);
+await touch('touchStart', 120, 500); for (let i = 1; i <= 8; i++) await touch('touchMove', 120 + i * 16, 500 + i * 6); await touch('touchEnd');
+check('手指划过去是搭把手，不会把招划没', (await until(() => window.__said.filter((m) => m.k === 'drag').length >= 3, null, 3000)) && !!(await page.evaluate(() => window.__said.filter((m) => m.k === 'cast').length)));
+await until(() => !document.querySelector('.cast-all'), null, 15000); await calm();
+check('放完，档案原样还在', (await dialogs()) === 1 && !(await casting()));
+await sigGo(tap); check('点一下就跳过', (await skip()) && (await dialogs()) === 1);
+await sigGo(tap); check('连着放，算得出是第几次', (await sent()).combo >= 2, JSON.stringify((await said('cast')).map((m) => m.combo)));
+await skip();
+await page.click('dialog.record .rhead-face'); await page.waitForSelector('.cs-table .cs-card[data-who="c04"]'); await settle(900);
+check('拿在手里鉴赏时放，折腾的是手里这张卡', (await sigGo(() => page.click('.cs-cast'))) && await page.evaluate(() => { const p = window.__said.filter((m) => m.k === 'cast').at(-1).page, r = document.querySelector('.cs-card[data-who="c04"] .cs-front').getBoundingClientRect(); return p?.ok && p.hero && Math.abs(p.hero[0] - r.left) < 12 && Math.abs(p.hero[2] - r.width) < 24; }), JSON.stringify(await sent()).slice(0, 300));
+await shot('m14-7-deck'); await skip();
+await back(); await settle(500); await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
+};
 
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ')); await shot('m4-crash-' + PART); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ gl: '显卡特效', sig: '专属大招', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

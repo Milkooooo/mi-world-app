@@ -11,7 +11,7 @@ import { rolldown } from 'rolldown';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-shader-')), entry = '\0shader-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; window.fx = { matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
+const bundle = await rolldown({ input: entry, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; window.fx = { SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
 const file = path.join(tmp, 'fx.js');
 await bundle.write({ file, format: 'iife' });
 
@@ -43,8 +43,8 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
     return set.call(this, s, code.slice(0, k) + head + code.slice(k));
   };
 };
-const draw = ({ from, step, few }) => {
-  const { Lab, Scene, castScene, idleScene, castMs, CATALOG } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
+const draw = ({ from, step, few, pairs = [], RUB = 0 }) => {
+  const { Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
   const H = lab.buf('main', 60, 132), a = new Float32Array(H.w * H.h * 4);
   let layers = 0, lit = 0;
   const run = (tag) => {
@@ -66,6 +66,19 @@ const draw = ({ from, step, few }) => {
     for (const p of [0.06, 0.22, 0.34, 0.5, 0.7, 0.9]) { s.begin(412, 915, (p * castMs(id)) / 1000 + 5, 0.37); castScene(s, who, id, p); run(name + '·放招'); }
     for (const q of [-1, 0.12, 0.45, 0.8]) { s.begin(412, 260, 31.7 + q, 0.37); idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: Math.max(0, q), poke: q }); run(name + '·平时'); }
   });
+  // 专属大招：冲着页面来的。给它一张空框的页面去折腾，手指再划一道；平时的样子也过一遍
+  [...pairs, ['void', 'sword']].filter((_, i) => !few && i % step === from).forEach(([id, weapon]) => {
+    const who = { main: id, sub: [], skills: [], hue: 0, weapon, arm: { kind: weapon }, leaf: 30 }, sig = sigFor(who), plan = blankPlan(412, 915);
+    if (sig) {
+      const b = blankPics(plan); lab.givePage(b.pic, b.map); lab.giveRub(new Uint8Array(RUB).fill(120));
+      for (const combo of [1, 3]) for (let p = 0.03; p < 1; p += combo > 1 ? 0.12 : 0.055) {
+        s.begin(412, 915, 5 + p * 4, 0.37); s.plan = plan; s.fake = false; s.combo = combo; s.beat = [0, 0.3, 0.5, 1]; s.touch = [{ x: 0.2, y: -0.3, s: 0.1 }, { x: 0.3, y: -0.35, s: 0.4 }];
+        castScene(s, who, id, p, { ms: SIGS[sig].ms }); run(SIGS[sig].title + '·放招');
+      }
+      lab.givePage(null); s.plan = null;
+    }
+    for (const [w, h] of [[412, 260], [180, 260], [390, 118]]) for (const t of [3.1, 5.6, 6.9, 31.7]) { s.begin(w, h, t, 0.37); s.day = t > 6; s.touch = t > 5 ? [{ x: 0, y: 0, s: 0.2 }] : []; idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: t > 6 ? 0.4 : -1 }); run((sig ? SIGS[sig].title : '剑') + '·平时'); }
+  });
   // 拿真兵器的那几招：一把护手上带星芒的剑（切开屏幕）、一条鞭子
   if (from === 0 && !few) {
     const c = new OffscreenCanvas(220, 560).getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 220, 560); c.fillStyle = '#786896';
@@ -81,8 +94,8 @@ const draw = ({ from, step, few }) => {
   return { layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
-const last = () => {
-  const { Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = [];
+const last = ({ pairs }) => {
+  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = [];
   const g = new OffscreenCanvas(112, 160).getContext('2d'); g.fillStyle = '#7a86c8'; g.fillRect(0, 0, 112, 160); g.fillStyle = '#e8c9b0'; g.beginPath(); g.arc(56, 60, 26, 0, 7); g.fill(); g.fillStyle = '#33304a'; g.fillRect(20, 96, 72, 64);
   lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
   let shots = 0, lit = 0;
@@ -90,6 +103,15 @@ const last = () => {
   // 切开屏幕的那一招：起手、落刀、张开、合上；带镜头推拉的扑克牌
   for (const [id, more] of [['void', { weapon: 'sword', arm: { kind: 'sword' } }], ['sword', {}], ['magic', {}]]) for (const p of [0.1, 0.3, 0.356, 0.372, 0.45, 0.6, 0.79, 0.86, 0.95]) {
     s.begin(206, 420, 5, 0.4); castScene(s, { main: id, sub: [], skills: [], hue: 0, ...more }, id, p); lab.cast(s, 1, undefined, 0); count(`${id}·整屏${p}`, 206, 420);
+  }
+  // 专属大招铺满整屏：页面垫在底下一起画
+  const plan = blankPlan(206, 420), b = blankPics(plan);
+  for (const [id, weapon] of pairs) {
+    const who = { main: id, sub: [], skills: [], hue: 0, weapon, arm: { kind: weapon } };
+    lab.givePage(b.pic, b.map);
+    for (const p of [0.08, 0.3, 0.5, 0.66, 0.8, 0.95]) for (const pic of p === 0.5 ? [undefined, { id: 'p', map: [1 / 200, 1 / 285, 0, 0] }] : [undefined]) { s.begin(206, 420, 5 + p * 4, 0.4); s.plan = plan; castScene(s, who, id, p, { ms: SIGS[sigFor(who)].ms }); lab.cast(s, 1, pic, 0.5); count(`${id}·专属${p}${pic ? '带图' : ''}`, 206, 420); }
+    lab.givePage(null); s.plan = null;
+    for (const [w, h] of [[180, 260], [390, 120]]) for (const dark of [true, false]) { lab.sheet(w, h); s.begin(w, h, 21, 0.4); s.day = !dark; idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: 0.3 }); lab.cell(s, 1, 0, 0, { dark, shade: 1, loud: 0.5, cut: true, edge: 18, tone: [0.1, 0.09, 0.16, 0.4], pic: { id: 'p', map: [1 / w, 1 / h, 0, 0] } }); count(`${id}·专属卡片${dark ? '夜' : '日'}`, w, h); }
   }
   for (const id of ['bolt', 'fire', 'light']) {
     const who = { main: id, sub: [], skills: [], hue: 0 };
@@ -103,7 +125,8 @@ const last = () => {
   }
   return { bad, shots, lit };
 };
-const errors = [];
+const PAIRS = [['bolt', 'whip'], ['light', 'mace'], ['water', 'trident'], ['ice', 'kunai'], ['fire', 'guns'], ['metal', 'claw'], ['earth', 'disc'], ['wind', 'bow'], ['grass', 'scythe']];
+const RUB = 96 * 208, errors = [];
 const go = async (mode, arg, fn = draw) => {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (/少画/.test(m.text())) errors.push(m.text()); });
@@ -112,7 +135,7 @@ const go = async (mode, arg, fn = draw) => {
   await page.close();
   return r;
 };
-const [end, ...parts] = await Promise.all([go('last', null, last), ...[0, 1, 2, 3].map((from) => go('strict', { from, step: 4 }))]);
+const [end, ...parts] = await Promise.all([go('last', { pairs: PAIRS }, last), ...[0, 1, 2, 3].map((from) => go('strict', { from, step: 4, pairs: PAIRS, RUB }))]);
 const bad = parts.flatMap((p) => p.bad), layers = parts.reduce((n, p) => n + p.layers, 0);
 check('每一种特效都画得出东西', parts.every((p) => p.lit > 1e5) && layers > parts[0].moves * 20, `${layers} 层`);
 check('照最较真的显卡来算，一个坏点也没有', !bad.length, [...new Set(bad.map((b) => b.replace(/^.*（(.*)）.*$/, '$1')))].join('、') + '：' + bad.slice(0, 12).join('；'));
