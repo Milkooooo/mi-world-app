@@ -92,22 +92,25 @@ def tref():
     done('tri',np.where(m,np.sqrt(np.clip(1-d*d,0,1))*h*.008,relief(v,np.clip(1-dist/.03,0,1),h)),np.where(m,.52,.50*np.clip(l,.5,1.5)+.10*v),a|m,np.where(m,.8,v),.85)
 tref()
 def petal():   # 真的花瓣，根上那截绿的收窄
-    W,H=112,160; h,w,x,y=grid(W,H); X=628+x*172; Y=584-y*150; k=(LB==LB[500,625]).astype(float); a=(map_coordinates(k,[Y,X],order=1,cval=0)>.5)&(np.abs(x)<.045+.9*np.maximum(y,0)); l=map_coordinates(S[...,:3].mean(2),[Y,X],order=1); l=np.where(a,l,.6); fine=l/np.maximum(G(l,14),.05); v=ss(fine,1.0,1.10)*a*(1-y*.4); dist=EDT(a)/h
+    W,H=112,160; h,w,x,y=grid(W,H); X=632+x*196; Y=585-y*152; k=LB==LB[500,625]; from scipy.ndimage import binary_erosion; k=binary_erosion(k,iterations=5); I=EDT(~k,return_distances=False,return_indices=True); X=np.clip(X,0,1023).astype(int); Y=np.clip(Y,0,1023).astype(int); nr=np.random.default_rng(3).random(9); wd=(.045+.275*ss(y,0,.70))*np.sqrt(np.clip(1-(np.clip(y-.62,0,1)/(.375-.03*np.exp(-((x-.02)/.05)**2)+.010*np.sin(x*31+1)))**2.4,0,1)); a=(np.abs(x-.02*np.sin(y*3))<wd)&(y>0); l=G(S[...,:3].mean(2)[I[0][Y,X],I[1][Y,X]],1.2); l=np.where(a,l,.6); fine=l/np.maximum(G(l,14),.05); v=ss(fine,1.0,1.10)*a*(1-y*.4); dist=EDT(a)/h
     done('petal',-np.clip(1-dist/.12,0,1)**2*h*.014+v*h*.0022+(x*x)*h*.25,np.clip(.52*fine*(.55+.55*ss(y,.02,.42)),.1,1),a,v,.8)
 petal()
-# 羽毛：羽轴、一根根斜着的羽枝、几处开叉、根上一团绒
-def quill(name,W,H,wl,wr,bend,base,seed,cuts,tip=5.,down=.16):
-    h,w,x,y=grid(W,H); q=np.clip((y-base)/(1-base),0,1); X=x-bend*(y**2-.38)-0; side=X>0; wd=np.where(side,wr,wl)*np.sin(np.pi*np.clip(q,0,1)**.55*.98+.02)**.50*(1-q**tip)**.6; s=np.abs(X)/np.maximum(wd,1e-4)
-    ph=(q-np.abs(X)*(1.25-.5*q)*1.35+s*s*.02)*W*.62; nz=noise(h,w,5*SS,seed); cut=np.zeros_like(q)
-    for c,sd,k in cuts: z=q-np.abs(X)*1.15-c+.012*np.sin(s*5); cut=np.maximum(cut,(np.abs(z)<.012*s**1.6*k)*(side==(sd>0)))
-    fl=np.clip((down-q)/max(down,1e-3),0,1); rag=.02+.05*nz*(.35+q)+.35*fl*noise(h,w,3*SS,seed+4); shaft=np.abs(X)<(.0105*(1-y)+.0028); a=(s<1-rag)&(q>0)&(cut<.5); tuft=np.sin(ph*TAU*.42+(noise(h,w,7*SS,seed+5)-.5)*9)*.5+.5; a&=~(tuft>1.04-.62*fl*(.35+.65*s)); a|=shaft&(y>.006)&(y<.985)
-    barb=np.sin(ph*TAU)*.5+.5; broad=noise(h,w,16*SS,seed+7); v=shaft*1.
-    lum=.60+.13*barb-.17*s**2*(~side)-.06*s**2*side+.14*(broad-.5)+.10*np.exp(-(X/.006)**2)-.20*np.exp(-((np.abs(X)-.022)/.010)**2)*(1-.6*y)-.12*fl
-    hh=(np.sqrt(np.clip(1-(s*.92)**2,0,1))*.020+.012*np.exp(-(X/.007)**2))*h+barb*.42*SS/3+broad*h*.006; done(name,hh,lum,a,v,.75,.9)
-quill('quill',76,256,.075,.135,.10,.11,1,[(.42,1,1.),(.63,-1,.8),(.80,1,1.2),(.52,-1,.5)]); quill('vane',92,256,.115,.165,.06,.10,2,[(.55,1,1.),(.36,-1,.7),(.74,-1,1.)],7.)
-quill('covert',100,160,.215,.245,.03,.06,3,[(.62,1,.8)],8.,.24); quill('down',100,160,.24,.26,.0,.04,4,[],6.,.75)
+# 羽毛：羽轴、一根根斜着的羽枝（深浅不一的细丝，不是整齐的条纹）、几处开叉、根上一撮散开的绒
+def along(c,s,f,g,seed,n=512):   # 顺着羽枝拉长的细丝：c 是第几根羽枝，s 是离羽轴多远
+    r=np.random.default_rng(seed).random((n,16)); r=G(r,(.6,1.0)); r=(r-r.mean())/r.std()*.22+.5; return map_coordinates(r,[(c*f)%(n-1),np.clip(s*g,0,14)],order=1,mode='wrap')
+def quill(name,W,H,wl,wr,bend,base,seed,cuts,tip=5.,down=.16,rnd=0.,fluff=.0):
+    h,w,x,y=grid(W,H); q=np.clip((y-base)/(1-base),0,1); X=x-bend*(y**2-.38); side=X>0; slim=np.sin(np.pi*np.clip(q,0,1)**.55*.98+.02)**.50*(1-q**tip)**.6
+    m=.74; full=(.40+.60*ss(q,0,.62))*np.sqrt(np.clip(1-(np.clip(q-m,0,1)/(1-m))**2.3,0,1)); wd=np.where(side,wr,wl)*(slim*(1-rnd)+full*rnd); s=np.abs(X)/np.maximum(wd,1e-4)
+    c=q-np.abs(X)*(1.25-.45*q)+1.; f1=along(c,s*3+seed,150,1.3,seed); f2=along(c,s*2+seed,52,1.,seed+20); cut=np.zeros_like(q)
+    for u,sd,k in cuts: z=q-np.abs(X)*1.15-u+.012*np.sin(s*5); cut=np.maximum(cut,(np.abs(z)<.0105*s**1.8*k)*(side==(sd>0)))
+    fl=np.clip((down-q)/max(down,1e-3),0,1); rag=.015+.10*(f1-.5)+.06*(f2-.5)+.42*fl*f2+fluff*f1; shaft=np.abs(X)<(.0100*(1-y)+.0026)*(1-.4*ss(y,0,base)*0); a=(s<1-np.clip(rag,0,1))&(q>0)&(cut<.5); a&=~(f1*.55+f2*.45<(fl*.72+fluff)*(.30+.70*s)-.02); a|=shaft&(y>.006)&(y<.985)
+    broad=noise(h,w,16*SS,seed+7); fine=f1*.6+f2*.4-.5
+    lum=.60+.46*fine-.15*s**2*(~side)-.05*s**2*side+.10*(broad-.5)+.10*np.exp(-(X/.006)**2)-.16*np.exp(-((np.abs(X)-.022)/.010)**2)*(1-.6*y)-.10*fl
+    hh=(np.sqrt(np.clip(1-(s*.92)**2,0,1))*.024+.012*np.exp(-(X/.007)**2))*h+fine*1.5*SS/3+broad*h*.008; done(name,hh,lum,a,shaft*1.,.75,.9)
+quill('quill',76,256,.075,.135,.10,.11,1,[(.42,1,1.),(.66,-1,.8),(.82,1,1.2)]); quill('vane',92,256,.125,.165,.06,.10,2,[(.60,1,1.),(.76,-1,1.)],7.,.16,.45)
+quill('broad',102,256,.155,.185,.05,.07,5,[(.80,1,1.3),(.88,-1,.9)],8.,.12,1.); quill('covert',100,160,.235,.265,.03,.05,3,[],9.,.22,.75); quill('down',100,160,.25,.27,.0,.04,4,[],6.,.85,.4,.16)
 # 排版
-ROW=[['arrow','heart','palm','lance','ovate'],['tri','ivy','quill','vane','covert','down','petal']]; at={}; sh=np.zeros((5,512,1024)); sh[0]=.5;sh[1]=sh[2]=.5
+ROW=[['arrow','heart','palm','lance','ovate','broad'],['tri','ivy','quill','vane','covert','down','petal']]; at={}; sh=np.zeros((5,512,1024)); sh[0]=.5;sh[1]=sh[2]=.5
 for r,L in enumerate(ROW):
     x=2
     for n in L:

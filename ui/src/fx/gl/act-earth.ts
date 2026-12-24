@@ -98,7 +98,7 @@ export const stomp: Play = {
     // 最大的那块没落正，翘着半格；他踹一脚才归位
     if (all.length) { const q = all[big], s = (p - kick) * D, c = b.on(q[0] + q[2] + 4, q[1] + q[3] * 0.45, 0.2); if (s > 0) { jolt(b, s, 0.5, 15); b.star(c[0], c[1], 0.3, 1.9 * Math.exp(-s * 10), SAND).wave(seg(s, 0, 0.35), 0.8, { at: [c[0], c[1]], w: 0.05, push: 0.03 }); dirt(b, s, { at: [c[0], c[1] - 0.05, 0.2], n: 4, wide: 0.12, v: 0.5, size: 0.3, life: 0.5, up: 0.2, seed: 70, k: 0.8 }); b.bits({ n: 110, age: s, life: 0.6, at: c, dir: [-1, 0.3, 0.3], cone: 0.6, v: [0.4, 3], drag: 2.4, grav: 2.6, size: [0.006, 0.02], long: 1.2, br: 1.6, c: GRIT, seed: 77 }); } }
     { const s = (p - yank) * D; if (s > 0) { jolt(b, s, 0.8, 14); dirt(b, s, { at: [C[0], C[1], 0.3], n: 6, wide: 0.4, v: 1, size: 0.6, life: 0.7, up: 0.8, seed: 60, k: 0.8 }); } }
-    b.post.bloom = 0.85; safe(b); trail(b, { c: GRIT });
+    b.post.bloom = 0.6; safe(b); trail(b, { c: GRIT });
   },
   lite(b, p, x) {
     // 短的一版：刀盘从你身边滚进去，一扯，腾空转过来停成一弯月亮，再刃朝下剁进地里

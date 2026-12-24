@@ -118,7 +118,7 @@ export const forge: Play = {
     for (const [at, A] of [[0.846, A1], [0.858, A2]] as const) { const s = (p - at) * D; if (s > 0 && s < 0.5) { jolt(b, s, 0.35, 20); const c = b.see(onArm(A, 0, 0.5)); b.star(c[0], c[1], 0.3, 1.3 * Math.exp(-s * 15), [1, 1, 1]); } }
     if (n) { const q = L[biggest(L)], e = seg(p, 0.892, screw), c = b.on(q[0] + q[2] - 13, q[1] + 13, 0.2), z = (p - screw) * D; if (e > 0) b.prop('icon/gear', { size: 0.095, at: [c[0], c[1] + 0.34 * (1 - out(e)), 0.2 + 0.7 * (1 - out(e))], m: turn(0, 0, -11 * out(e)), k: Math.min(1, e * 6) * (1 - seg(p, 0.975, 0.995)), tone: [0.8, 0.88, 1], rim: 0.6, flash: 0.9 * hump(p, screw - 0.01, screw, screw + 0.02) }); if (z > 0) { b.star(c[0], c[1], 0.24, 1.8 * Math.exp(-z * 10)); jolt(b, z, 0.3, 22); } }
     if (egg) loading(b, p);
-    b.post.bloom = 0.7; safe(b); void TAU;
+    b.post.bloom = 0.5; safe(b); void TAU;
     trail(b, { c: [PALE, MOLT, MOLT] });
   },
   lite(b, p) {

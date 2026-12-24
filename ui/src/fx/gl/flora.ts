@@ -14,7 +14,7 @@ export type Kind = 0 | 1 | 2;
 export type Spray = {
   id: Blade; /** 长在哪儿（叶柄的根） */ at: V3; /** 朝哪儿伸 */ d: V3; /** 正面朝哪儿 */ n?: V3; /** 从柄到尖多长 */ size: number;
   /** 往背面弯多少（弧度，正的是尖往下垂） */ bend?: number; /** 顺着主脉对折多少（弧度） */ fold?: number; /** 边上起伏多大 */ wave?: number; /** 拧多少（弧度） */ twist?: number;
-  c: V3; /** 从 from 往尖上换成这个颜色 */ tip?: V3; from?: number; /** 被别的挡住了多少光（0 全挡 1 没挡） */ occ?: number; seed?: number; kind?: Kind; flip?: boolean; /** 横着再窄多少 */ slim?: number; /** 还剩几成（枯掉、散掉的时候一块块没了） */ k?: number;
+  c: V3; /** 从 from 往尖上换成这个颜色 */ tip?: V3; from?: number; /** 被别的挡住了多少光（0 全挡 1 没挡） */ occ?: number; seed?: number; kind?: Kind; flip?: boolean; /** 横着再窄多少 */ slim?: number; /** 还剩几成（枯掉、散掉的时候一块块没了） */ k?: number; /** 根上剪掉几成（羽毛插在肉里的那截） */ trim?: number;
 };
 export const SPRAY_N = 28, STEM_N = 11;
 const norm = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -63,7 +63,7 @@ export class Grove {
   shade() { const L = this.L, n = L.length; if (n > 420) return; const c = L.map((s): [number, number, number, number] => [s.at[0] + s.d[0] * s.size * 0.55, s.at[1] + s.d[1] * s.size * 0.55, s.at[2] + s.d[2] * s.size * 0.55, s.size * 0.42]); for (let i = 0; i < n; i++) { if (L[i].occ !== undefined) continue; let k = 0; const a = c[i]; for (let j = 0; j < n; j++) { if (j === i) continue; const b = c[j], h = b[2] - a[2]; if (h <= 0.004) continue; const d = Math.hypot(b[0] - a[0], b[1] - a[1]) / (a[3] + b[3]); if (d < 1) k += (1 - d) * Math.min(1, h * 22) * Math.min(1, b[3] / a[3]); } L[i].occ = 1 / (1 + k * 0.55); } }
   pack() {
     const d = new Float32Array(this.L.length * SPRAY_N);
-    this.L.forEach((s, i) => { const Y = norm(s.d); let n = s.n || [0, 0, 1]; let X = cross(Y, n); if (Math.hypot(...X) < 0.05) { n = [0, 0.6, 0.8]; X = cross(Y, n); } X = norm(X); const Z = cross(X, Y), a = AT[s.id], fl = s.flip ? 1 : 0, w = a[2] - 1, h = a[3] - 1; d.set([...s.at, s.size, ...quatOf(X, Y, Z), (a[0] + 0.5 + (fl ? w : 0)) / TW, (a[1] + 0.5) / TH, ((fl ? -1 : 1) * w) / TW, h / TH, (a[2] / a[3]) * (s.slim ?? 1), s.bend ?? 0.4, s.fold ?? 0.25, s.wave ?? 0.03, ...s.c, s.occ ?? 1, ...(s.tip || s.c), s.from ?? 0.5, s.seed ?? i * 0.37, s.kind ?? 0, s.twist ?? 0, s.k ?? 1], i * SPRAY_N); });
+    this.L.forEach((s, i) => { const Y = norm(s.d); let n = s.n || [0, 0, 1]; let X = cross(Y, n); if (Math.hypot(...X) < 0.05) { n = [0, 0.6, 0.8]; X = cross(Y, n); } X = norm(X); const Z = cross(X, Y), a = AT[s.id], fl = s.flip ? 1 : 0, w = a[2] - 1, h = a[3] - 1; d.set([...s.at, s.size, ...quatOf(X, Y, Z), (a[0] + 0.5 + (fl ? w : 0)) / TW, (a[1] + 0.5) / TH, ((fl ? -1 : 1) * w) / TW, (h * (1 - (s.trim ?? 0))) / TH, (a[2] / a[3]) * (s.slim ?? 1), s.bend ?? 0.4, s.fold ?? 0.25, s.wave ?? 0.03, ...s.c, s.occ ?? 1, ...(s.tip || s.c), s.from ?? 0.5, s.seed ?? i * 0.37, s.kind ?? 0, s.twist ?? 0, s.k ?? 1], i * SPRAY_N); });
     return d;
   }
 }
@@ -71,7 +71,7 @@ export type GroveOpt = { key?: V3; edge?: V3; /** 灯从哪边来（不写就用
 /** 画的时候要知道的台上的事 */
 export type Sown = { cam: number; cx: number; cy: number; h: number; R: number; t: number; A: V3; W: V3; key: V3; edge: V3 | null; amb: number; sun: V3; eye: { m: Float32Array; at: V3 } | null; full: boolean };
 /** 散着的一片：别处按“半高、绕三根轴转”摆好的，换成这里的叶子、花、羽毛 */
-export type Loose = { id: string; at: V3; size: number; rot?: V3; q?: [number, number, number, number]; tip?: V3; mat: string; c?: V3; k?: number; p?: number; seed?: number; dis?: number; flip?: boolean; /** 指定用哪一种 */ blade?: Blade; bend?: number; fold?: number; occ?: number };
+export type Loose = { id: string; at: V3; size: number; rot?: V3; q?: [number, number, number, number]; tip?: V3; mat: string; c?: V3; k?: number; p?: number; seed?: number; dis?: number; flip?: boolean; /** 指定用哪一种 */ blade?: Blade; bend?: number; fold?: number; trim?: number; occ?: number };
 export const isSoft = (m: string) => m === 'leaf' || m === 'petal' || m === 'feather' || m === 'quill';
 const spun = (q: [number, number, number, number], v: V3): V3 => { const [x, y, z, w] = q, a = y * v[2] - z * v[1] + w * v[0], b = z * v[0] - x * v[2] + w * v[1], c = x * v[1] - y * v[0] + w * v[2]; return [v[0] + 2 * (y * c - z * b), v[1] + 2 * (z * a - x * c), v[2] + 2 * (x * b - y * a)]; };
 const about = (rx: number, ry: number, rz: number): [number, number, number, number] => { const a = Math.cos(rx / 2), b = Math.sin(rx / 2), c = Math.cos(ry / 2), d = Math.sin(ry / 2), e = Math.cos(rz / 2), f = Math.sin(rz / 2); return [b * c * e + a * d * f, a * d * e - b * c * f, a * c * f + b * d * e, a * c * e - b * d * f]; };
@@ -81,7 +81,7 @@ export function scatter(G: Grove, L: Loose[]) {
     if (s.id === 'flower') { G.flower([s.at[0], s.at[1], s.at[2]], Z, s.size * 1.02, 1, [c[0] * 0.92, c[1] * 0.84, c[2] * 0.84], s.rot?.[2] ?? r(1) * 6, sd); return; }
     if (s.mat === 'leaf') { const y = r(2); G.leaf({ id: s.blade || VINE[Math.floor(r(1) * VINE.length) % VINE.length], at, d: Y, n: Z, size: s.size * 2.05, bend: s.bend ?? 0.35 + 0.8 * r(3), fold: s.fold ?? 0.12 + 0.34 * r(4), wave: 0.02 + 0.045 * r(5), twist: (r(6) - 0.5) * 0.8, c: [c[0] * (0.52 + 0.28 * y), c[1] * (0.50 + 0.20 * y), c[2] * 0.72], tip: r(7) > 0.93 ? [0.62 * c[1], 0.46 * c[1], 0.10 * c[1]] : [c[0] * (0.62 + 0.30 * y), c[1] * (0.58 + 0.20 * y), c[2] * 0.74], from: 0.45, seed: sd, flip: s.flip, k, occ: s.occ }); return; }
     if (s.mat === 'petal') { G.leaf({ id: 'petal', at, d: Y, n: Z, size: s.size * 2, bend: s.bend ?? 0.7, fold: s.fold ?? -0.35, wave: 0.05, c, tip: s.tip || c, from: 0.4, kind: 1, seed: sd, flip: s.flip, k, occ: s.occ }); return; }
-    G.leaf({ id: s.blade || (r(1) > 0.62 ? 'covert' : r(1) > 0.28 ? 'vane' : 'quill'), at, d: Y, n: Z, size: s.size * 2, bend: s.bend ?? 0.28 + 0.5 * r(3), fold: s.fold ?? -0.10 - 0.16 * r(4), wave: 0.012, twist: (r(6) - 0.5) * 0.35, c, tip: s.tip || c, from: s.p ?? 0.5, kind: 2, seed: sd, flip: s.flip, k, occ: s.occ });
+    G.leaf({ id: s.blade || (r(1) > 0.70 ? 'down' : r(1) > 0.45 ? 'covert' : s.mat === 'quill' ? 'broad' : r(1) > 0.2 ? 'vane' : 'quill'), at, d: Y, n: Z, size: s.size * 2, bend: s.bend ?? 0.28 + 0.5 * r(3), fold: s.fold ?? -0.10 - 0.16 * r(4), wave: 0.012, twist: (r(6) - 0.5) * 0.35, c, tip: s.tip || c, from: s.p ?? 0.5, trim: s.trim, kind: 2, seed: sd, flip: s.flip, k, occ: s.occ });
   });
   return G;
 }
@@ -120,13 +120,13 @@ export const LEAF_FS = `in vec3 P,N,T,W;in vec2 q,uv;flat in vec4 vc,ve,vg;unifo
 ${LIGHT}void main(){int k=int(vg.y+.5);vec4 t=texture(uLf,uv,-.6);float fw=max(fwidth(t.a),.02),al=clamp((t.a-.42)/fw+.5,0.,1.);
 if(uDp>.5){if(t.a<.45||abs(vg.w)<.5)discard;o=high(W);return;}if(al<.03)discard;clip_(W,P);float ds=1.-(1.-uDis)*abs(vg.w);if(ds>.004&&n1(q*vec2(5.,8.)+vg.x*7.)*.6+n1(q*17.+vg.x)*.4<ds*1.2-.1)discard;
 float v=texture(uLm2,uv,-.4).r;vec3 V=normalize(vec3(0.,0.,uCam)-P),n0=normalize(N),t0=normalize(T);vec3 b0=cross(n0,t0);vec2 g=(t.gb*2.-1.)*vec2(sign(vg.w),1.);vec3 n=normalize(t0*g.x*1.25+b0*g.y*1.25+n0*sqrt(max(.05,1.-dot(g,g))));float bk=dot(n0,V)<0.?1.:0.;if(bk>.5){n0=-n0;n=normalize(n0*1.4-n*.4);}if(dot(n,V)<.04)n=normalize(n+V*(.04-dot(n,V)));
-vec3 L=normalize(uL),H=normalize(L+V);float nl=dot(n,L),nv=max(dot(n,V),0.),nh=max(dot(n,H),0.),x=t.r,oc=vc.w;float sh=shade(W,.010,.09)*under(W);
+vec3 L=normalize(uL),H=normalize(L+V);float nl=dot(n,L),nv=max(dot(n,V),0.),nh=max(dot(n,H),0.),x=t.r,oc=vc.w;float sh=shade(W,k==2?.030:.010,k==2?.060:.09)*under(W);
 vec3 C=mix(vc.rgb,ve.rgb,smoothstep(ve.w,ve.w+.45,q.y+(n1(q*vec2(2.,4.)+vg.x*9.)-.5)*.25)),am=sky(uEmN_(n),5.)*uAmb*.85+uKy*.035,c;
 if(k==0){/* 叶肉一块深一块浅，叶脉偏黄 */float m=n1(q*vec2(2.3,3.7)+vg.x*13.)*.65+n1(q*vec2(9.,13.)+vg.x*5.)*.35;vec3 b=C*(.30+1.42*x)*(.78+.46*m);b=mix(b,mix(b,vec3(.62,.72,.30)*(.55+.6*lum_(C)*2.),.62),v*.85);/* 边上晒老了一点 */b=mix(b,b*vec3(1.35,.86,.45),smoothstep(.72,1.,m+abs(q.x)*.25)*.5);b=mix(b,mix(vec3(lum_(b)),b,.72)*1.18+.012,bk);
 float root=mix(.45,1.,smoothstep(.0,.42,q.y));vec3 tr=b*vec3(1.55,1.45,.42)*(1.-.62*v)*max(-dot(n0,L)*.85+.15,0.)*1.15;
 c=b*(am*oc*root+uKy*max(nl,0.)*1.05*sh)+tr*uKy*mix(.35,1.,sh)*oc;float ro=mix(.34,.58,m)+bk*.25,a2=ro*ro*ro*ro,D=a2/max(1e-4,3.1416*sq(nh*nh*(a2-1.)+1.));float F=.04+.96*pow(1.-nv,5.);c+=uKy*min(D,9.)*.055*max(nl,0.)*sh*(1.-v*.5)+sky(uEmN_(reflect(-V,n)),2.2)*uAmb*(.045+.60*F)*(1.-bk*.7)*oc*root;c+=uRm*pow(1.-nv,3.5)*.16*oc;}
 else if(k==1){vec3 b=C*(.42+1.02*x);b=mix(b,b*vec3(1.,.72,.78),v*.55);b=mix(vec3(.80,.86,.42),b,smoothstep(.02,.24,q.y));c=b*(am*oc*mix(.55,1.,smoothstep(0.,.35,q.y))+uKy*(max(nl,0.)*.85+max(-dot(n0,L)*.6+.4,0.)*.35)*mix(.30,1.,sh));c+=uRm*pow(1.-nv,3.)*.12+uKy*pow(nh,24.)*.05*sh;}
-else{/* 羽毛 */vec3 b=C*(.30+1.16*x);float w=clamp(nl*.62+.38,0.,1.);c=b*(am*1.25*oc+uKy*w*w*1.15*mix(.32,1.,sh))+b*uKy*max(-dot(n0,L),0.)*.40*(1.-v)*mix(.4,1.,sh);/* 羽枝是斜着的一根根细丝，光顺着它拉成一条 */vec3 fd=normalize(t0*sign(q.x+1e-4)*.80+b0*.60);float th=dot(fd,H);float an=pow(max(0.,1.-th*th),14.);c+=mix(b,uKy,.35)*an*(.10+.30*lum_(C))*sh*max(nl+.2,0.);c+=mix(b,vec3(.95,.93,.88),.5)*v*(uKy*max(nl,0.)*.55*sh+uKy*pow(nh,40.)*.5);c+=uRm*pow(1.-nv,3.)*.20*oc;}
+else{/* 羽毛 */vec3 b=C*(.40+1.14*x);/* 羽毛是透亮的：背光的地方偏冷、不发脏 */float w=clamp(nl*.56+.44,0.,1.);c=b*(am*1.6*oc+uKy*vec3(.88,.98,1.22)*.20*oc+uKy*w*1.22*mix(.56,1.,sh))+b*uKy*max(-dot(n0,L),0.)*.40*(1.-v)*mix(.4,1.,sh);/* 羽枝是斜着的一根根细丝，光顺着它拉成一条 */vec3 fd=normalize(t0*sign(q.x+1e-4)*.80+b0*.60);float th=dot(fd,H);float an=pow(max(0.,1.-th*th),14.);c+=mix(b,uKy,.35)*an*(.10+.30*lum_(C))*sh*max(nl+.2,0.);c+=mix(b,vec3(.95,.93,.88),.5)*v*(uKy*max(nl,0.)*.55*sh+uKy*pow(nh,40.)*.5);c+=uRm*pow(1.-nv,3.)*.20*oc;}
 o=fin(c,al);}`;
 /** 茎：根上是裂开的老皮，往梢上越来越嫩、越来越亮。写了颜色的（花蕊、羽轴）就用自己的颜色 */
 export const STEM_FS = `in vec3 P,N,W;in vec2 q;in vec3 k;

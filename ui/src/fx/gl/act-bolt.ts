@@ -114,7 +114,7 @@ export const circuit: Play = {
     // 收鞭：荆棘一节节缩回柄里，柄口吞掉最后一点光
     { const s = (p - 0.875) * D, q = b.see(H); if (s > 0 && s < 0.6) { b.star(q[0], q[1], 0.5, 1.9 * Math.exp(-s * 10), WHITE).bits({ n: 130, age: s, life: 0.6, at: H, v: [0.3, 2.6], drag: 3, size: [0.004, 0.014], long: 1.5, br: 2.2, c: [WHITE, GOLD, VIO], seed: 44 }); jolt(b, s, 0.35, 18); } }
     b.web(web, { over: true, a: VIO, b: VIO, w: WHITE }).web(gold, { over: true, a: GOLD, b: VIO, w: PALE });
-    b.lens.blur += 0.10 * fast; b.post.bloom = 1.05; safe(b); void back;
+    b.lens.blur += 0.10 * fast; b.post.bloom = 0.8; safe(b); void back;
     trail(b, { c: [PALE, GOLD, VIO] });
   },
   lite(b, p) {

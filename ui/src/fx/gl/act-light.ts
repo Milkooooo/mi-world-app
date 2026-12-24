@@ -63,7 +63,7 @@ export const gaze: Play = {
     if (gone > 0) b.bits({ n: 700, age: (p - 0.76) * D, life: 1.1, at: M.at, box: [0.2, 0.9, 0.6], dir: [0, 0.6, 0.2], v: [0.1, 0.9], drag: 1.5, grav: -0.3, size: [0.004, 0.016], br: 2 * (1 - gone), c: [WHITE, COLD, ICE], seed: 31 });
     // 彩蛋：锏尖上那颗人造恒星走完一生。平稳、变大、转蓝白、塌下去、超新星
     if (nova && p < 0.56) { const a = seg(p, 0.12, 0.42), c = b.see(upon(M, M.size * 1.02)), z = Math.min(1.8, c[2]), r = (0.05 + 0.5 * io(seg(a, 0.3, 0.9)) * (1 - 0.93 * inn(seg(p, 0.45, 0.5)))) * z, k = seg(p, 0.1, 0.16) * (1 - seg(p, 0.53, 0.56)); b.field('orb', { at: [c[0], c[1]], x: [3, r, 0.7], k: 0.85 * k, g: 0.9 + a, over: true }).glow(c[0], c[1], r * 4.5, 0.4 * k).glow(c[0], c[1], r * 2, 0.6 * k, WHITE); const s = (p - fall) * D; if (s > 0) b.spray(s, { at: pin, n: 1600, v: 6.5, life: 1.6, size: 0.8, c: [WHITE, COLD, ICE] }).wave(seg(s, 0, 0.9), 4, { at: [c[0], c[1]], w: 0.05, push: 0.05 }); }
-    b.lens.zoom += 0.05 * io(seg(p, 0.0, 0.3)) * (1 - 0.8 * io(seg(p, 0.3, 0.46))) * (1 - wh); b.post.bloom = 1.0; safe(b);
+    b.lens.zoom += 0.05 * io(seg(p, 0.0, 0.3)) * (1 - 0.8 * io(seg(p, 0.3, 0.46))) * (1 - wh); b.post.bloom = 0.6; safe(b);
     trail(b, { c: [WHITE, COLD, ICE] });
   },
   lite(b, p, x) {

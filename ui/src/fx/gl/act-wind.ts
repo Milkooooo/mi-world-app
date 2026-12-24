@@ -118,7 +118,7 @@ export const vacuum: Play = {
     }
     // 最后一根羽毛晃晃悠悠落到名字上，停一停，又被吹走
     const f = seg(p, 0.74, 0.91); if (f > 0) { const nm = b.plan?.lines.reduce((m, l) => (l[3] > m[3] && l[2] > 34 && l[1] < h * 0.6 ? l : m), [w * 0.4, h * 0.4, 60, 4, 0] as number[]) || [w * 0.4, h * 0.4, 60, 4], to = b.on(nm[0] + Math.min(nm[2], 60) * 0.7, nm[1] + 2, 0.3), by = inn(seg(p, 0.945, 0.995)), sw = Math.sin(f * 11) * (1 - f), y0 = b.up + 0.4; b.solids([{ id: 'feather', at: [to[0] + 0.5 * sw + 1.6 * by, y0 + (to[1] + 0.06 - y0) * out(f) ** 1.3 + 0.7 * by, 0.3], size: 0.27, rot: [0.5 * sw, 0.7 * sw + 0.2, 1.15 + 0.9 * sw + 1.4 * by], ...plume('wind', 0, 1.06), k: seg(f, 0, 0.06) * (1 - seg(by, 0.8, 1)), seed: 5 }], { edge: EDGE, shadow: [0.06, -0.1, 0.55] }); }
-    b.lens.blur += 0.10 * suck * (1 - seg(p, boom - 0.05, boom - 0.02)); b.post.chroma += 0.004 * suck; b.post.bloom = 0.9; safe(b); void back; trail(b, { k: 0.5 });
+    b.lens.blur += 0.10 * suck * (1 - seg(p, boom - 0.05, boom - 0.02)); b.post.chroma += 0.004 * suck; b.post.bloom = 0.6; safe(b); void back; trail(b, { k: 0.5 });
   },
   lite(b, p, x) {
     // 短的一版：白飞羽黑覆羽一张，弓拉满了对着你，箭擦着镜头过去

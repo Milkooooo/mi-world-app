@@ -96,7 +96,7 @@ export const tide: Play = {
     }
     // 彩蛋：笑没了。水面一下子平得像镜子，一条极细的高压水线直直切过去
     if (egg) { const f = span(p, 0.76, 0.79, 0.9, 0.93), cut = seg(p, 0.82, 0.835), sc = (p - 0.835) * D; if (f > 0) { b.pool(b.basin(lerp(-b.down - 0.55, -0.1, io(f)), 0.30), { id: 'still', size: 5.2, z: [0, 60], swell: 0.012, amp: 0.30, soft: 0, far: 4, thick: 0.6, stir: (c, dt) => { const T = c - t + sc; return T >= 0 && T < dt ? [[-0.8, 0.02, 0.10, 1.2], [0, 0.02, 0.10, 1.2], [0.8, 0.02, 0.10, 1.2]] : []; } }); b.amb *= 1 - 0.35 * f; } if (cut > 0 && f > 0) { const a: V3 = [-b.ex - 0.2, 0.9, 0.3], c: V3 = [b.ex + 0.2, -0.3, 0.3], q = go(a, c, cut); b.liquid((B) => tube(B, Array.from({ length: 30 }, (_, i) => b.E(go(a, q, i / 29))), t, { wide: () => 0.020, v: 8, flat: 0.2, lump: 0.7, sway: 0.1, foam: (e) => 0.4 * e }), { k: 1 - seg(p, 0.86, 0.9), whole: true, layer: 'dry' }); if (sc > 0) { b.sheet('grow', [0, 9 * Math.exp(-sc * 3), 0.42, 0.26]); burst(b, ['ice0'], 0, { n: 0, at: [0, 0, 0], v: [0, 0], size: [0, 0], mat: 'ice' }); b.liquid((B) => beads(b, B, sc, [0, 0.3, 0.3], 50, 3, 9), { whole: true, layer: 'dry' }); } } }
-    b.post.chroma = 0.0022 * under; b.post.bloom = 1.05; safe(b);
+    b.post.chroma = 0.0022 * under; b.post.bloom = 0.8; safe(b);
     trail(b, { k: 0.5 });
   },
   lite(b, p, x) {

@@ -32,7 +32,7 @@ o=vec4((e+m*A)*k,A*k*min(1.,vd.z));}`;
 
 /* ---------- 立体件 ---------- */
 export const MAT = { steel: 0, skin: 1, rock: 2, leaf: 3, petal: 4, feather: 5, ice: 6, mixed: 7, xray: 8, /** 宽羽：圆头、羽轴清楚、边上有几处开叉。形状是算出来的，不用贴图 */ quill: 9 } as const;
-export type Solid = { id: Piece; at: V3; /** 半高 */ size: number; /** 先绕 z 转、再左右摆、再前后仰 */ rot?: V3; /** 直接给朝向，就不看 rot 了 */ q?: Q4; /** 羽毛从根到尖换一种颜色；p 是从多高开始换（0 是根，1 是尖） */ tip?: V3; mat: keyof typeof MAT; c?: V3; k?: number; /** 虚成什么样（离焦） */ blur?: number; /** 各种料自己的一个数：钢有多亮、叶子透多少光…… */ p?: number; seed?: number; /** 烧红 / 发光几成 */ hot?: number; /** 散掉几成 */ dis?: number; /** 从底下数，露出来几成；负数是从尖上数（正从缝里往外钻） */ out?: number; flip?: boolean; /** 叶子、羽毛：指定哪一种、往下弯多少、对折多少（见 flora.ts） */ blade?: Blade; bend?: number; fold?: number };
+export type Solid = { id: Piece; at: V3; /** 半高 */ size: number; /** 先绕 z 转、再左右摆、再前后仰 */ rot?: V3; /** 直接给朝向，就不看 rot 了 */ q?: Q4; /** 羽毛从根到尖换一种颜色；p 是从多高开始换（0 是根，1 是尖） */ tip?: V3; mat: keyof typeof MAT; c?: V3; k?: number; /** 虚成什么样（离焦） */ blur?: number; /** 各种料自己的一个数：钢有多亮、叶子透多少光…… */ p?: number; seed?: number; /** 烧红 / 发光几成 */ hot?: number; /** 散掉几成 */ dis?: number; /** 从底下数，露出来几成；负数是从尖上数（正从缝里往外钻） */ out?: number; flip?: boolean; /** 叶子、羽毛：指定哪一种、往下弯多少、对折多少（见 flora.ts） */ blade?: Blade; bend?: number; fold?: number; trim?: number };
 export const SOLID_N = 24;
 export const quat = (rx: number, ry: number, rz: number): Q4 => { const a = Math.cos(rx / 2), b = Math.sin(rx / 2), c = Math.cos(ry / 2), d = Math.sin(ry / 2), e = Math.cos(rz / 2), f = Math.sin(rz / 2); return [b * c * e + a * d * f, a * d * e - b * c * f, a * c * f + b * d * e, a * c * e - b * d * f]; };
 export function packSolids(L: Solid[]) {

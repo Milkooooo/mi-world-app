@@ -111,7 +111,7 @@ export const chainfire: Play = {
     if (sf > -0.12) { const c = seg(p, fist - 0.025, fist); if (c < 1) b.gather(c, { n: 1500, r: 3.2, k: 1.4, cs: [HOT, ORG, RED] }); const s = Math.max(0, sf); if (sf > 0) { b.wave(seg(s, 0, 0.55), 3.4, { w: 0.05, push: -0.05, k: 0.03 }); b.puffs('boom', [0, 1, 2, 3].map((i) => ({ at: [(i - 1.5) * 0.62, -1.7 + 0.75 * s + 0.35 * b.r(i, 148), 0.1 * i] as V3, size: 0.75, f: 17 + s * 9, k: 0.5 * (1 - seg(s, 0.5, 1.05)), heat: 0, smoke: 0.7, rot: i * 1.7, flip: i > 1 })), { ash: [0.26, 0.24, 0.25], sun: [0.8, 0.76, 0.8] }); } }
     // 彩蛋：过山车。整页慢慢爬坡，停半秒，俯冲（镜头在上头）
     if (egg) b.lens.blur += 0.26 * hump(p, 0.62, 0.69, 0.78);
-    b.lens.zoom += 0.03 * lit; b.post.bloom = 1.1; safe(b); 
+    b.lens.zoom += 0.03 * lit; b.post.bloom = 0.8; safe(b); 
     trail(b, { c: [HOT, ORG, RED], spr: 'ember' });
   },
   lite(b, p, x) {

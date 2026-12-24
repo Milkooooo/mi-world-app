@@ -75,7 +75,7 @@ export const lattice: Play = {
     if (s > 0) { const a = PIN[1][0], c = b.see(a); shatter(b, s, T[1], (0.9 - pull) * D, far + 260); jolt(b, s, 1.9, 12); b.post.flash = Math.max(b.post.flash, 0.2 * Math.exp(-s * 15)); b.star(c[0], c[1], 1.1, 2.6 * Math.exp(-s * 12), PALE).wave(seg(s, 0, 0.55), 3.6, { at: [c[0], c[1]], w: 0.05, push: 0.07, k: 0.12 });
       burst(b, [...IDS], s, { n: 30, at: [0, -0.4, 0.3], box: [1.1, 2.0, 0.2], v: [1, 4.2], dir: [0, 0.25, 0.9], size: [0.07, 0.34], mat: 'ice', c: (i) => (i % 4 ? [0.6, 0.86, 1] : [0.85, 0.95, 1]), grav: 4.4, drag: 1.0, life: 1.35, toward: 1.6, seed: 20, spin: 3.2 }); burst(b, [...IDS], s, { n: 26, at: [a[0], a[1], 0.4], v: [2, 6], size: [0.03, 0.12], mat: 'ice', c: () => [0.75, 0.92, 1], grav: 3.6, life: 1.2, toward: 2, seed: 33 });
       b.bits({ n: 1100, age: s, life: 1.5, box: [1.1, 2.0, 0.2], at: [0, -0.4, 0.2], dir: [0, 0.1, 0.5], v: [0.4, 4], drag: 1.5, grav: 2.2, size: [0.004, 0.018], br: 2, tw: 0.8, c: [PALE, CY, DEEP], seed: 5 }); }
-    b.post.bloom = 0.9; safe(b); trail(b, { spr: 'snow', k: 0.7 });
+    b.post.bloom = 0.6; safe(b); trail(b, { spr: 'snow', k: 0.7 });
   },
   lite(b, p, x) {
     // 短的一版：三把苦无从你耳边飞进去，钉住，冰簇炸开；最后全碎了朝你扑过来

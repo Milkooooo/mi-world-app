@@ -77,7 +77,7 @@ function signature(b: Scene, x: Cast, id: ReturnType<typeof sigOf> & string, p: 
   const ms = o.ms || SIGS[id].ms, S = SIGPLAY[id];
   b.t = (p * ms) / 1000 + b.seed * 3; b.full = true; b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip'; b.dur = ms / 1000; b.core = 0.6;
   paintInk(b, x.main, x);
-  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.ahead(() => S.lite(b, p, x)); return; }
+  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.post.bloom = 0.62; b.ahead(() => S.lite(b, p, x)); return; }
   if (!b.plan) { b.plan = blankPlan(b.w, b.h); b.fake = true; }
   // 开头结尾和真页面一模一样，换过来看不出来
   b.k = 1 - io(seg(p, 0.93, 0.995)); b.lit = b.k; b.sheet('plain');
