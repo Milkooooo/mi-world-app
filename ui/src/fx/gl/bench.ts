@@ -51,7 +51,7 @@ export class Bench {
   /** 把一张卡排好；颜料没齐就返回 false */
   private lay(c: Cel, t: number, still: boolean) {
     const { s } = this, L = c.look, age = still ? 9 : t - c.born, q = still ? -1 : (t - c.poke) / POKE_S, x = this.who(L);
-    s.begin(L.w, L.h, t + L.seed * 97, L.seed); s.need.clear(); s.day = !L.dark;
+    s.begin(L.w, L.h, t + L.seed * 97, L.seed); s.need.clear(); s.day = !L.dark; s.folk = !!L.pic && this.lab.sees(L.pic);
     if (L.at) s.at(...L.at);
     s.dense = clamp((L.w * L.h) / 42000, 0.5, 1.5) * (0.55 + this.q * 0.45);
     if (L.lift) {
@@ -125,7 +125,7 @@ export class Bench {
   knock(x: number, y: number) { this.taps.push({ x, y, t: this.now, i: ++this.nth }); if (this.taps.length > 5) this.taps.shift(); }
   private stage(o: Show, x: Cast, p: number, sec: number) {
     const { s } = this;
-    s.begin(o.w, o.h, sec + o.seed * 97, o.seed); s.day = false;
+    s.begin(o.w, o.h, sec + o.seed * 97, o.seed); s.day = false; s.folk = !!o.pic && this.lab.sees(o.pic);
     s.at(...(o.at || ([o.w / 2, o.h * (o.w > o.h ? 0.46 : 0.4), Math.min(o.w * 0.4, o.h * 0.27)] as [number, number, number])));
     s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
     s.plan = this.plan; s.fake = this.fake; s.combo = o.combo || 0; s.beat = o.beat; s.touch = [];

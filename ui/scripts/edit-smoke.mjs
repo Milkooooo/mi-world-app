@@ -1832,6 +1832,12 @@ check('拖着玩的时候档案没被拽跑、没翻页', (await dialogs()) === 
 const name = () => page.evaluate(() => document.querySelector('dialog.record .rhead h2, dialog.record .rhead strong, dialog.record .rhead')?.textContent.slice(0, 40)), was = await name();
 await touch('touchStart', 60, 640); await settle(300); for (let i = 1; i <= 8; i++) { await touch('touchMove', 60 + i * 30, 640 - i); await settle(24); } await shot('m22-3-wipe-' + who); await touch('touchEnd'); await settle(500);
 check('先按住再横着抹：是在玩，不会翻页', (await name()) === was && (await dialogs()) === 1, await name());
+const sel = () => page.evaluate(() => getComputedStyle(document.querySelector('dialog.record .drecord, dialog.record h2, dialog.record p')).userSelect);
+check('正玩着的这几秒：按久了不会选中字', (await page.evaluate(() => document.querySelector('dialog.record').classList.contains('toying'))) && (await sel()) === 'none', await sel());
+const y1 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
+await touch('touchStart', 210, 660); await settle(320); for (let i = 1; i <= 9; i++) { await touch('touchMove', 210, 660 - i * 26); await settle(20); } await touch('touchEnd'); await settle(200);
+check('先按住再竖着拖：也是在玩，页面不跟着滚', Math.abs((await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) - y1) < 3 && (await dialogs()) === 1);
+check('歇一会儿就又能选字、能滚了', await until(() => !document.querySelector('dialog.record.toying'), null, 12000) && (await sel()) !== 'none', await sel());
 const y0 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
 await touch('touchStart', 200, 640); for (let i = 1; i <= 10; i++) { await touch('touchMove', 200, 640 - i * 22); await settle(16); } await touch('touchEnd');
 check('照样能滑页面', await until((y) => document.querySelector('dialog.record').scrollTop > y + 60, y0, 3000));

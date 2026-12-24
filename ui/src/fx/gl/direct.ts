@@ -5,7 +5,7 @@ import { clamp, hump, seg, type Flow, type Scene } from './scene';
 import { cutOf } from '../cut';
 import { blankPlan } from './page';
 import { crackle } from './arcs';
-import { slice } from './blade';
+import { flick, slice } from './blade';
 import { sigFor, sigOf, SIGS } from '../sig';
 import { SIGPLAY } from './sigs';
 import { idleOf } from './sig-idle';
@@ -77,7 +77,7 @@ function signature(b: Scene, x: Cast, id: ReturnType<typeof sigOf> & string, p: 
   const ms = o.ms || SIGS[id].ms, S = SIGPLAY[id];
   b.t = (p * ms) / 1000 + b.seed * 3; b.full = true; b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip'; b.dur = ms / 1000; b.core = 0.6;
   paintInk(b, x.main, x);
-  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; S.lite(b, p, x); return; }
+  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.ahead(() => S.lite(b, p, x)); return; }
   if (!b.plan) { b.plan = blankPlan(b.w, b.h); b.fake = true; }
   // 开头结尾和真页面一模一样，换过来看不出来
   b.k = 1 - io(seg(p, 0.93, 0.995)); b.lit = b.k; b.sheet('plain');
@@ -101,6 +101,7 @@ function play(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms
   P.dim = seg(p, 0, 0.07) * (1 - io(seg(p, 0.9, 1))) * (o.lite ? 0.3 : 0.94);
   P.tint = [b.A[0] * 0.1, b.A[1] * 0.1, b.A[2] * 0.1];
   b.k = (1 - io(seg(p, 0.9, 1))) * (o.lite ? 0.78 : 1);
+  if (o.lite && own && x.main === 'void' && cutOf(x, id, x.arm?.kind)?.gap === 0.1) { b.k = seg(p0, 0, 0.05) * (1 - io(seg(p0, 0.86, 1))); b.core = 0.7; b.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 }; b.ahead(() => flick(b, p0)); return; }
   // 划开屏幕的那几招从头到尾自己排
   const cut = o.lite ? null : cutOf(x, id, x.arm?.kind);
   if (cut) { b.core = 0.8; slice(b, armed ? x.arm : undefined, cut, p, o.ms || castMs(id)); return; }

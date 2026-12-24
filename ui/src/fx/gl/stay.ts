@@ -25,7 +25,7 @@ export class World {
   /** 这一步里手指划过的几截 */ segs: [number, number, number, number][] = [];
   /** 这一步里点了哪儿 */ taps: [number, number][] = [];
   /** 正抓着几号 */ grab = -1; /** 刚松开几号 */ let = -1;
-  /** 从拓下来那会儿到现在，页面滑过去多少像素（往下看是正的）、这一步滑了多少、滑得多快 */ roll = 0; rolled = 0; gust = 0;
+  /** 从拓下来那会儿到现在，页面滑过去多少像素（往下看是正的）、这一步滑了多少、滑得多快 */ roll = 0; rolled = 0; gust = 0; /** 换新拓的一页时，跟上一页比往下走了多少（同一份档案里滑远了，点亮的还得亮着） */ slid = 0;
   /** 往哪边是“下”：手机竖着拿是 (0, 1) */ tilt: [number, number] = [0, 1];
   /** 多久没人碰了 */ quiet = 0;
   /** 手指擦过哪儿：每格 0～255 */ mark: Uint8Array; marked = false;

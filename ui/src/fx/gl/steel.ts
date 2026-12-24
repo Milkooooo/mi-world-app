@@ -7,8 +7,8 @@ export type Stuff = { c: V3; met?: number; rough?: number; em?: V3; kind?: numbe
 export const MATS = 12;
 
 export const STEEL_VS = `layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in vec2 c;layout(location=3) in vec2 d;uniform vec2 uO,uS;uniform float uR,uCam,uZ;uniform vec3 uPos;uniform mat3 uM;/* 边上那一丝要取在面里头，不然薄刃的边会冒白点 */centroid out vec3 P,N,Q;out vec2 u;out float ao;flat out int mt;
-void main(){Q=a;P=uM*(a*uZ)+uPos;N=uM*b;u=c;ao=d.y;mt=int(d.x+.5);float w=max(uCam-P.z,.12);gl_Position=vec4(((uO+P.xy*(uCam/w)*uR)/uS*2.-1.)*w,1.026*w-.244,w);}`;
-export const STEEL_FS = `centroid in vec3 P,N,Q;in vec2 u;in float ao;flat in int mt;uniform sampler2D uN,uPg;uniform vec4 uMa[${MATS}];uniform vec4 uMb[${MATS}];uniform vec3 uMc[${MATS}];uniform vec3 uL,uKy,uRm,cA,cW,uTone;uniform vec2 uS;uniform float uT,uCam,uSpin,uPk,uEm,uSweep,uDis,uFl,uHot,uGh,uSee;/* 从哪儿截断：x 高度，y 留上头（正）还是下头（负），大小是 2 的那道边会流 */uniform vec2 uCut;out vec4 o;
+void main(){Q=a;P=uM*(a*uZ)+uPos;N=uM*b;u=c;ao=d.y;mt=int(d.x+.5);/* 凑到镜头后头去的部分让显卡自己裁掉，别压扁了糊在镜头上 */float w=uCam-P.z;gl_Position=vec4((uO/uS*2.-1.)*w+P.xy*uCam*uR/uS*2.,1.026*w-.244,w);}`;
+export const STEEL_FS = `centroid in vec3 P,N,Q;in vec2 u;in float ao;flat in int mt;uniform sampler2D uN,uPg;uniform vec4 uMa[${MATS}];uniform vec4 uMb[${MATS}];uniform vec3 uMc[${MATS}];uniform vec3 uL,uKy,uRm,cA,cW,uTone;uniform vec2 uS;uniform float uT,uCam,uSpin,uPk,uEm,uSweep,uDis,uFl,uHot,uGh,uSee;/* 从哪儿截断：x 高度，y 留上头（正）还是下头（负），大小是 2 的那道边会流 */uniform vec2 uCut;/* 地面：在它后头的不画（扎进页面里的兵器） */uniform vec4 uGnd;out vec4 o;
 float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
 /* 照在兵器上的那间屋子：头顶一扇大窗、身后一条冷光、地平线上一道细缝，其余都压黑。黑白分明，金属才硬 */
 float bx(vec2 p,vec2 c,vec2 s,float e){vec2 d=abs(p-c)-s;return smoothstep(e,-e,max(d.x,d.y));}
@@ -18,7 +18,7 @@ float n3(vec3 p){return n1(p.xy+p.z*vec2(.37,.71))*.5+n1(p.yz*1.3+p.x*.53+7.)*.5
 vec3 inv(vec3 p){p=clamp(p,0.,.97);vec3 b=.03-.59*p,a=2.51-2.43*p;return (sqrt(b*b+a*.56*p)-b)/(2.*a)/.82;}
 /* 凹凸：h 在表面上怎么起伏，就把朝向掰过去多少 */
 vec3 bump(vec3 n,float h,float k){vec3 a=dFdx(P),b=dFdy(P),r1=cross(b,n),r2=cross(n,a);float d=dot(a,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-g*k);}
-void main(){float ct=9.;if(uCut.y!=0.){float y=uCut.x;if(abs(uCut.y)>1.5)y+=(n3(Q*7.+vec3(0.,uT*.5,0.))-.5)*.34+sin(atan(Q.x,Q.z)*3.+uT*4.)*.035;ct=(Q.y-y)*sign(uCut.y);if(ct<0.)discard;}float bn=0.;if(uDis>0.){float n=n3(Q*9.)*.65+n3(Q*27.)*.35,th=uDis*1.3-.15;if(n<th)discard;bn=smoothstep(th+.14,th,n);}
+void main(){if(uGnd.w>-90.&&dot(uGnd.xyz,P)<uGnd.w)discard;float ct=9.;if(uCut.y!=0.){float y=uCut.x;if(abs(uCut.y)>1.5)y+=(n3(Q*7.+vec3(0.,uT*.5,0.))-.5)*.34+sin(atan(Q.x,Q.z)*3.+uT*4.)*.035;ct=(Q.y-y)*sign(uCut.y);if(ct<0.)discard;}float bn=0.;if(uDis>0.){float n=n3(Q*9.)*.65+n3(Q*27.)*.35,th=uDis*1.3-.15;if(n<th)discard;bn=smoothstep(th+.14,th,n);}
 vec4 A=uMa[mt],B=uMb[mt];vec3 E=uMc[mt],V=normalize(vec3(0.,0.,uCam)-P),n=normalize(N);if(dot(n,V)<0.)n=-n;
 if(uGh>0.){float f=pow(1.-max(dot(n,V),0.),1.6);o=vec4((mix(cA,cW,.45)*(.10+.9*f)+E*.4)*uGh,0.);return;}
 int k=int(B.y+.5);float ro=B.x,me=A.w,z=B.z,em=1.,hg=0.,al=1.;vec3 T=A.rgb*uTone;
@@ -37,11 +37,11 @@ if(k==2){/* 水晶：背后的东西被掰弯了透过来，里头有裂、有�
 c=bk*mix(vec3(1.),T,.55)*.95+T*T*(.10+.55*dp*veil)*(amb*1.6+uKy*df*.5)+T*(e2*.55+.10*df*uKy)+e*(.14+1.2*pow(1.-nv,3.))+uKy*D*.10*2.+mix(T,vec3(1.),.65)*cr*.26*(.5+df)+T*pow(1.-nv,2.2)*.75;em=.35+.65*veil*veil+.7*pow(1.-nv,2.);al=uPk>0.?1.:clamp(.62+.38*fr+.4*lum_(c),0.,1.);}
 else if(k==8){/* 玉：光能透进去一点，边上发润 */float w=clamp(dot(n,L)*.6+.4,0.,1.);c=T*(amb*occ*1.25+uKy*w*w*.85)+T*pow(1.-nv,2.)*.22*uKy+e*(F*1.1+.05)*os+uKy*F*D*df*.9;}
 else if(k==9){float w=clamp(dot(n,L)*.75+.25,0.,1.);c=T*(w*w*uKy*.62+.05)*occ+vec3(.5,.1,.05)*T*clamp(.35-abs(dot(n,L)),0.,.35)*.7+uKy*pow(nh,24.)*.14*w+uRm*pow(1.-nv,2.4)*.9*occ;}
-else{c=T*(1.-me)*(amb*occ+uKy*df*.95*occ)+(e*mix(F,T*1.18+.04,me)*(.42+1.1*me)+uKy*F*D*df*.55)*os;c+=T*me*amb*.35*occ;if(k==11){float w=smoothstep(-.5,.7,R.y+R.x*.35),s=smoothstep(.0,.5,abs(fract(R.x*.9+R.y*.6+uSpin*.12)-.5)*2.-.35);c+=T*mix(vec3(.80,.78,.98),vec3(1.,.985,.93),w)*dot(uKy,vec3(.33))*(.08+.20*nv*nv)*(.45+.75*s)*mix(.35,1.,ao);}}
+else{c=T*(1.-me)*(amb*occ+uKy*df*.95*occ)+(e*mix(F,T*1.18+.04,me)*(.42+1.1*me)+uKy*F*D*df*.55)*os;c+=T*me*amb*.35*occ;if(k==11){float w=smoothstep(-.5,.7,R.y+R.x*.35),s=smoothstep(.0,.5,abs(fract(R.x*.9+R.y*.6+uSpin*.12)-.5)*2.-.35);c+=T*mix(vec3(.80,.78,.98),vec3(1.,.985,.93),w)*dot(uKy,vec3(.33))*(.035+.12*nv*nv+.16*df*df)*(.30+.90*s)*mix(.25,1.,ao);}}
 c+=uRm*pow(1.-nv,3.2)*(.18+.5*me)*occ;
 c+=E*em*uEm;if(uHot>0.){float h=uHot*smoothstep(-.4,1.,Q.y);c=mix(c,vec3(2.6,.62,.10)*h*(.5+h)+vec3(1.2,1.,.7)*pow(h,4.)*2.5,min(1.,h*.9));}
 /* 薄刃背过去的那一面偶尔会从边上露出一点：压暗，不然是一串白点 */if(dot(normalize(N),V)<0.)c*=.12;float sw=exp(-sq((Q.y+Q.x*.35-uSweep)*8.));c+=(cW*.35+T*1.1)*sw*(.25+1.2*nv)*(k==2?.8:1.);c=c*(1.+2.2*uFl)+cW*uFl*(.05+.9*pow(1.-nv,1.5));c+=mix(cA,cW,bn)*bn*5.;if(uCut.y==1.)c+=mix(cA,cW,.5)*1.8*exp(-ct*40.);
-c=max(c,0.);float m=max(c.r,max(c.g,c.b));o=vec4(sqrt(c/(1.+m))*al,al);}`.replace('void main(){float ct', 'float lum_(vec3 c){return dot(c,vec3(.32,.5,.18));}\nvoid main(){float ct');
+c=max(c,0.);float m=max(c.r,max(c.g,c.b));o=vec4(sqrt(c/(1.+m))*al,al);}`.replace('void main(){if(uGnd', 'float lum_(vec3 c){return dot(c,vec3(.32,.5,.18));}\nvoid main(){if(uGnd');
 
 /** 合进画面。uSm：绕着哪一点（像素）、转过多少、放大多少；uMv 挪了多少（像素）；uSw 影子往哪儿偏、多深；uBl 虚成什么样（像素） */
 export const MELD_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx,uMv;uniform vec4 uSm;uniform vec3 uSw,cA,cW;uniform float uK,uHalo,uBl;out vec4 o;

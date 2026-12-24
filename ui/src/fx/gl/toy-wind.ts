@@ -23,10 +23,11 @@ export function windToy(): Toy {
     draw(b, w) {
       b.A = [0.42, 0.92, 0.86]; b.B = [0.20, 0.62, 0.66]; b.W = [0.92, 1, 0.98]; b.key = [1, 1.08, 1.06]; b.edge = [0.5, 0.95, 0.9]; const on = seg(w.age, 0, 0.8);
       const T: Line[] = W.filter((u) => u.k > 0.03).flatMap((u) => { let q_ = u.P; for (let j = 0; j < 3; j++) q_ = q_.map((q, i) => { const a = q_[i - 1] || q, c = q_[i + 1] || q; return [(a[0] + q[0] * 2 + c[0]) / 4, (a[1] + q[1] * 2 + c[1]) / 4]; }); const p = q_.map((q) => b.on(q[0], q[1], 0.05)); return [{ p, k: 0.55 * u.k * on, w: len(b, 4.5), fade: (f: number) => (1 - f) ** 1.4 * Math.min(1, f * 9) }, { p: p.map((c, i): V3 => [c[0], c[1] - len(b, 7) * Math.sin(i * 0.3 + b.t * 3), c[2]]), k: 0.22 * u.k * on, w: len(b, 9), fade: (f: number) => (1 - f) ** 2 * Math.min(1, f * 6) }]; }); b.web(T, { over: true });
-      b.solids(F.draw(b, [0.84, 1, 0.98]), { shadow: [0.012, -0.022, 0.42] });
+      b.solids(F.draw(b, 'wind'), { shadow: [0.012, -0.022, 0.42] });
       b.bits({ n: 26, way: 'fall', at: [0, 0, 0], box: [b.ex, b.up, 0.3], dir: [clamp(wind * 3, -1, 1), -0.25, 0], v: [0.2 + Math.abs(wind), 0.5 + 1.6 * Math.abs(wind)], size: [0.004, 0.011], long: 1.6, br: 0.5 + 0.6 * Math.abs(wind), turb: 0.4 });
       if (dots >= 0) { const X = clamp(at[0], 60, w.w - 60), Y = clamp(at[1] - 58, 90, w.h - 60); for (let i = 0; i < 4; i++) { const s = dots - 0.25 - i * 0.42; if (s < 0) continue; const e = out(seg(s, 0, 0.3)), c = b.on(X - 27 + i * 18, Y - 3 * hump(s, 0, 0.12, 0.35) + 1.2 * Math.sin(b.t * 1.6 + i), 0.2), fade = 1 - seg(dots, 6.4, 7.4); b.bits({ n: 1, fixed: true, way: 'orbit', at: c, r: [0, 0], size: [len(b, 4.6) * e, len(b, 4.6) * e], br: 1, k: fade, spr: 'disc', solid: true, c: [[0.45, 0.95, 0.88], [0.45, 0.95, 0.88], [0.45, 0.95, 0.88]] }).glow(c[0], c[1], len(b, 15) * e, 0.5 * fade, b.A); } }
     },
+    wet: () => F.soft(),
     pace: (w) => (F.busy || Math.abs(wind) > 0.3 || w.hand.on || w.age < 1.5 || (dots >= 0 && dots < 2.2) ? 2 : w.quiet < 14 ? 1 : 0),
   };
 }

@@ -3,7 +3,7 @@
 import type { V3 } from '../../scene/gl';
 import { CARVE, pieceAt, reel, type Piece, type Reel } from './art';
 
-type Q4 = [number, number, number, number];
+export type Q4 = [number, number, number, number];
 /** 一团火 / 烟 / 水花 */
 export type Puff = { at: V3; /** 半高 */ size: number; rot?: number; /** 放到第几帧（可以带小数） */ f: number; k?: number; seed?: number; /** 火多旺、烟多浓 */ heat?: number; smoke?: number; flip?: boolean; /** 压扁拉宽 */ wide?: number; c?: V3 };
 export const PUFF_N = 16;
@@ -30,13 +30,13 @@ float n=n1(q*8.+vd.x*17.)*.6+n1(q*19.+vd.x*5.+uT*.2)*.4;/* 火团里头一道道
 o=vec4((e+m*A)*k,A*k*min(1.,vd.z));}`;
 
 /* ---------- 立体件 ---------- */
-export const MAT = { steel: 0, skin: 1, rock: 2, leaf: 3, petal: 4, feather: 5, ice: 6, mixed: 7, xray: 8 } as const;
-export type Solid = { id: Piece; at: V3; /** 半高 */ size: number; /** 先绕 z 转、再左右摆、再前后仰 */ rot?: V3; mat: keyof typeof MAT; c?: V3; k?: number; /** 虚成什么样（离焦） */ blur?: number; /** 各种料自己的一个数：钢有多亮、叶子透多少光…… */ p?: number; seed?: number; /** 烧红 / 发光几成 */ hot?: number; /** 散掉几成 */ dis?: number; /** 从底下数，露出来几成；负数是从尖上数（正从缝里往外钻） */ out?: number; flip?: boolean };
+export const MAT = { steel: 0, skin: 1, rock: 2, leaf: 3, petal: 4, feather: 5, ice: 6, mixed: 7, xray: 8, /** 宽羽：圆头、羽轴清楚、边上有几处开叉。形状是算出来的，不用贴图 */ quill: 9 } as const;
+export type Solid = { id: Piece; at: V3; /** 半高 */ size: number; /** 先绕 z 转、再左右摆、再前后仰 */ rot?: V3; /** 直接给朝向，就不看 rot 了 */ q?: Q4; /** 羽毛从根到尖换一种颜色；p 是从多高开始换（0 是根，1 是尖） */ tip?: V3; mat: keyof typeof MAT; c?: V3; k?: number; /** 虚成什么样（离焦） */ blur?: number; /** 各种料自己的一个数：钢有多亮、叶子透多少光…… */ p?: number; seed?: number; /** 烧红 / 发光几成 */ hot?: number; /** 散掉几成 */ dis?: number; /** 从底下数，露出来几成；负数是从尖上数（正从缝里往外钻） */ out?: number; flip?: boolean };
 export const SOLID_N = 24;
-const quat = (rx: number, ry: number, rz: number): Q4 => { const a = Math.cos(rx / 2), b = Math.sin(rx / 2), c = Math.cos(ry / 2), d = Math.sin(ry / 2), e = Math.cos(rz / 2), f = Math.sin(rz / 2); return [b * c * e + a * d * f, a * d * e - b * c * f, a * c * f + b * d * e, a * c * e - b * d * f]; };
+export const quat = (rx: number, ry: number, rz: number): Q4 => { const a = Math.cos(rx / 2), b = Math.sin(rx / 2), c = Math.cos(ry / 2), d = Math.sin(ry / 2), e = Math.cos(rz / 2), f = Math.sin(rz / 2); return [b * c * e + a * d * f, a * d * e - b * c * f, a * c * f + b * d * e, a * c * e - b * d * f]; };
 export function packSolids(L: Solid[]) {
   const d = new Float32Array(L.length * SOLID_N);
-  L.forEach((s, i) => { const [x, y, w, h] = pieceAt(s.id), r = s.rot || [0, 0, 0]; d.set([...s.at, s.size, ...quat(r[0], r[1], r[2]), x, y, s.flip ? -w : w, h, ...(s.c || [1, 1, 1]), s.k ?? 1, MAT[s.mat], s.p ?? 0.5, s.blur ?? 0, s.seed ?? i * 0.61, s.hot ?? 0, s.dis ?? 0, s.out ?? 2, 0], i * SOLID_N); });
+  L.forEach((s, i) => { const [x, y, w0, h] = pieceAt(s.id), w = s.mat === 'quill' ? h * 0.30 : w0, r = s.rot || [0, 0, 0]; d.set([...s.at, s.size, ...(s.q || quat(r[0], r[1], r[2])), x, y, s.flip ? -w : w, h, ...(s.c || [1, 1, 1]), s.k ?? 1, MAT[s.mat], s.p ?? 0.5, s.blur ?? 0, s.seed ?? i * 0.61, s.hot ?? 0, s.dis ?? 0, s.out ?? 2, s.tip ? 1 + 65536 * Math.min(255, Math.round(s.tip[0] * 127)) + 256 * Math.min(255, Math.round(s.tip[1] * 127)) + Math.min(255, Math.round(s.tip[2] * 127)) : 0], i * SOLID_N); });
   return d;
 }
 export const SOLID_VS = `layout(location=0) in vec2 a;layout(location=1) in vec4 b;layout(location=2) in vec4 r;layout(location=3) in vec4 t;layout(location=4) in vec4 c;layout(location=5) in vec4 d;layout(location=6) in vec4 e;uniform vec2 uO,uS;uniform float uR,uCam;uniform vec3 uSh;out vec2 q,tc;out vec3 wp;flat out vec4 vr,vc,vd,ve;flat out float vf;
@@ -48,15 +48,19 @@ export const ENV = `vec3 env(vec3 r,float s,vec3 key,vec3 rim){float a=cos(s),b=
 export const SOLID_FS = `in vec2 q,tc;in vec3 wp;flat in vec4 vr,vc,vd,ve;flat in float vf;uniform sampler2D uC,uD,uN,uPg;uniform vec3 uL,uKy,uRm,uSh,cA,cW;uniform vec2 uS;uniform float uK,uT,uSpin,uPk,uDy;out vec4 o;
 ${NOISE}${ENV}vec3 ro(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 vec3 inv(vec3 p){p=clamp(p,0.,.97);vec3 b=.03-.59*p,a=2.51-2.43*p;return (sqrt(b*b+a*.56*p)-b)/(2.*a)/.82;}
-void main(){vec4 t=texture(uC,tc,vd.z);float a=t.a;if(uSh.z>.001){a=textureLod(uC,tc,2.6).a;o=vec4(0.,0.,0.,a*uSh.z*vc.a*uK*(1.-ve.y));return;}if(a<.02||(ve.z<0.?q.y>-ve.z:1.-q.y>ve.z))discard;
+/* 宽羽的样子：xy 是朝向，z 是暗缝，w 是有没有；h 是羽丝的明暗 */
+vec4 quill(vec2 q,float sd,float aa,out float h){float y=1.-q.y,x=(q.x*2.-1.)*1.06-.11*sin(y*2.4+sd*3.)*y,s=x<0.?-1.:1.,cut=n1(vec2(y*7.5+sd*3.7,s*2.+sd)),w=mix(.15,.94,pow(smoothstep(-.06,.60,y),.8))*sqrt(max(0.,1.-sq(max(0.,(y-.70)/.292))));
+w-=.20*smoothstep(.66,.80,cut)*smoothstep(.45,.75,y)*w;float d=w-abs(x),k=abs(x)/max(w,.05),b=n1(vec2(abs(x)*5.-y*34.,abs(x)*16.+y*5.+sd*9.)),f=n1(vec2(abs(x)*7.-y*90.,sd*5.+s)),rib=exp(-sq(x/(.030+.030*(1.-y))));
+h=.60+.24*b+.10*f+.22*rib;vec2 g=vec2(s*(.16+.42*k*k)-s*.35*exp(-sq((abs(x)-.09)/.06)),.10*(b-.5)-.25*sq(max(0.,(y-.6)/.4)));return vec4(g*.5+.5,mix(.62,1.,smoothstep(.0,.30,y))*(1.-.30*exp(-sq((abs(x)-.075)/.045))*(1.-y*.5)),smoothstep(0.,aa,d)*step(q.y,1.));}
+void main(){bool ql=vd.x>8.5;float qh=0.,qa=max(fwidth(q.x)*3.,exp2(vd.z)*.010);vec4 t=ql?quill(q,vd.w,uSh.z>.001?.34:qa,qh):texture(uC,tc,vd.z);float a=t.a;if(uSh.z>.001){if(!ql)a=textureLod(uC,tc,2.6).a;o=vec4(0.,0.,0.,a*uSh.z*vc.a*uK*(1.-ve.y));return;}if(a<.02||(ve.z<0.?q.y>-ve.z:1.-q.y>ve.z))discard;
 float sd=vd.w,bn=0.;if(ve.y>0.){float n=n1(q*vec2(9.,13.)+sd*7.)*.65+n1(q*27.+sd)*.35,th=ve.y*1.25-.12;if(n<th)discard;bn=smoothstep(th+.14,th,n);}
-float x=texture(uD,tc,vd.z).r;vec2 g=(t.rg*2.-1.)*vec2(vf,1.);vec3 N=ro(vr,vec3(g,sqrt(max(.02,1.-dot(g,g)))));if(N.z<0.)N=-N;vec3 V=normalize(vec3(0.,0.,3.2)-wp),L=normalize(uL-wp),H=normalize(L+V),R=reflect(-V,N);float ao=t.b,df=dot(N,L),sp=max(dot(N,H),0.),fr=pow(1.-max(dot(N,V),0.),3.);vec3 T=vc.rgb,c=vec3(0.);int m=int(vd.x+.5);float al=a;
+float x=ql?qh:texture(uD,tc,vd.z).r;vec2 g=(t.rg*2.-1.)*vec2(vf,1.);vec3 N=ro(vr,vec3(g,sqrt(max(.02,1.-dot(g,g)))));if(N.z<0.)N=-N;vec3 V=normalize(vec3(0.,0.,3.2)-wp),L=normalize(uL-wp),H=normalize(L+V),R=reflect(-V,N);float ao=t.b,df=dot(N,L),sp=max(dot(N,H),0.),fr=pow(1.-max(dot(N,V),0.),3.);vec3 T=vc.rgb,c=vec3(0.);int m=int(vd.x+.5);float al=a;
 if(m==0){float br=.88+.24*n1(vec2(q.x*160.,q.y*5.)+sd*9.);c=env(R,uSpin+sd*.3,uKy,uRm)*T*(.55+vd.y*1.3)*br*mix(.35,1.,ao)+uKy*pow(sp,90.)*2.4+uRm*fr*.55;}
 else if(m==1){/* 皮肤：压暗，只让边上那圈光把形体勾出来 */float w=clamp(df*.75+.25,0.,1.);c=T*(w*w*vd.y*uKy+.035)*mix(.4,1.,ao)+vec3(.5,.1,.05)*T*clamp(.35-abs(df),0.,.35)*vd.y+uRm*pow(fr,.75)*1.5*ao+uKy*pow(sp,24.)*.16*vd.y;}
 else if(m==2){float n=n1(q*30.+sd*11.)*.5+n1(q*70.)*.5;c=T*(.07+1.15*max(df,0.)*uKy)*mix(.22,1.,ao)*(.72+.56*n)+uRm*fr*.55*ao;}
 else if(m==3){/* 叶子：正面有蜡光，背着光的时候透亮 */vec3 b=T*mix(.38,1.4,x)*mix(vec3(1.),vec3(1.25,1.1,.55),smoothstep(.62,1.,x)*.6);c=b*(.10+.80*max(df,0.)*uKy)*mix(.5,1.,ao)+b*vec3(1.05,1.15,.35)*max(-dot(N,normalize(L*vec3(1.,1.,-1.))),0.)*vd.y*1.2*uKy+uKy*pow(sp,26.)*.42+uRm*fr*.35;}
 else if(m==4){vec3 b=x<.12?vec3(1.,.62,.12)*1.1:mix(T*T*.75,mix(T,vec3(1.),.35),smoothstep(.35,.95,x));c=b*(.16+.85*max(df,0.)*uKy)*mix(.3,1.,ao)+b*max(-df+.35,0.)*.35*vd.y+uKy*pow(sp,18.)*.12+uRm*fr*.4;}
-else if(m==5){vec3 b=T*mix(.45,1.15,x);c=b*(.18+.85*max(df*.6+.4,0.)*uKy)*ao+b*fr*.5*uRm+uKy*pow(sp,12.)*.14;}
+else if(m==5||m==9){/* 羽毛：根上一个色，往尖上慢慢换成另一个色；换了色的那截带一点绸子似的光 */float y=1.-q.y,g2=0.;if(ve.w>.5){float w=ve.w-1.,r8=floor(w/65536.),g8=floor((w-r8*65536.)/256.);g2=smoothstep(vd.y,vd.y+.36,y+(n1(q*vec2(7.,3.)+sd*5.)-.5)*.10);T=mix(T,vec3(r8,g8,w-r8*65536.-g8*256.)/127.,g2);if(ql)T*=mix(vec3(1.),vec3(.93,.80,.62),g2*smoothstep(.76,1.02,y));}vec3 b=T*mix(.45,1.15,x);c=b*(ql?.40+.72*max(df*.5+.5,0.)*uKy:.18+.85*max(df*.6+.4,0.)*uKy)*ao+b*fr*.5*uRm+uKy*pow(sp,12.)*(.05+.13*max(T.r,max(T.g,T.b)));c+=T*uKy*pow(sp,5.)*.4*g2;}
 else if(m==6){/* 冰：背后的画面被掰弯、里头有裂纹和气泡、棱上一线亮 */vec2 s=vec2(gl_FragCoord.x,uS.y-gl_FragCoord.y)/uS;float ck=pow(abs(n1(q*vec2(5.,11.)+N.xy*3.+sd*7.)-.5)*2.,.5),cr=smoothstep(.16,.02,ck),dep=clamp(x*1.3,0.,1.);vec3 bk=uPk>0.?inv(textureLod(uPg,s+N.xy*vec2(-.10,.055)*(.4+dep),.6).rgb)*uPk:vec3(0.);vec3 e=env(R,uSpin+sd,uKy,uRm),e2=env(normalize(N*vec3(-1.,1.,.4)),uSpin*1.7+sd*2.,uKy,uRm);
 c=bk*mix(vec3(1.),vec3(.55,.82,.98),.35+.5*dep)*1.15+T*(.05+.20*dep)+e*(.18+.9*fr)+e2*.22*T+vec3(.7,.9,1.)*cr*.22*dep+uKy*pow(sp,70.)*2.6;c+=T*pow(1.-ao,1.)*.2;al=a*(uPk>0.?.96:clamp(.30+.45*dep+fr*.5+lumi(e)*.5,0.,.95));}
 else if(m==7){int i=int(x*4.+.5);vec3 e=env(R,uSpin+sd*.3,uKy,uRm);if(i<=1)c=e*vec3(.30,.27,.36)*mix(.4,1.,ao)+vec3(.012,.010,.020)+uKy*pow(sp,60.)*.8;else if(i==2)c=e*vec3(1.35,.92,.38)*mix(.35,1.,ao)+vec3(.10,.055,.012)+uKy*vec3(1.,.8,.45)*pow(sp,60.)*1.8;else if(i==3)c=e*vec3(.45,.18,.9)+T*(.35+1.4*vd.y);else c=e*vec3(1.4,1.1,.62)+vec3(1.,.72,.3)*(.12+.5*fr)+uKy*pow(sp,40.)*2.2;c+=uRm*fr*.5;}

@@ -225,3 +225,6 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 .stay.away > canvas { opacity: 0; }
 .stay > .hot { position: absolute; display: block; border-radius: 50%; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .stay > .hot[hidden], .stay.away > .hot { display: none; }
+/* 正玩着的这几秒：按久了不选字、不弹复制菜单；歇下来又能选了 */
+dialog.toying, dialog.toying * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+dialog.toying :is(input, textarea) { -webkit-user-select: auto; user-select: auto; }

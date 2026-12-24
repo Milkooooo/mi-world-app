@@ -50,7 +50,9 @@ export function matte(im: ImageData): ImageData {
 export const PIC_W = 112;
 
 /** 光照在画上。px：从左上角数的像素；irr：这儿四周有多少光；ld：光从哪边来。返回照亮以后多出来的颜色，a 是“这儿是人”几成 */
-export const LIT = `uniform sampler2D uPic;uniform vec4 uPm;uniform vec2 uPf;uniform float uPk;
+export const LIT = `uniform sampler2D uFo;uniform float uFk;
+/* 这一点上，挡在人前面的东西盖住了几成 */float fore(vec2 u){if(uFk<=0.)return 0.;vec4 f=texture(uFo,u);return smoothstep(.05,.5,max(f.a,max(f.r,max(f.g,f.b))*.8));}
+uniform sampler2D uPic;uniform vec4 uPm;uniform vec2 uPf;uniform float uPk;
 vec4 onPic(vec2 px,vec3 irr,vec2 ld){if(uPk<=0.)return vec4(0.);vec2 u=px*uPm.xy+uPm.zw,b=smoothstep(vec2(-.015),vec2(.02),min(u,1.-u));float in_=b.x*b.y;if(uPf.y>0.)in_*=1.-smoothstep(uPf.x,uPf.y,px.y);if(in_<=0.)return vec4(0.);
 vec2 e=1.6/vec2(textureSize(uPic,0));vec4 P=texture(uPic,u);vec2 g=vec2(texture(uPic,u+vec2(e.x,0.)).a-texture(uPic,u-vec2(e.x,0.)).a,texture(uPic,u+vec2(0.,e.y)).a-texture(uPic,u-vec2(0.,e.y)).a);
 float edge=1.-smoothstep(.45,.98,P.a);float rim=(clamp(-dot(g,ld)*1.7,0.,1.)+.35*clamp(length(g)*1.2,0.,1.))*mix(.12,1.,edge)*smoothstep(.16,.5,length(g));vec3 al=P.rgb*P.rgb;float man=smoothstep(.12,.7,P.a);return vec4((al*mix(.5,.015,man)+(al*.8+.1)*rim*1.9)*irr*in_*uPk,man*in_*uPk);}

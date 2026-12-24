@@ -31,7 +31,7 @@ function stage() {
 /** 在这份档案里住下来；返回怎么收走 */
 export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): (() => void) | undefined {
   const kind = playful(aura); if (!kind) return undefined;
-  let line: StayLine | null = null, box: HTMLElement | null = null, cv: HTMLCanvasElement, gone = false, els: (HTMLElement | null)[] = [], top0 = 0, last = 0, shown = false, resting = false, strong = false, tall = 0, wet: [number, number, number][] = [];
+  let line: StayLine | null = null, box: HTMLElement | null = null, cv: HTMLCanvasElement, gone = false, els: (HTMLElement | null)[] = [], top0 = 0, last = 0, shown = false, resting = false, napping = false, strong = false, tall = 0, wet: [number, number, number][] = [];
   const act = stage(), glass = kind === 'glass', offs: (() => void)[] = [], timers = new Set<ReturnType<typeof setTimeout>>(), later = (ms: number, f: () => void) => { const t = setTimeout(() => { timers.delete(t); if (!gone) f(); }, ms); timers.add(t); return t; };
   const on = <K extends keyof HTMLElementEventMap>(e: EventTarget, k: K | string, f: (e: never) => void, o: AddEventListenerOptions = { passive: true }) => { e.addEventListener(k, f as EventListener, o); offs.push(() => e.removeEventListener(k, f as EventListener, o)); };
   const w = () => d.clientWidth, h = () => d.clientHeight;
@@ -49,10 +49,22 @@ export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): ((
     if (w() < 200 || h() < 260) return; box = document.createElement('div'); box.className = 'stay ' + (glass ? 'on-glass' : 'on-page'); box.setAttribute('aria-hidden', 'true'); cv = document.createElement('canvas'); box.style.setProperty('--w', w() + 'px'); box.style.setProperty('--h', h() + 'px'); if (glass) { const p = getComputedStyle(d); box.style.setProperty('--pt', p.paddingTop); box.style.setProperty('--pl', p.paddingLeft); } box.append(cv);
     line = stayOn(cv, [table, id], aura, { w: w(), h: h(), strong: false }, (m) => {
       if (gone) return;
-      if (m.k === 'live') { shown = true; box!.classList.add('up'); } else if (m.k === 'hot') { spots(m.L); wet = m.wet; } else if (m.k === 'hum') buzz(m.how); else if (m.k === 'act') for (const a of m.L) { const e = els[a.i]; if (e) act.play(e, a); } else box!.dataset.nap = m.on ? '1' : '';
+      if (m.k === 'live') { shown = true; box!.classList.add('up'); } else if (m.k === 'hot') { spots(m.L); wet = m.wet; } else if (m.k === 'hum') { buzz(m.how); if (performance.now() - tapped < 500) fun(); } else if (m.k === 'act') for (const a of m.L) { const e = els[a.i]; if (e) act.play(e, a); } else { napping = m.on; box!.dataset.nap = m.on ? '1' : ''; if (m.on) calmDown(); guard(); }
     });
-    if (!line) return void (box = null); d.prepend(box); listen(); if (!press(false)) leave();
+    if (!line) return void (box = null); d.prepend(box); listen(); guard(); if (!press(false)) leave();
   }
+  /* ---------- 正玩着吗：刚碰过这层东西的几秒里，手指再上来就还是在玩——横着划不翻页，慢慢拖不滚动，按久了也不选字。
+     平时照旧：没玩过它，长按照样能选字、复制；使劲一甩照样能滚。 ---------- */
+  const FUN = 4200; let played = -1e9, tapped = -1e9, ease: ReturnType<typeof setTimeout> | undefined;
+  const calmDown = () => { played = -1e9; clearTimeout(ease); d.classList.remove('toying'); };
+  const fun = () => { played = performance.now(); if (!d.classList.contains('toying')) { d.classList.add('toying'); getSelection()?.removeAllRanges(); } clearTimeout(ease); ease = later(FUN + 1800, calmDown); };
+  /** 点了一下空处（点按钮、点图、点折叠条不算，那是在办正事） */ const tap = (t: EventTarget | null) => { if (!(t as HTMLElement)?.closest?.('button, a, summary, img, [role=button], [data-feel]')) tapped = performance.now(); };
+  const playing = () => performance.now() - played < FUN;
+  offs.push(calmDown);
+  /* 拦滚动得先挂好一个“会拦”的耳朵；它睡着、歇着的时候就摘掉，不拖累平时滑页面 */
+  let grip = false, guarded = false; const stop = (e: TouchEvent) => { if (grip && e.cancelable) e.preventDefault(); };
+  const guard = () => { const want = !!box && !resting && !napping && !gone; if (want === guarded) return; guarded = want; if (want) d.addEventListener('touchmove', stop, { passive: false }); else d.removeEventListener('touchmove', stop); };
+  offs.push(() => { d.removeEventListener('touchmove', stop); guarded = false; });
   /* ---------- 能抓的那几处 ---------- */
   const pool: HTMLElement[] = []; let grabbed: HTMLElement | null = null;
   function spots(L: Hot[]) {
@@ -62,24 +74,25 @@ export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): ((
   const at = (e: { clientX: number; clientY: number }): [number, number] => { const r = cv.getBoundingClientRect(), k = r.width ? w() / r.width : 1; return [(e.clientX - r.left) * k, (e.clientY - r.top) * k]; };
   const tell = (how: 'down' | 'move' | 'up' | 'off', e: { clientX: number; clientY: number; timeStamp: number }, g?: number) => { const [x, y] = at(e); line?.poke({ how, x, y, g, at: e.timeStamp }); };
   function hold(e: HTMLElement) {
-    e.addEventListener('pointerdown', (p) => { if (!p.isPrimary || resting) return; p.stopPropagation(); grabbed = e; try { e.setPointerCapture(p.pointerId); } catch { /* 抓不住就跟着走一段算一段 */ } tell('down', p, Number(e.dataset.g)); });
+    e.addEventListener('pointerdown', (p) => { if (!p.isPrimary || resting) return; p.stopPropagation(); fun(); grabbed = e; try { e.setPointerCapture(p.pointerId); } catch { /* 抓不住就跟着走一段算一段 */ } tell('down', p, Number(e.dataset.g)); });
     e.addEventListener('pointermove', (p) => { if (grabbed === e) for (const q of p.getCoalescedEvents?.().slice(-3) || [p]) tell('move', q); });
-    for (const n of ['pointerup', 'pointercancel'] as const) e.addEventListener(n, (p) => { if (grabbed !== e) return; grabbed = null; tell(n === 'pointerup' ? 'up' : 'off', p); });
+    for (const n of ['pointerup', 'pointercancel'] as const) e.addEventListener(n, (p) => { if (grabbed !== e) return; grabbed = null; fun(); tell(n === 'pointerup' ? 'up' : 'off', p); });
     e.addEventListener('touchstart', (q) => q.stopPropagation(), { passive: true });
   }
   /* ---------- 别处的手指只看不拦：滚动、点按钮都照常 ---------- */
   function listen() {
     /* 横着划本来是翻页。落在水珠、藤蔓上，或者先按住一小会儿再划，就是在玩：翻页那边看见 data-play 就不接 */
-    let hold: ReturnType<typeof setTimeout> | undefined, p0: [number, number, number] = [0, 0, 0], far = false; const letgo = () => { clearTimeout(hold); setTimeout(() => delete d.dataset.play, 0); };
-    on(d, 'pointerdown', (e: PointerEvent) => { if (!e.isPrimary || resting) return; const [x, y] = at(e); p0 = [e.clientX, e.clientY, e.timeStamp]; far = false; clearTimeout(hold); delete d.dataset.play; if (wet.some((q) => Math.hypot(q[0] - x, q[1] - y) < q[2])) { d.dataset.play = ''; far = true; } else hold = later(190, () => { d.dataset.play = ''; }); }, { passive: true, capture: true });
-    on(d, 'pointermove', (e: PointerEvent) => { if (!e.isPrimary || far || Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) <= 9) return; far = true; clearTimeout(hold); /* 手机卡了一下，闹钟先响、手指后到：按手指真正动起来的时刻算 */ if (e.timeStamp - p0[2] < 190) delete d.dataset.play; }, { passive: true, capture: true }); for (const n of ['pointerup', 'pointercancel']) on(window, n, letgo, { passive: true, capture: true }); offs.push(letgo);
+    let hold: ReturnType<typeof setTimeout> | undefined, p0: [number, number, number] = [0, 0, 0], far = false, wetly = false, eager = false; const letgo = () => { clearTimeout(hold); if (grip) fun(); grip = false; setTimeout(() => delete d.dataset.play, 0); };
+    on(d, 'pointerdown', (e: PointerEvent) => { if (!e.isPrimary || resting) return; const [x, y] = at(e); p0 = [e.clientX, e.clientY, e.timeStamp]; far = false; clearTimeout(hold); delete d.dataset.play; grip = false; eager = playing(); wetly = eager || wet.some((q) => Math.hypot(q[0] - x, q[1] - y) < q[2]); if (wetly) d.dataset.play = ''; hold = later(190, () => { d.dataset.play = ''; grip = true; }); }, { passive: true, capture: true });
+    on(d, 'pointermove', (e: PointerEvent) => { if (!e.isPrimary || far || Math.hypot(e.clientX - p0[0], e.clientY - p0[1]) <= 9) return; far = true; clearTimeout(hold); const ms = e.timeStamp - p0[2], dx = Math.abs(e.clientX - p0[0]), dy = Math.abs(e.clientY - p0[1]); /* 手机卡了一下，闹钟先响、手指后到：按手指真正动起来的时刻算 */ if (ms < 190) { grip = eager && !(dy > dx * 1.4 && ms < 90); if (!wetly) delete d.dataset.play; } if (d.dataset.play !== undefined && (grip || dx > dy)) fun(); }, { passive: true, capture: true }); for (const n of ['pointerup', 'pointercancel']) on(window, n, letgo, { passive: true, capture: true }); offs.push(letgo);
+    on(d, 'contextmenu', (e: Event) => { if (d.classList.contains('toying') && !(e.target as HTMLElement).closest?.('input, textarea')) e.preventDefault(); }, { passive: false });
     const turning = () => d.dataset.paging !== undefined;
     let finger = -1, from = 0; const mine = (t: EventTarget | null) => !!(t as HTMLElement)?.closest?.('.hot, input, textarea, select');
     on(d, 'touchstart', (e: TouchEvent) => { if (resting || finger >= 0 || mine(e.target)) return; const t = e.changedTouches[0]; finger = t.identifier; from = d.scrollTop; tell('down', { clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); });
     const find = (e: TouchEvent) => [...e.changedTouches].find((t) => t.identifier === finger);
     on(d, 'touchmove', (e: TouchEvent) => { const t = find(e); if (t && turning()) { finger = -1; tell('off', { clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); } else if (t) tell('move', { clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); });
-    for (const n of ['touchend', 'touchcancel']) on(d, n, (e: TouchEvent) => { const t = find(e); if (!t) return; finger = -1; tell(n === 'touchend' && Math.abs(d.scrollTop - from) < 4 ? 'up' : 'off', { clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); });
-    let mouse = false; on(d, 'pointerdown', (e: PointerEvent) => { if (e.pointerType !== 'mouse' || resting || mine(e.target)) return; mouse = true; from = d.scrollTop; tell('down', e); }); on(d, 'pointermove', (e: PointerEvent) => { if (mouse && e.pointerType === 'mouse') { if (turning()) mouse = false; tell(mouse ? 'move' : 'off', e); } }); for (const n of ['pointerup', 'pointercancel']) on(d, n, (e: PointerEvent) => { if (mouse && e.pointerType === 'mouse') { mouse = false; tell(n === 'pointerup' ? 'up' : 'off', e); } });
+    for (const n of ['touchend', 'touchcancel']) on(d, n, (e: TouchEvent) => { const t = find(e); if (!t) return; finger = -1; if (n === 'touchend') tap(e.target); tell(n === 'touchend' && Math.abs(d.scrollTop - from) < 4 ? 'up' : 'off', { clientX: t.clientX, clientY: t.clientY, timeStamp: e.timeStamp }); });
+    let mouse = false; on(d, 'pointerdown', (e: PointerEvent) => { if (e.pointerType !== 'mouse' || resting || mine(e.target)) return; mouse = true; from = d.scrollTop; tell('down', e); }); on(d, 'pointermove', (e: PointerEvent) => { if (mouse && e.pointerType === 'mouse') { if (turning()) mouse = false; tell(mouse ? 'move' : 'off', e); } }); for (const n of ['pointerup', 'pointercancel']) on(d, n, (e: PointerEvent) => { if (mouse && e.pointerType === 'mouse') { mouse = false; if (n === 'pointerup') tap(e.target); tell(n === 'pointerup' ? 'up' : 'off', e); } });
     /* 滑页面：玻璃上的待在原地，等停下来再重新拓一张；长在页面上的跟着走，走远了就搬过来重新长 */
     let calm: ReturnType<typeof setTimeout> | undefined; const settle = (ms: number) => { clearTimeout(calm); calm = later(ms, () => { if (finger >= 0 || mouse || grabbed || isBusy()) return settle(160); if (!free() || resting) return; const moved = Math.abs(d.scrollTop - top0), grew = Math.abs(d.scrollHeight - tall) > 6; if (glass) { if (moved > 1 || grew || dirty) press(true); dirty = false; } else if (moved > h() * 0.42 || grew) { box!.classList.remove('up'); later(shown ? 240 : 0, () => { if (free() && !resting && press(false)) box!.classList.add('up'); else settle(300); }); dirty = false; } else if (dirty) { dirty = false; const back = d.scrollTop; if (Math.abs(back - top0) < 1) press(true); } }); };
     on(d, 'scroll', () => { const y = d.scrollTop, by = y - last; last = y; line?.roll(y - top0, by); settle(280); });
@@ -87,7 +100,7 @@ export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): ((
     let dirty = false; on(d, 'load', () => { dirty = true; settle(700); }, { passive: true, capture: true }); on(d, 'toggle', () => { dirty = true; settle(520); }, { passive: true, capture: true });
     const ro = new ResizeObserver(() => { if (Math.abs(d.scrollHeight - tall) > 6) settle(620); }); for (const e of d.children) if (e !== box) ro.observe(e); offs.push(() => ro.disconnect());
     /* 上头又开了一层、切到后台、正在放招：歇着 */
-    const look = () => { const no = !free(); if (no === resting) return; resting = no; line?.rest(no); box!.classList.toggle('away', no); if (!no && strong) { later(60, () => { if (free()) press(false); }); } }; const watch = setInterval(look, 200); offs.push(() => clearInterval(watch)); on(document, 'visibilitychange', look);
+    const look = () => { const no = !free(); if (no === resting) return; resting = no; line?.rest(no); box!.classList.toggle('away', no); if (no) calmDown(); guard(); if (!no && strong) { later(60, () => { if (free()) press(false); }); } }; const watch = setInterval(look, 200); offs.push(() => clearInterval(watch)); on(document, 'visibilitychange', look);
     offs.push(useMi.subscribe((s, was) => { if (s.casting && !was.casting) { strong = true; act.clear(); look(); } if (s.theme !== was.theme || s.motion !== was.motion || s.fxLevel !== was.fxLevel) { if (motionLevel() !== 'full' || s.fxLevel !== 'full') leave(); else { dirty = true; settle(700); } } }));
     /* 水往低处流：手机歪一点，水面就跟着找平 */
     if (sigFor(aura) === 'tide') { let sent = 0; on(window, 'deviceorientation', (e: DeviceOrientationEvent) => { if (e.beta === null || e.gamma === null || e.timeStamp - sent < 60 || resting) return; sent = e.timeStamp; const q = Math.PI / 180, x = Math.sin(e.gamma * q) * Math.cos(e.beta * q * 0.5), y = Math.max(0.3, Math.sin(Math.min(90, Math.max(0, e.beta)) * q)), l = Math.hypot(x, y); line?.tilt(x / l, y / l); }); }

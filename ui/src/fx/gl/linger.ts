@@ -23,7 +23,7 @@ export class Linger {
   get awake() { return !this.nap && !this.hold && !this.paused; }
   /** 换上新拓的一页。soft：只是滑了一小截，东西都还在原来的地方，别重来 */
   page(p: Rub, o: { soft?: boolean; strong?: boolean }) {
-    const { w } = this; this.b.lab.givePage(p.pic as TexImageSource, p.map as TexImageSource); p.pic.close(); p.map.close(); w.plan = p.plan; if (o.soft && w.roll) this.toy?.shift?.(w.roll); w.roll = w.rolled = 0;
+    const { w } = this; this.b.lab.givePage(p.pic as TexImageSource, p.map as TexImageSource); p.pic.close(); p.map.close(); w.plan = p.plan; if (o.soft && w.roll) this.toy?.shift?.(w.roll); w.slid = w.roll; w.roll = w.rolled = 0;
     if (!o.soft) { w.strong = !!o.strong; w.age = 0; w.mark.fill(0); w.marked = true; this.toy?.fresh(w); if (this.o.skip) { for (let i = 0; i < this.o.skip * 24; i++) this.step(1 / 24); w.acts = []; w.hum = null; } }
     this.hold = false; this.wake();
   }

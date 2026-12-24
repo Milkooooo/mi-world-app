@@ -10,7 +10,7 @@ import { HAND_FS, HAND_VS } from './hand';
 import { FUR_FS, LAYERS, PAGE_VS, pageSrc, SLAB_FS, SLAB_N, SLAB_VS, TUFT_FS, TUFT_N, TUFT_VS } from './page';
 import { unpack, type ArtId } from './art';
 import { AQUA_FS, FLOWW_FS, PUFF_FS, PUFF_N, PUFF_VS, SOLID_FS, SOLID_N, SOLID_VS } from './real';
-import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, UP_FS } from './post';
+import { CELL_FS, DOWN_FS, EYE_VS, FINAL_FS, FULL_VS, RAYS_FS, TILT_FS, UP_FS } from './post';
 import type { Scene } from './scene';
 import { MESH_N, type Mesh } from './mesh';
 import { WORKS } from './smith';
@@ -29,7 +29,7 @@ const HEAD: Record<string, string> = { 'head/dragon': 'M-.8 -.5L-.2 -.62L-.9 -1.
 const EYE = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 /** 立体的一件：哪件、在哪儿、怎么转、多大（半高）；out：从尖上数露出来几成 */
 export type Part = { id: string; m?: Float32Array; at: V3; size: number; /** 露出来几成（从尖那头数） */ out?: number; /** 从这个高度截断：[高度, 1 留上头 / -1 留下头 / ±2 边是流动的] */ cut?: [number, number] };
-export type ModelOpt = { k?: number; key?: V3; edge?: V3; light?: V3; tone?: V3; /** 屋子转了多少：金属上的光跟着流 */ spin?: number; em?: number; sweep?: number; flash?: number; dis?: number; hot?: number; halo?: number; /** 虚焦（屏幕像素） */ blur?: number; /** 影子往哪儿偏、多深 */ shadow?: V3; /** 挥起来的拖影：绕着哪一点转了多少，再加上挪了多少 */ smear?: { at: [number, number] | V3; ang?: number; grow?: number; mv?: [number, number] }; ghosts?: { parts: Part[]; k: number }[] };
+export type ModelOpt = { k?: number; key?: V3; edge?: V3; light?: V3; tone?: V3; /** 屋子转了多少：金属上的光跟着流 */ spin?: number; em?: number; sweep?: number; flash?: number; dis?: number; hot?: number; halo?: number; /** 地面在哪儿：朝向和高度，后头的不画 */ ground?: [number, number, number, number]; /** 虚焦（屏幕像素） */ blur?: number; /** 影子往哪儿偏、多深 */ shadow?: V3; /** 挥起来的拖影：绕着哪一点转了多少，再加上挪了多少 */ smear?: { at: [number, number] | V3; ang?: number; grow?: number; mv?: [number, number] }; ghosts?: { parts: Part[]; k: number }[] };
 export class Lab {
   gl: WebGL2RenderingContext; hdr = true; soft: boolean; lost = false;
   /** 画卡片用的那张大画布有多大 */
@@ -63,7 +63,7 @@ export class Lab {
   prog(key: string): Prog {
     let p = this.progs.get(key);
     if (!p) {
-      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'puff' ? [PUFF_VS, PUFF_FS] : key === 'solid' ? [SOLID_VS, SOLID_FS] : key === 'floww' ? [BAND_VS, FLOWW_FS] : key === 'aqua' ? [FULL_VS, AQUA_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'steel' ? [STEEL_VS, STEEL_FS] : key === 'meld' ? [FULL_VS, MELD_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
+      const [vs, fs] = key.startsWith('f:') ? [FIELD_VS, fieldSrc(key.slice(2))] : key === 'bits' ? [BITS_VS, BITS_FS] : key === 'prop' ? [PROP_VS, PROP_FS] : key === 'band' ? [BAND_VS, BAND_FS] : key === 'puff' ? [PUFF_VS, PUFF_FS] : key === 'solid' ? [SOLID_VS, SOLID_FS] : key === 'floww' ? [BAND_VS, FLOWW_FS] : key === 'aqua' ? [FULL_VS, AQUA_FS] : key === 'hand' ? [HAND_VS, HAND_FS] : key === 'deck' ? [DECK_VS, DECK_FS] : key === 'slab' ? [SLAB_VS, SLAB_FS] : key === 'fur' ? [BAND_VS, FUR_FS] : key === 'tuft' ? [TUFT_VS, TUFT_FS] : key.startsWith('p:') ? [PAGE_VS, pageSrc(key.slice(2))] : key === 'steel' ? [STEEL_VS, STEEL_FS] : key === 'meld' ? [FULL_VS, MELD_FS] : key === 'final' ? [EYE_VS, FINAL_FS] : key === 'tilt' ? [FULL_VS, TILT_FS] : [FULL_VS, { down: DOWN_FS, up: UP_FS, rays: RAYS_FS, cell: CELL_FS }[key]!];
       this.progs.set(key, p = makeProg(this.gl, vs, guard(fs), this.soft));
     }
     return p;
@@ -155,11 +155,16 @@ export class Lab {
     p.v2('uS', s.w, s.h).f('uT', s.t % 100).f('uPan', s.pan).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W); v('uX', P.x); v('uY', P.y); v('uZ', P.z); v('uV', P.v); v('uU', P.u);
     this.square();
     gl.enable(gl.BLEND);
-    if (s.tiles) this.loose(s, s.tiles);
-    return b;
+    if (s.tiles) this.loose(s, s.tiles, false);
+    if (!s.eye) return b;
+    // 机位歪过去了：整页当成一块有厚度的玻璃，照着看过去的样子再摆一遍
+    const c = this.buf8('page2', w, h), q = this.prog('tilt').use(); this.into(c, false); gl.disable(gl.BLEND); this.bind(q, 'uPg', 1, b.tex); q.v2('uS', s.w, s.h).v3('cA', s.A).v3('cW', s.W); this.aimTo(q, s); this.square(); gl.enable(gl.BLEND);
+    return c;
   }
+  /** 从屏幕上一点往页面上找，要用的几个数 */
+  private aimTo(p: Prog, s: Scene) { const e = s.eye; p.v4('uAo', s.cx, s.cy, s.R, s.cam).f('uAe', e ? 1 : 0); p.m3('uAm', e ? e.m : EYE); if (e) { const v = [-e.at[0], -e.at[1], s.cam - e.at[2]], m = e.m; p.v3('uAt3', [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]); } }
   /** 不垫整页，只把这几块画进画面里：页面自己正被切成两半的时候用 */
-  loose(s: Scene, t: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> }) { const { pg } = this; if (!pg) return; const q = this.prog('slab').use(); this.bind(q, 'uPg', 1, pg.pic); this.noiseTo(q, 0); q.v2('uO', s.cx, s.cy).v2('uS', s.w, s.h).f('uR', s.R).f('uCam', 3.2).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W).v3('uL', s.sun); q.i('uLay', 1); this.slabs(t.one, 1); q.i('uLay', LAYERS); this.slabs(t.many, LAYERS); }
+  loose(s: Scene, t: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> }, on = true) { const { pg } = this; if (!pg) return; const q = this.prog('slab').use(); this.bind(q, 'uPg', 1, pg.pic); this.noiseTo(q, 0); q.v2('uO', s.cx, s.cy).v2('uS', s.w, s.h).f('uR', s.R).f('uCam', on ? s.cam : 3.2).f('uT', s.t % 100).v3('cA', s.A).v3('cB', s.B).v3('cW', s.W).v3('uL', s.sun); q.i('uLay', 1); this.slabs(t.one, 1); q.i('uLay', LAYERS); this.slabs(t.many, LAYERS); }
   private inst = new Map<string, { vao: WebGLVertexArrayObject; buf: WebGLBuffer }>();
   /** 一大批小块共用一套画法。parts：每一格占几个数 */
   private crowd(key: string, parts: number[], d: Float32Array<ArrayBuffer>, n: number, each: number) {
@@ -203,8 +208,8 @@ export class Lab {
     return (this.anvil = { w: W, h: H, ms, fb, tex, rb: [c, d] });
   }
   /** 画几件立体的东西（它们之间自己分前后），再合进 b。s：一个屏幕像素几个点 */
-  steel(sc: Pick<Scene, 'cx' | 'cy' | 'h' | 'R' | 't' | 'A' | 'W' | 'key' | 'edge' | 'amb'>, L: Part[], o: ModelOpt, k: number, s: number, b: Buf) {
-    const { gl } = this, CAM = 3.2, R = sc.R * s, ox = sc.cx * s, oy = (sc.h - sc.cy) * s, F = (m: Float32Array | undefined) => m || EYE;
+  steel(sc: Pick<Scene, 'cam' | 'cx' | 'cy' | 'h' | 'R' | 't' | 'A' | 'W' | 'key' | 'edge' | 'amb'>, L: Part[], o: ModelOpt, k: number, s: number, b: Buf) {
+    const { gl } = this, CAM = sc.cam, R = sc.R * s, ox = sc.cx * s, oy = (sc.h - sc.cy) * s, F = (m: Float32Array | undefined) => m || EYE;
     const rect = (P: Part[]): [number, number, number, number] | null => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of P) { const g = this.mesh(p.id), m = F(p.m); if (!g) continue; for (let i = 0; i < 8; i++) { const v = [g.box[i & 1][0] * p.size, g.box[(i >> 1) & 1][1] * p.size, g.box[i >> 2][2] * p.size], z = CAM / Math.max(0.12, CAM - (m[2] * v[0] + m[5] * v[1] + m[8] * v[2] + p.at[2])), x = ox + (m[0] * v[0] + m[3] * v[1] + m[6] * v[2] + p.at[0]) * z * R, y = oy + (m[1] * v[0] + m[4] * v[1] + m[7] * v[2] + p.at[1]) * z * R; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } } x0 = Math.max(0, Math.floor(x0 - 3)); y0 = Math.max(0, Math.floor(y0 - 3)); x1 = Math.min(b.w, Math.ceil(x1 + 3)); y1 = Math.min(b.h, Math.ceil(y1 + 3)); return x1 - x0 < 1 || y1 - y0 < 1 ? null : [x0, y0, x1 - x0, y1 - y0]; };
     const p = this.prog('steel').use(), pg = this.page, one = (q: Part, gh: number) => {
       const g = this.mesh(q.id), M = WORKS[q.id]?.mats; if (!g || !M) return;
@@ -212,7 +217,7 @@ export class Lab {
       p.v3('uPos', q.at).f('uZ', q.size).f('uGh', gh).v2('uCut', ...(q.cut || (q.out === undefined ? [0, 0] : [1 - 2 * q.out, 1])) as [number, number]); p.m3('uM', F(q.m)); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.n, g.type, 0);
     };
     this.noiseTo(p); this.bind(p, 'uPg', 1, pg ? pg.tex : this.noise);
-    p.v2('uO', ox, oy).v2('uS', b.w, b.h).f('uR', R).f('uCam', CAM).f('uT', sc.t % 600).v3('cA', sc.A).v3('cW', sc.W).v3('uKy', o.key || sc.key).v3('uRm', o.edge || sc.edge || sc.A).v3('uL', o.light || [-1.5, 2.2, 2.6]).v3('uTone', o.tone || [1, 1, 1]).f('uPk', pg ? sc.amb : 0).f('uSpin', o.spin ?? 0.35 * Math.sin(sc.t * 0.8)).f('uEm', o.em ?? 1).f('uSweep', o.sweep ?? -9).f('uDis', o.dis ?? 0).f('uFl', o.flash ?? 0).f('uHot', o.hot ?? 0);
+    p.v2('uO', ox, oy).v2('uS', b.w, b.h).f('uR', R).f('uCam', CAM).f('uT', sc.t % 600).v3('cA', sc.A).v3('cW', sc.W).v3('uKy', o.key || sc.key).v3('uRm', o.edge || sc.edge || sc.A).v3('uL', o.light || [-1.5, 2.2, 2.6]).v3('uTone', o.tone || [1, 1, 1]).f('uPk', pg ? sc.amb : 0).f('uSpin', o.spin ?? 0.35 * Math.sin(sc.t * 0.8)).f('uEm', o.em ?? 1).f('uSweep', o.sweep ?? -9).f('uDis', o.dis ?? 0).f('uFl', o.flash ?? 0).f('uHot', o.hot ?? 0).v4('uGnd', ...(o.ground || [0, 0, 1, -99]) as [number, number, number, number]);
     for (const g of o.ghosts || []) for (const q of g.parts) one(q, g.k * k);
     const r = rect(L); if (!r) return;
     const T = this.table(b.w, b.h);
@@ -270,7 +275,15 @@ export class Lab {
     this.pics.set(id, t);
   }
   /** px：这一步是按几倍的像素算的 */
-  private picTo(p: Prog, pic: PicOn | undefined, px: number, back = 1) {
+  /** 这张照片送到了没有 */
+  sees(pic: PicOn) { return this.pics.has(pic.id); }
+  /** 挡在人前面的那些：画成一张小图，收尾的时候照着它把人让开 */
+  private foreTo(s: Scene, H: Buf, scale: number, id: string): Buf | null {
+    if (!s.fore.length) return null; const { gl } = this, z = Math.max(1, Math.round(Math.min(H.w, H.h) / 420)), q = this.buf(id, Math.max(4, Math.round(H.w / z)), Math.max(4, Math.round(H.h / z)));
+    this.into(q); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); for (const d of s.fore) d(this, (scale * q.w) / H.w, q); return q;
+  }
+  private picTo(p: Prog, pic: PicOn | undefined, px: number, back = 1, fo: Buf | null = null) {
+    this.bind(p, 'uFo', 8, fo ? fo.tex : this.noise); p.f('uFk', fo ? 1 : 0);
     const t = pic && this.pics.get(pic.id), m = pic?.map;
     this.bind(p, 'uPic', 5, t || this.noise);
     p.f('uPk', t ? back : 0).v4('uPm', m ? m[0] / px : 0, m ? m[1] / px : 0, m ? m[2] : 0, m ? m[3] : 0).v2('uPf', (pic?.foot?.[0] || 0) * px, (pic?.foot?.[1] || 0) * px);
@@ -282,6 +295,7 @@ export class Lab {
     const G = this.page = this.sheetOf(s, w, h), wet = s.wet.length > 0 || s.sea[0] > 0.5, H = this.buf(wet ? 'main2' : 'main', w, h);
     if (wet) this.water(s, this.buf('main', w, h), H, scale, true); else this.draw(s, H, scale, true);
     this.page = null;
+    const F = pic && this.pics.has(pic.id) && s.post.front < 1 ? this.foreTo(s, H, scale, 'fore') : null;
     // 泛光：一层层缩小，再一层层放大叠回来
     const L: Buf[] = [];
     let from = H;
@@ -297,8 +311,8 @@ export class Lab {
     this.noiseTo(p); this.bind(p, 'uH', 1, H.tex); this.bind(p, 'uB', 2, L[0].tex); this.bind(p, 'uY', 3, Y.tex); this.bind(p, 'uAv', 4, L[4].tex);
     p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see).f('uInk', s.onPaper ? 1 : 0);
     const Q = s.cut; p.v4('uCa', Q ? Q.x : 0, Q ? 1 - Q.y : 0, Q ? Math.cos(Q.ang) : 1, Q ? Math.sin(Q.ang) : 0).v4('uCb', Q ? Q.gap : 0, Q ? Q.slide : 0, Q ? Q.run : 0, Q ? Q.hot : 0).v3('uSA', s.A).v3('uSB', s.B);
-    const V = s.lens; p.v4('uLe', 1 / (1 + Math.max(0, V.zoom)), V.roll, V.x, V.y).f('uMb', V.blur);
-    this.picTo(p, pic, scale, 1 - P.front);
+    this.aimTo(p, s); const V = s.lens; p.v4('uLe', 1 / (1 + Math.max(0, V.zoom)), V.roll, V.x, V.y).f('uMb', V.blur);
+    this.picTo(p, pic, scale, 1 - P.front, F);
     this.bind(p, 'uPg', 6, G ? G.tex : this.noise); this.bind(p, 'uMp', 7, G ? this.pg!.map : this.noise); p.v4('uPa', G ? 1 : 0, s.amb, s.lit, s.fake ? 1 : 0);
     for (let i = 0; i < 4; i++) { const k = P.waves[i]; p.v4(`uW[${i}]`, k ? k[0] : 0, k ? k[1] : 0, k ? k[2] : 0, k ? k[3] : 0); }
     this.square();
@@ -309,11 +323,12 @@ export class Lab {
     const { gl } = this, w = Math.max(4, Math.round(s.w * scale)), h = Math.max(4, Math.round(s.h * scale)), H = this.buf('cell', w, h, true);
     if (s.wet.length || s.sea[0] > 0.5) this.water(s, this.buf('dip', w, h), H, scale, false); else this.draw(s, H, scale, false);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.tex); gl.generateMipmap(gl.TEXTURE_2D);
+    const F = o.pic && this.pics.has(o.pic.id) ? this.foreTo(s, H, scale, 'forec') : null;
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(x, this.cv.height - y - h, w, h);
     const p = this.prog('cell').use(), q = o.hole;
     this.bind(p, 'uH', 1, H.tex);
     p.v2('uS', s.w, s.h).v2('uC', s.cx, s.cy).f('uR', s.R).f('uDark', o.dark ? 1 : 0).f('uLoud', o.loud).f('uFur', s.furry ? 1 : 0).i('uShade', o.pic && !o.shade && !this.pics.has(o.pic.id) ? 3 : o.shade).v4('uHole', q?.[0] || 0, q?.[1] || 0, q ? q[2] : 0, q ? q[3] : 0).f('uHr', q?.[4] || 0).f('uCut', q && o.cut !== false ? 1 : 0).f('uEdge', o.edge || 0).v4('uTone', ...((o.tone || [1, 1, 1, 0]) as [number, number, number, number]));
-    this.picTo(p, o.pic, 1);
+    this.picTo(p, o.pic, 1, 1, F);
     this.square();
     gl.enable(gl.BLEND);
     return [w, h];

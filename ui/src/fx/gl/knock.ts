@@ -2,7 +2,7 @@
 import { back, inn, out, TAU } from '../kit';
 import { dirt } from './act-earth';
 import { cluster } from './act-ice';
-import { plumes } from './act-light';
+import { DRESS, plumes } from './plumage';
 import { flash, tree } from './arcs';
 import { clamp, seg, type Line, type Scene, type Solid, type V3 } from './scene';
 import { burst, cloud } from './stage';
@@ -58,7 +58,7 @@ const HITS: Partial<Record<MoveId, Hit>> = {
   /** 风：空气往一点里一抽，再推开，带出两三根羽毛 */
   wind(b, at, s, i) {
     const AIR: V3 = [0.6, 1, 0.9]; for (let j = 0; j < 5; j++) { const e = clamp((s - j * 0.04) / 0.75); if (e <= 0 || e >= 1) continue; const a0 = (j / 5) * TAU + i, n = 18; b.band(Array.from({ length: n }, (_, q) => { const f = q / (n - 1), a = a0 + f * 2.2 + e * 4.4, r = 0.1 + 0.85 * out(e) * (0.7 + 0.3 * f); return [at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r * 0.86, at[2]] as V3; }), { wide: (f) => 0.03 * f * (1 - e), mat: 0, k: 1.5 * (1 - e), fade: (f) => f * f, a: AIR, over: true }); }
-    ring(b, at, s, 1.3, 0.05); cloud(b, s, { at: [at[0], at[1], 0.2], n: 4, v: 0.5, size: 0.3, life: 0.8, ring: true, k: 0.35, seed: i }); burst(b, ['feather'], s, { n: 5, at: [at[0], at[1], 0.4], v: [0.5, 1.6], size: [0.08, 0.17], mat: 'feather', c: () => [0.8, 0.98, 0.95], grav: 0.5, drag: 2.4, life: KNOCK_S, spin: 3, seed: i + 2 });
+    ring(b, at, s, 1.3, 0.05); cloud(b, s, { at: [at[0], at[1], 0.2], n: 4, v: 0.5, size: 0.3, life: 0.8, ring: true, k: 0.35, seed: i }); burst(b, ['feather'], s, { n: 5, at: [at[0], at[1], 0.4], v: [0.5, 1.6], size: [0.08, 0.17], mat: 'feather', c: (j) => (j % 3 === 2 ? DRESS.wind.cover : DRESS.wind.root), grav: 0.5, drag: 2.4, life: KNOCK_S, spin: 3, seed: i + 2 });
   },
   /** 草：点一下开一朵花，叶子往外散 */
   grass(b, at, s, i) {
@@ -79,6 +79,6 @@ const plain: Hit = (b, at, s, i) => { const e = out(clamp(s / 0.55)); b.star(at[
 
 export function knocks(b: Scene, main: MoveId, L: Knock[], k1: number) {
   if (!L.length || k1 <= 0.01) return; const k = b.k, hit = HITS[main] || plain; b.k = k1;
-  for (const p of L) if (p.s >= 0 && p.s < KNOCK_S) hit(b, [p.x, p.y, 0.3], p.s, p.i);
+  b.glass(() => { for (const p of L) if (p.s >= 0 && p.s < KNOCK_S) hit(b, [p.x, p.y, 0.3], p.s, p.i); });
   b.k = k;
 }

@@ -6,7 +6,7 @@ import { LINK, MUZZLE } from './smith';
 
 /** 照参考图打好的那几件（见 smith.ts）。比原先放大多少：杆子、身子加长了的，尖还留在原来的地方，多出来的往柄那头长 */
 const FORGED: Record<string, number> = { mace: 1.3, sword: 1, trident: 1.26, kunai: 1, disc: 1, bow: 1, scythe: 1.06 };
-export type HeroOpt = { at?: V3; m?: Float32Array; /** 半高 */ size?: number; ghosts?: { m: Float32Array; at?: V3; k: number; size?: number }[]; out?: number; layer?: PropOpt['layer']; /** 跟它挂在一起的零件（链子），前后遮挡才对得上 */ also?: Part[] } & Omit<ModelOpt, 'ghosts'>;
+export type HeroOpt = { at?: V3; m?: Float32Array; /** 半高 */ size?: number; ghosts?: { m: Float32Array; at?: V3; k: number; size?: number }[]; out?: number; layer?: PropOpt['layer']; floor?: boolean; /** 跟它挂在一起的零件（链子），前后遮挡才对得上 */ also?: Part[] } & Omit<ModelOpt, 'ghosts'>;
 /** 主角登场：真的有棱有刃、转得过去的那把兵器 */
 export function hero(b: Scene, _x: unknown, kind: string, o: HeroOpt = {}) {
   const g = FORGED[kind] ?? 1, { at = [0, 0, 0], m = turn(0, 0, 0), size = 1.6, ghosts, out: showing, also = [], ...rest } = o, put = (M: Float32Array, p: V3, z: number): Part => ({ id: kind, m: M, at: along(M, p, -(g - 1) * z), size: z * g, out: showing });
@@ -20,10 +20,11 @@ export function chain(P: V3[], z: number, most = 60): Part[] {
   return L;
 }
 /** 双枪里的一把：at 是枪身中心，枪口朝着 ang（0 朝上，正的往左歪）。返回枪口在哪儿 */
-export function gun(b: Scene, _x: unknown, side: 0 | 1, o: Omit<HeroOpt, 'at' | 'm' | 'size' | 'ghosts'> & { at: V3; size: number; ang: number; rx?: number; ry?: number }): V3 {
-  const { ang, rx = 0, ry = 0, at, size, ...rest } = o, m = mulM(turn(rx, ry, 0), turn(0, 0, ang)); b.model([{ id: side ? 'gunA' : 'gunB', m, at, size }], { ...rest, halo: (rest.halo ?? 0) * 0.6 });
-  return along(m, at, MUZZLE[1] * size, (side ? 1 : -1) * MUZZLE[0] * size);
+export function gun(b: Scene, _x: unknown, side: 0 | 1, o: Omit<HeroOpt, 'at' | 'm' | 'size' | 'ghosts'> & { at: V3; size: number; ang?: number; rx?: number; ry?: number; /** 直接给朝向 */ m?: Float32Array }): V3 {
+  const { ang = 0, rx = 0, ry = 0, m: M, at, size, ...rest } = o, m = M || mulM(turn(rx, ry, 0), turn(0, 0, ang)); b.model([{ id: side ? 'gunA' : 'gunB', m, at, size }], { ...rest, halo: (rest.halo ?? 0) * 0.6 });
+  return muzzle(side, m, at, size);
 }
+export const muzzle = (side: 0 | 1, m: Float32Array, at: V3, size: number): V3 => along(m, at, MUZZLE[1] * size, (side ? 1 : -1) * MUZZLE[0] * size);
 export const aim = (rx: number, ry: number, rz: number) => turn(rx, ry, rz);
 /** 沿着兵器自己的长边挪：u 往尖上，v 往旁边 */
 export const along = (m: Float32Array, at: V3, u: number, v = 0, w = 0): V3 => [at[0] + m[3] * u + m[0] * v + m[6] * w, at[1] + m[4] * u + m[1] * v + m[7] * w, at[2] + m[5] * u + m[2] * v + m[8] * w];

@@ -28,6 +28,14 @@ export const loop = (h: V3, to: V3, e: number, side: number, r0 = 0.62): Rope =>
 };
 /** 抽直以后来回弹的那几下 */
 export const taut = (h: V3, to: V3, s: number, amp = 0.34): Rope => { const dx = to[0] - h[0], dy = to[1] - h[1], L = Math.hypot(dx, dy) || 1; return (f) => { const w = Math.sin(f * 11 - s * 34) * amp * f * (1 - 0.4 * f) * Math.exp(-s * 5) * clamp(s * 9) + Math.sin(f * Math.PI) * 0.16 * clamp(s * 1.6); return [h[0] + dx * f - (dy / L) * w, h[1] + dy * f + (dx / L) * w - 0.5 * f * f * clamp(s - 0.12) * 1.1, h[2] + (to[2] - h[2]) * f ** 1.5 * Math.exp(-s * 1.3)]; }; };
+const unit = (v: V3): V3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** 真的往远处（或者冲着镜头）抽过去：弯在 up 那一侧翻过来，一路跑到梢上。e 走到几成 */
+export const hurl = (h: V3, to: V3, e: number, up: V3, r0 = 0.7): Rope => {
+  const d: V3 = [to[0] - h[0], to[1] - h[1], to[2] - h[2]], L = Math.hypot(...d) || 1, u = unit(d), s_ = unit(cross(u, up)), n = cross(s_, u), D = L * e, r = r0 * (1 - e) ** 0.8 + 0.01, TH = 2.35, arc = TH * r, ex = Math.cos(TH), ox = Math.sin(TH);
+  return (f) => { const s = f * L * 1.05; let a = s, o = 0; if (s > D) { const th = (s - D) / r; if (s < D + arc) { a = D + Math.sin(th) * r; o = r - Math.cos(th) * r; } else { const v = s - D - arc; a = D + ox * r + ex * v; o = r * (1 - ex) + ox * v; } } const w = 0.10 * Math.sin(s * 5 - e * 9) * (1 - e) * clamp(s * 2); return [h[0] + u[0] * a + n[0] * o + s_[0] * w, h[1] + u[1] * a + n[1] * o + s_[1] * w, h[2] + u[2] * a + n[2] * o + s_[2] * w]; };
+};
+/** 抽直以后弹着抖：一道波从柄上往梢上跑，越来越小 */
+export const twang = (h: V3, to: V3, s: number, up: V3, amp = 0.3): Rope => { const d: V3 = [to[0] - h[0], to[1] - h[1], to[2] - h[2]], u = unit(d), x = unit(cross(u, up)), n = cross(x, u); return (f) => { const e = Math.exp(-s * 4.2), w = Math.sin(f * 13 - s * 38) * amp * Math.sin(f * 2.6) * e * clamp(s * 14), v = Math.cos(f * 9 - s * 30) * amp * 0.7 * f * e * clamp(s * 14), g = 0.9 * f * f * clamp(s - 0.10) ** 1.4; return [h[0] + d[0] * f + n[0] * w + x[0] * v, h[1] + d[1] * f + n[1] * w + x[1] * v - g, h[2] + d[2] * f + n[2] * w + x[2] * v]; }; };
 /** 圈成一个环，把里头的东西锁住 */
 const ring = (t: number, r: number, tilt = 0.9): Rope => (f) => { const an = 2.3 - f * TAU * 1.12 - t * 1.6; return [Math.cos(an) * r * (1 - f * 0.05), Math.sin(an) * r * Math.cos(tilt) + Math.cos(an) * 0.14 * r - 0.06, Math.sin(an) * r * Math.sin(tilt) * 0.8]; };
 

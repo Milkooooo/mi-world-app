@@ -2,7 +2,7 @@
 import { back, hump, io, mod, out, seg, TAU } from '../kit';
 import { leaf, vine } from './act-grass';
 import { cluster, rime } from './act-ice';
-import { plumes } from './act-light';
+import { plume, plumes } from './plumage';
 import { flash, tree } from './arcs';
 import type { Part } from './lab';
 import { clamp, turn, type Line, type Puff, type Scene, type Solid, type V3 } from './scene';
@@ -42,7 +42,7 @@ const gaze: Idle = (b, _x, o, V) => {
   const [X, Y, w] = mid(f), u = V.u, at = (a: number): V3 => [X + Math.cos(a) * (w + 0.2 * u), Y + 0.30 * u + Math.sin(a) * -0.34 * u + slide(o.lean) * 0.4 * u * Math.cos(a), Math.sin(a) * 0.5], a = t * 0.62, front = Math.sin(a) > -0.05;
   const T = Array.from({ length: 30 }, (_, i) => at(a - 1.25 * (1 - i / 29))), S = V.face ? T.filter((p) => p[2] > -0.02) : T; if (S.length > 2) b.web([{ p: S.map((p): V3 => [p[0], p[1], 0.1]), k: 0.9, w: 0.024 * u, fade: (y) => y ** 2.2 }], { k: k * g, a: A, b: A, w: C, over: V.face });
   if (!V.face || front) { const c = at(a), p = 0.8 + 0.2 * Math.sin(t * 2.1), n = V.face ? seg(Math.sin(a), -0.05, 0.2) : 1; b.glow(c[0], c[1], 0.75 * u, 0.34 * k * g * n, A).glow(c[0], c[1], 0.06 * u, 2.1 * p * k * g * n, C).star(c[0], c[1], 0.27 * u, 1.7 * p * k * g * n, C); }
-  if (o.fall >= 0) plumes(b, 9, o.fall * 1.5 + 0.3, { from: [X, f.t, 0.4], wide: w, size: [0.1 * u, 0.18 * u], v: 0.8, k: k * (1 - seg(o.fall, 1.1, 1.7)), seed: 8 });
+  if (o.fall >= 0) plumes(b, 9, o.fall * 1.5 + 0.3, { deep: 1.6, from: [X, f.t, 0.4], wide: w, size: [0.1 * u, 0.18 * u], v: 0.8, k: k * (1 - seg(o.fall, 1.1, 1.7)), seed: 8 });
 };
 /** 水：卡面上挂着水珠，攒够了就自己淌下来，留一道水痕。大卡面拎起来，卡底往下滴；一晃，水珠全甩出去 */
 const tide: Idle = (b, _x, o, V) => {
@@ -105,10 +105,10 @@ const stomp: Idle = (b, _x, o, V) => {
 /** 风：一根羽毛挂在卡角上，风一来就扑棱。大卡面：一条风带绕着卡盘上去，从背后过去又从前头出来 */
 const vacuum: Idle = (b, _x, o, V) => {
   const { k, g } = o, t = b.t, f = V.f, [X, , w] = mid(f), AIR: V3 = [0.5, 0.95, 0.84];
-  if (!big(V)) { if (V.as === 'poster') return; const [, s] = every(b, 5.6), z = V.as === 'tile' ? 0.17 : 0.24, gust = hump(s, 0.3, 0.8, 2.2) + (o.hit >= 0 ? hump(o.hit, 0.3, 0.5, 1.3) : 0), a = 0.9 + 0.12 * Math.sin(t * 1.3) + gust * (0.5 + 0.24 * Math.sin(t * 21)); b.solids([{ id: 'feather', at: [f.r - 0.06 - Math.cos(a - 1.2) * z * 0.72, f.t - 0.05 - Math.sin(1.9 - a * 0.5) * z * 0.72, 0.3], size: z * back(clamp(g * 1.4)), rot: [0.25 * Math.sin(t * 1.7) + 0.3 * gust * Math.sin(t * 19), 0.3 * Math.cos(t * 1.2), a - 0.35], mat: 'feather', c: [0.8, 0.98, 0.95], k, seed: 4 }], { shadow: [0.05, -0.07, 0.35] }); return; }
+  if (!big(V)) { if (V.as === 'poster') return; const [, s] = every(b, 5.6), z = V.as === 'tile' ? 0.17 : 0.24, gust = hump(s, 0.3, 0.8, 2.2) + (o.hit >= 0 ? hump(o.hit, 0.3, 0.5, 1.3) : 0), a = 0.9 + 0.12 * Math.sin(t * 1.3) + gust * (0.5 + 0.24 * Math.sin(t * 21)); b.solids([{ id: 'feather', at: [f.r - 0.06 - Math.cos(a - 1.2) * z * 0.72, f.t - 0.05 - Math.sin(1.9 - a * 0.5) * z * 0.72, 0.3], size: z * back(clamp(g * 1.4)), rot: [0.25 * Math.sin(t * 1.7) + 0.3 * gust * Math.sin(t * 19), 0.3 * Math.cos(t * 1.2), a - 0.35], ...plume('wind', V.as === 'tile' ? 2 : 0), k, seed: 4 }], { shadow: [0.05, -0.07, 0.35] }); return; }
   const u = V.u, H = f.t - f.d + 0.3 * u, q = slide(o.lean) * 0.35 * u, at = (v: number): V3 => { const a = v * TAU * 1.75 + 0.6; return [X + Math.cos(a) * (w + 0.17 * u) + q * Math.sin(a), f.d - 0.15 * u + H * v + 0.05 * u * Math.sin(a * 2 + t), Math.sin(a)]; };
   for (let j = 0; j < 2; j++) { const h = mod(t * 0.17 + j * 0.5) * 1.5 - 0.1, L = Array.from({ length: 46 }, (_, i) => at(clamp(h - 0.42 * (1 - i / 45), 0, 1))); let run: V3[] = []; const flush = () => { if (run.length > 3) b.band(run.map((p): V3 => [p[0], p[1], V.face ? 0.2 : -0.1]), { wide: (y) => (j ? 0.022 : 0.034) * (0.5 + 0.5 * Math.sin(y * Math.PI)) * u, mat: 0, k: (j ? 0.55 : 0.8) * k * g * Math.sin(clamp(h / 1.4) * Math.PI), fade: (y) => clamp(y * 5) * clamp((1 - y) * 5), a: AIR, b: [0.1, 0.5, 0.48], over: V.face }); run = []; }; for (const p of L) { if (!V.face || p[2] > 0) run.push(p); else flush(); } flush(); }
-  if (o.fall >= 0) plumes(b, 12, o.fall * 1.5 + 0.3, { from: [X, f.t, 0.4], wide: w, size: [0.09 * u, 0.17 * u], v: 0.7, k: k * (1 - seg(o.fall, 1.1, 1.7)), seed: 6 });
+  if (o.fall >= 0) plumes(b, 12, o.fall * 1.5 + 0.3, { who: 'wind', deep: 1.6, from: [X, f.t, 0.4], wide: w, size: [0.09 * u, 0.17 * u], v: 0.7, k: k * (1 - seg(o.fall, 1.1, 1.7)), seed: 6 });
 };
 /** 草：大卡面底下垂着几根嫩须，跟着手晃；卡面左下角斜斜地爬过来一根。一晃就掉叶子 */
 const overgrow: Idle = (b, x, o, V) => {

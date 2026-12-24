@@ -34,7 +34,7 @@ export const under = (L: Box[], x: number, y: number, pad = 14) => L.find((q) =>
 /** 手指划过的路：一串小火星，颜色跟着主人 */
 export function trail(b: Scene, o: { c?: [V3, V3, V3]; k?: number; spr?: 'spark' | 'snow' | 'leaf' | 'ember' } = {}) {
   const L = b.touch; if (!L.length) return; const k = o.k ?? 1;
-  for (let i = 0; i < L.length; i += 2) { const p = L[i]; if (p.s < 0.9) b.bits({ n: 16, fixed: true, age: p.s, life: 0.85, at: [p.x, p.y, 0.1], v: [0.1, 0.9], drag: 3, grav: 0.4, size: [0.008, 0.024], br: 1.8 * k, long: 0.8, seed: i * 1.7, c: o.c, spr: o.spr, over: true }); }
+  for (let i = 0; i < L.length; i += 2) { const p = L[i]; if (p.s < 0.9) b.bits({ n: 16, fixed: true, age: p.s, life: 0.85, raw: true, at: [p.x, p.y, 0.1], v: [0.1, 0.9], drag: 3, grav: 0.4, size: [0.008, 0.024], br: 1.8 * k, long: 0.8, seed: i * 1.7, c: o.c, spr: o.spr, over: true }); }
   const l = L[L.length - 1], g = Math.exp(-l.s * 7); b.glow(l.x, l.y, 0.34, 0.8 * g * k, o.c?.[1] || b.A).glow(l.x, l.y, 0.1, 1.2 * g * k, b.W);
 }
 /** 像旧日光灯：闪两下才稳 */
