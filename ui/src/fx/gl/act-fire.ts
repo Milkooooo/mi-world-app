@@ -45,7 +45,7 @@ function fuse(b: Scene, p: number, o: { t0: number; t1: number; fist: number; ou
   b.web(L, { a: RED, b: ORG, w: HOT }); if (fire.length) b.puffs('fire', fire, { a: RED, b: ORG, w: HOT });
   // 最近的那颗什么时候着，这个框就什么时候被烧到
   const T = all.map((q) => { let k = 9, d0 = 90; Q.forEach((c, i) => { const e = edgeAt(q, ...c), d = Math.hypot(e[0] - c[0], e[1] - c[1]); if (d < d0) { d0 = d; k = ig(i); } }); return k; });
-  rims(b, all.map((q, i) => { const s = (p - T[i]) * D, dead = Math.max(0, p - o.fist) * D; return { q, k: s <= 0 ? 0 : (0.55 + 0.7 * Math.exp(-s * 4) + 0.1 * Math.sin(t * 7 + i * 2)) * (1 - 0.35 * o.out) * Math.exp(-dead * 0.55) * (1 - seg(p, 0.92, 0.99)), g: clamp(s * 5), from: [q[0] + q[2] * b.r(i, 149), q[1] + q[3]], w: 0.03 }; }), { a: RED, b: RED, w: [1, 0.45, 0.16] });
+  rims(b, all.map((q, i) => { const s = (p - T[i]) * D, dead = Math.max(0, p - o.fist) * D; return { q, k: s <= 0 ? 0 : (0.55 + 0.7 * Math.exp(-s * 4) + 0.1 * Math.sin(t * 7 + i * 2)) * (1 - 0.62 * o.out) * Math.exp(-dead * 0.55) * (1 - seg(p, 0.92, 0.99)), g: clamp(s * 5), from: [q[0] + q[2] * b.r(i, 149), q[1] + q[3]], w: lerp(0.026, 0.014, o.out) }; }), { a: RED, b: [0.6, 0.08, 0.02], w: [1, 0.45, 0.16] });
   b.slabs(lift(b, all, (q, i) => { const s = (p - T[i]) * D; if (s <= 0 || s > 1.4) return null; const e = Math.sin(Math.min(1, s / 0.62) * Math.PI) + (s > 0.62 ? 0.14 * Math.exp(-(s - 0.62) * 7) * Math.sin((s - 0.62) * 22) : 0), r = (j: number) => b.r(i, 150 + j) - 0.5, w = heft(b, q); return { e, rx: (0.5 - 0.25 * w) * (r(0) > 0 ? 1 : -1), ry: r(1) * (0.9 - 0.5 * w), rz: r(2) * 0.24, at: [r(3) * 0.1 * e, 0.07 * e, 0], up: 0.2 + 0.1 * r(4), hot: 0.8 * Math.exp(-s * 2), em: 0.25 * Math.exp(-s * 4), lit: 1.2 + 0.5 * Math.exp(-s * 3) }; }));
 }
 

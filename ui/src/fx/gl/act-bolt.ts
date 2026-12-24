@@ -47,18 +47,18 @@ export const braid = (u: Rope, v: Rope, k: number): Rope => (k <= 0 ? u : k >= 1
 
 /** 电沿着一个个真的框往上爬：边框一圈圈亮起来，框和框之间自己跳过去，最后跳回她手里，回路就合上了。手指划到哪个框，哪个框也跟着亮 */
 function climb(b: Scene, p: number, o: { L: Box[]; hitPx: [number, number]; c1: number; c2: number; trip: number; H: V3; web: Line[]; gold: Line[] }) {
-  const { L, c1, c2, trip, web, gold } = o, n = L.length, near = (at: V3) => { const a = b.px(at); return L.slice().sort((u, v) => dist(edgeAt(u, ...a), a) - dist(edgeAt(v, ...a), a))[0]; }, R: { q: Box; g: number; k: number; from: [number, number] }[] = []; let from = o.hitPx;
+  const { L, c1, c2, trip, web, gold } = o, n = L.length, near = (at: V3) => { const a = b.px(at); return L.slice().sort((u, v) => dist(edgeAt(u, ...a), a) - dist(edgeAt(v, ...a), a))[0]; }, R: { q: Box; g: number; k: number; w?: number; from: [number, number] }[] = []; let from = o.hitPx;
   // 起手的静电：离她最近的框“嗒、嗒”亮两下
   const q0 = n ? near([0.5, -0.2, 0]) : null; if (q0) for (const t0 of [0.05, 0.085, 0.15]) { const e = p - t0; if (e > 0 && e < 0.09) { const h: V3 = [0.62, -0.1, 0.1], at = edgeAt(q0, ...b.px(h)); R.push({ q: q0, g: 1, k: Math.exp(-e * 45) * 1.5, from: at }); if (e < 0.018) gold.push(...tree(b, h, b.on(...at), Math.round(t0 * 1000), { k: 1.4, fork: 3, w: 0.035, amp: 0.24 })); } }
   if (p > c1 && p < trip) {
     L.forEach((q, i) => { const s0 = c1 + 0.004 + (c2 - c1 - 0.045) * (i / Math.max(1, n - 1)) ** 0.85, at = edgeAt(q, ...from), g = seg(p, s0, s0 + 0.045), d = p - s0;
       if (i && d > -0.008) { const v = Math.exp(-Math.max(0, d) * 34); if (v > 0.04) gold.push(...tree(b, b.on(...from), b.on(...at), 400 + i * 7 + (Math.floor(b.t * 18) % 5), { g: (d + 0.008) / 0.008, k: v * 1.3, fork: 2, w: 0.036, amp: 0.26 })); }
       const m = mid(q); from = edgeAt(q, clamp(at[0] + (m[0] - at[0]) * 1.6, q[0], q[0] + q[2]), clamp(at[1] + (m[1] - at[1]) * 1.9, q[1], q[1] + q[3]));
-      if (g > 0) R.push({ q, g, from: at, k: 0.42 + 1.5 * Math.exp(-Math.max(0, d - 0.045) * 26) + 0.12 * Math.sin(b.t * 31 + i * 2) + 1.3 * hump(p, c2 - 0.01, c2, c2 + 0.05) }); });
+      if (g > 0) R.push({ q, g, from: at, k: 0.42 + 1.5 * Math.exp(-Math.max(0, d - 0.045) * 26) + 0.12 * Math.sin(b.t * 31 + i * 2) + 0.25 * hump(p, c2 - 0.01, c2, c2 + 0.05), w: 0.017 }); });
     const e = p - (c2 - 0.03); if (e > 0 && n) gold.push(...tree(b, b.on(...from), o.H, 700 + (Math.floor(b.t * 16) % 4), { g: e / 0.02, k: 1.4 * Math.exp(-Math.max(0, e - 0.03) * 20), fork: 5, w: 0.05, amp: 0.22 }));
   }
   for (const q of b.touch) { const h = b.px([q.x, q.y, 0]), f = under(L, ...h); if (f) R.push({ q: f, g: 1, from: edgeAt(f, ...h), k: Math.exp(-q.s * 4) }); }
-  for (const r of R) for (const l of b.rim(r.q, r.from, r.g, r.q[4] < 1 ? 4 : 0)) { const lead = r.g < 1; web.push({ p: l, k: 0.5 * r.k, w: 0.02, fade: lead ? (f) => 0.35 + 1.4 * f ** 6 : undefined }); gold.push({ p: l.map((v, i): V3 => { const j = (b.r(i * 5 + Math.floor(b.t * 24) * 11, 64) - 0.5) * 0.022; return [v[0] + j, v[1] - j, 0]; }), k: 0.42 * r.k, w: 0.016, fade: lead ? (f) => 0.2 + 2 * f ** 8 : undefined }); if (lead) { const e = l[l.length - 1]; b.star(e[0], e[1], 0.1, 1.7, PALE); } }
+  for (const r of R) for (const l of b.rim(r.q, r.from, r.g, r.q[4] < 1 ? 4 : 0)) { const lead = r.g < 1; const u0 = b.t * 1.7 + r.q[0] * 0.013 + r.q[1] * 0.007, /* 电流在边上跑：亮的只有正在过的那一小截 */ flow = (f: number) => { const d = (((f * 2 - u0) % 1) + 1) % 1; return 0.20 + 1.5 * (1 - d) ** 9; }; web.push({ p: l, k: 0.5 * r.k, w: 0.013, fade: lead ? (f) => 0.25 + 1.4 * f ** 6 : flow }); gold.push({ p: l.map((v, i): V3 => { const j = (b.r(i * 5 + Math.floor(b.t * 24) * 11, 64) - 0.5) * 0.022; return [v[0] + j, v[1] - j, 0]; }), k: 0.46 * r.k, w: 0.011, fade: lead ? (f) => 0.15 + 2 * f ** 8 : flow }); if (lead) { const e = l[l.length - 1]; b.star(e[0], e[1], 0.1, 1.7, PALE); } }
 }
 const dist = (a: [number, number], c: [number, number]) => Math.hypot(a[0] - c[0], a[1] - c[1]);
 /** 跳闸以后：页面全黑，一个框一个框地重新亮，像楼道里的灯，闪两下才稳；她自己那块最后亮 */
