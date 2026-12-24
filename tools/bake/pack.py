@@ -30,6 +30,15 @@ def lp(F):
     return G
 h,w=216,100; y,xx=np.mgrid[0:h,0:w]; mk=np.clip((h-y)/(h*.07),0,1)*np.clip(y/(h*.12),0,1)*np.clip(np.minimum(xx+.5,w-xx-.5)/(w*.08),0,1); E,A=[size(lp(v),h,w)*mk for v in(E,A)]; E=(np.clip(E,0,3.2)/3.2)**.5
 put('fire',[grid(E,8),grid(np.clip(A,0,1),8)],58); M['fire']=dict(n=n,cols=8,w=w,h=h,p=2,e=3.2)
+# 一长条火：时间上首尾淡进淡出接成一圈，左右也接成一圈，横着能一直铺下去
+def blaze(k='blaze',s=54,n=36,x=9,core=300,h=116,w=256):
+    E,A,_=load(k)
+    def r(F):
+        G=F[s:s+n].copy()
+        for i in range(x): t=(i+.5)/x; G[i]=F[s+n+i]*(1-t)+F[s+i]*t
+        o=G.shape[2]-core; t=(np.arange(o)+.5)/o; t=t*t*(3-2*t); G[:,:,:o]=G[:,:,core:]*(1-t)+G[:,:,:o]*t; return G[:,:,:core]
+    y=np.arange(h)[:,None]; mk=np.clip(y/(h*.12),0,1); E,A=[size(r(v),h,w)*mk for v in(E,A)]; E=(np.clip(E,0,3.2)/3.2)**.5; put(k,[grid(E,4),grid(np.clip(A,0,1),4)],60); M[k]=dict(n=n,cols=4,w=w,h=h,p=2,e=3.2)
+blaze()
 gas('muzzle',np.arange(0,len(np.load(O+'muzzle.npz')['E']))[:20],104,208,4,60,3.2,False)
 def water(k,h,w,cols,q):
     H=np.load(O+k+'.npz')['H']; H=size(H,h,w)*border(h,w,.03) if k=='slam' else size(H,h,w); H=H[:,::-1] if k=='crown' else H; put(k,[grid((np.clip(H,0,1.3)/1.3)**.75,cols)],q); M[k]=dict(n=len(H),cols=cols,w=w,h=h,p=1)

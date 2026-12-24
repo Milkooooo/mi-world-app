@@ -15,9 +15,10 @@ function ember(b: Scene, at: V3, z: number, k: number, hot: number, i: number) {
   b.glow(x, y, z * s * 2.4 * q, k * (0.35 + 0.9 * hot), RED).glow(x, y, z * s * 0.62, k * (1.1 + 1.4 * hot), HOT);
 }
 /** 底边一排烧着的火墙 */
-export function wall(b: Scene, y: number, z: number, k: number, n = 6, spread = 1, back_ = -0.2) {
-  if (k <= 0.02) return; const L: Puff[] = []; for (let j = 0; j < 2; j++) for (let i = 0; i < n; i++) { const f = (i + (j ? 0.5 : 0) + 0.25) / n - 0.5, h = z * (0.75 + 0.5 * b.r(i + j * 20, 140)) * (1 - 0.35 * Math.abs(f)); L.push({ at: [f * 2.3 * b.ex * spread, y + h * 0.8, back_ + j * 0.35 + 0.1 * b.r(i, 141)], size: h, wide: 1.35, f: b.t * 26 + b.r(i + j * 9, 142) * 40, flip: b.r(i + j * 7, 143) > 0.5, k: j ? 1 : 0.7, seed: i + j * 3, heat: 0.62 }); }
-  b.puffs('fire', L, { k, a: RED, b: ORG, w: HOT });
+export function wall(b: Scene, y: number, z: number, k: number, n = 6, spread = 1, back_ = -0.2, deep = 1) {
+  // 三排连着烧的火：后头一排高、暗、慢，前头一排矮、亮；每排都是一整条，不是一根根插着
+  if (k <= 0.02) return; const L: Puff[] = [], W = 1.24 * b.ex * spread; for (let j = 0; j < 3; j++) { const h = z * [1.45, 1.12, 0.74][j] * (n > 5 ? 1.08 : 1); L.push({ at: [(j - 1) * 0.10 * b.ex, y + h * 0.94, back_ + [-0.30, 0, 0.30][j] * deep], size: h, wide: (W * [1.12, 1.02, 0.96][j]) / (h * 2.207), f: b.t * [19, 23, 27][j] + j * 13, flip: j === 1, k: [0.62, 0.95, 1][j], seed: j * 2.7 + 1.3, heat: [0.62, 0.86, 1.0][j] }); }
+  b.puffs('blaze', L, { k, a: RED, b: ORG, w: HOT });
 }
 
 /** 火种落在页面的空当里：躲开字，一颗挨着一颗往上走 */
@@ -72,7 +73,7 @@ export function flower(b: Scene, o: Pose, at_: V3, s: number, a: number, big: nu
 }
 export const chainfire: Play = {
   cast(b, p, x) {
-    const D = b.dur, t = b.t, meet = 0.105, shots = [0.17, 0.2, 0.23, 0.26, 0.29, 0.32], last = 0.445, fist = 0.765, sf = (p - fist) * D, egg = b.combo >= 3; b.A = RED; b.B = ORG; b.W = HOT; b.key = [1, 0.9, 0.82]; b.edge = [1, 0.26, 0.1];
+    const D = b.dur, t = b.t, meet = 0.105, shots = [0.17, 0.2, 0.23, 0.26, 0.29, 0.32], last = 0.445, fist = 0.765, sf = (p - fist) * D, egg = b.combo >= 3; b.A = RED; b.B = ORG; b.W = HOT; b.key = [1, 0.95, 0.92]; b.edge = [0.50, 0.15, 0.06];
     { const q = run(p, SHOT); shots.forEach((a, i) => { const r = ring((p - a) * D, 5, 9); q[1] -= 0.05 * r; q[2] += (i % 2 ? 0.03 : -0.03) * r; }); q[1] -= 0.09 * ring((p - last) * D, 3.2, 5); if (egg) { const up = io(seg(p, 0.5, 0.6)), dive = inn(seg(p, 0.63, 0.7)), k = 1 - seg(p, 0.70, 0.80); q[1] += (-0.55 * up * (1 - dive) + 0.60 * dive) * k; q[5] += 0.25 * up * k; q[6] += 0.3 * up * k; } camera(b, 0, [[0, q]], { piv: [0, -0.2, 0], hand: 1 }); }
     const boomAt = (i: number) => last + 0.03 + 0.17 * (i / (NEST.length - 1)) ** 0.85, lit = Math.max(...NEST.map((_, i) => { const s = (p - boomAt(i)) * D; return s > 0 ? Math.exp(-s * 2.6) : 0; })), burn = io(seg(p, last + 0.05, 0.68)) * (1 - io(seg(p, fist + 0.02, 0.92))), out_ = seg(p, fist, fist + 0.025);
     // 布景：先暗下来，烧起来的时候被火照亮，烧完页边是焦的
@@ -111,12 +112,12 @@ export const chainfire: Play = {
     if (sf > -0.12) { const c = seg(p, fist - 0.025, fist); if (c < 1) b.gather(c, { n: 1500, r: 3.2, k: 1.4, cs: [HOT, ORG, RED] }); const s = Math.max(0, sf); if (sf > 0) { b.wave(seg(s, 0, 0.55), 3.4, { w: 0.05, push: -0.05, k: 0.03 }); b.puffs('boom', [0, 1, 2, 3].map((i) => ({ at: [(i - 1.5) * 0.62, -1.7 + 0.75 * s + 0.35 * b.r(i, 148), 0.1 * i] as V3, size: 0.75, f: 17 + s * 9, k: 0.5 * (1 - seg(s, 0.5, 1.05)), heat: 0, smoke: 0.7, rot: i * 1.7, flip: i > 1 })), { ash: [0.26, 0.24, 0.25], sun: [0.8, 0.76, 0.8] }); } }
     // 彩蛋：过山车。整页慢慢爬坡，停半秒，俯冲（镜头在上头）
     if (egg) b.lens.blur += 0.26 * hump(p, 0.62, 0.69, 0.78);
-    b.lens.zoom += 0.03 * lit; b.post.bloom = 0.8; safe(b); 
+    b.lens.zoom += 0.03 * lit; b.post.bloom = 0.6; safe(b); 
     trail(b, { c: [HOT, ORG, RED], spr: 'ember' });
   },
   lite(b, p, x) {
     // 短的一版：两支枪“锵”地一架，枪口一抬对着你，左一枪右一枪，最后齐射
-    const D = 1.9, f = 1 - io(seg(p, 0.84, 0.96)), A = [0.29, 0.39, 0.56], meet = 0.125, s0 = (p - meet) * D; b.A = RED; b.B = ORG; b.W = HOT; b.edge = [1, 0.26, 0.1]; b.key = [1, 0.9, 0.82]; b.look({ wide: 1.75, pitch: -0.10, roll: 0.05 * hump(p, 0.26, 0.31, 0.38) - 0.05 * hump(p, 0.37, 0.41, 0.48) });
+    const D = 1.9, f = 1 - io(seg(p, 0.84, 0.96)), A = [0.29, 0.39, 0.56], meet = 0.125, s0 = (p - meet) * D; b.A = RED; b.B = ORG; b.W = HOT; b.edge = [0.50, 0.15, 0.06]; b.key = [1, 0.95, 0.92]; b.look({ wide: 1.75, pitch: -0.10, roll: 0.05 * hump(p, 0.26, 0.31, 0.38) - 0.05 * hump(p, 0.37, 0.41, 0.48) });
     const kick = (q: number, side: number) => A.reduce((v, a, i) => ((i === 2 || i % 2 === side) && q > a ? v + (i === 2 ? 1.4 : 1) * Math.exp(-(q - a) * D * 10) : v), 0); A.forEach((a, i) => rush(b, (i === 2 ? 0.9 : 0.5) * hump(p, a - 0.01, a + 0.02, a + 0.10), { v: 13, c: ORG, r: [0.4, 2.2], seed: i, n: 30 }));
     if (s0 > 0 && s0 < 0.6) { const c = b.see([0, -0.36, 0.45]); b.star(c[0], c[1], 0.5, 2 * Math.exp(-s0 * 14), HOT).bits({ n: 160, age: s0, life: 0.5, at: [0, -0.36, 0.45], v: [0.5, 4], drag: 2.8, grav: 3, size: [0.004, 0.013], long: 1.9, br: 2.4, c: [HOT, ORG, RED], seed: 40 }); }
     for (const side of [0, 1] as const) { const K = side ? SMALL : SMALL_, G = (q: number) => held(q, side, kick(q, side), K, 0.88), o = G(p), k = kick(p, side), mz = gun(b, x, side, { at: o.at, m: o.m, size: o.size, ...swish(b, G, p, 0.010, 0.85), k: f, sweep: -0.3 + 2 * seg(p, 0.1, 0.4), em: 1 + 1.4 * clamp(k) });

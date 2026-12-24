@@ -42,7 +42,7 @@ export function limb(b: Scene, o: ArmPose) {
 }
 /** 让一根杆朝着 u 立起来，拉到 l 那么长 */
 const toward = (u: V3, l: number) => { const a: V3 = Math.abs(u[2]) > 0.9 ? [1, 0, 0] : [0, 0, 1], x: V3 = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]], n = Math.hypot(...x) || 1, X: V3 = [x[0] / n, x[1] / n, x[2] / n], Z: V3 = [X[1] * u[2] - X[2] * u[1], X[2] * u[0] - X[0] * u[2], X[0] * u[1] - X[1] * u[0]]; return new Float32Array([...X, u[0] * l, u[1] * l, u[2] * l, ...Z]); };
-const COLD: V3 = [0.98, 0.99, 1.06], RIM: V3 = [0.42, 0.6, 1], /** 甲片侧面的反光：银里带一点点淡紫 */ SHEEN: V3 = [0.30, 0.34, 0.54], MOLT: V3 = [1, 0.4, 0.1], PALE: V3 = [1, 0.86, 0.6];
+const COLD: V3 = [0.94, 0.95, 1.0], RIM: V3 = [0.42, 0.6, 1], /** 甲片侧面的反光：银里带一点点淡紫 */ SHEEN: V3 = [0.20, 0.24, 0.38], MOLT: V3 = [1, 0.4, 0.1], PALE: V3 = [1, 0.86, 0.6];
 /** 彩蛋：一条永远走不完的进度条。飞快冲到九成九，然后就卡在那儿；最后好不容易满了，又从头来过 */
 function loading(b: Scene, p: number) {
   const w = b.w * 0.62, x = (b.w - w) / 2, y = b.h * 0.115, f = seg(p, 0.03, 0.07) * (1 - seg(p, 0.975, 0.995)), v = p < 0.925 ? 0.99 * out(seg(p, 0.05, 0.22)) + 0.002 * Math.sin(b.t * 9) * +(p > 0.22) : p < 0.945 ? 1 : 0.03, at = (u: number): V3 => b.on(x + 5 + (w - 10) * u, y + 8), stuck = p > 0.22 && p < 0.925 ? 0.6 + 0.4 * Math.sin(b.t * 5) : 1;

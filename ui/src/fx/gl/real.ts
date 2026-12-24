@@ -10,7 +10,7 @@ export type Puff = { at: V3; /** 半高 */ size: number; rot?: number; /** 放�
 export const PUFF_N = 16;
 export function packPuffs(id: Reel, L: Puff[]) {
   const d = new Float32Array(L.length * PUFF_N), s = reel(id), ar = s.w / s.h;
-  L.forEach((p, i) => d.set([p.at[0], p.at[1], p.at[2], p.rot || 0, p.size * (p.f < 0 ? 1 : ar) * (p.wide ?? 1), p.size, p.f, p.k ?? 1, p.seed ?? i * 0.37, p.heat ?? 1, p.smoke ?? 1, p.flip ? -1 : 1, ...(p.c || [1, 1, 1]), 1], i * PUFF_N));
+  L.forEach((p, i) => d.set([p.at[0], p.at[1], p.at[2], p.rot || 0, p.size * (p.f < 0 ? 1 : ar) * (p.wide ?? 1), p.size, p.f, p.k ?? 1, p.seed ?? i * 0.37, p.heat ?? 1, p.smoke ?? 1, p.flip ? -1 : 1, ...(p.c || [1, 1, 1]), id === 'blaze' ? (p.wide ?? 1) : 0], i * PUFF_N));
   return d;
 }
 const NOISE = `float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
@@ -23,7 +23,8 @@ export const PUFF_FS = `in vec2 q;flat in vec4 vc,vd,ve;uniform sampler2D uAr,uN
 ${NOISE}vec4 cell(float f,vec2 u){f=uLoop==1?mod(f,uG.z):clamp(f,0.,uG.z-1.);vec2 c=vec2(mod(f,uG.x),floor(f/uG.x+1e-3));return texture(uAr,(c+clamp(u,.006,.994))/uG.xy);}
 void main(){float k=vc.w*uK;
 if(vc.z<-.5){vec2 z=q*2.-1.;float r=dot(z,z);if(r>1.)discard;float h=sqrt(1.-r);if(uWet>0.)o=vec4(h*min(1.,vc.y*9.)*k,0.,0.,0.);else o=vec4(cA*h*k,h*k);return;}
-vec2 u=q+(n2(q*4.5+vd.x*9.+vec2(0.,uT*.35))-.5)*.05;if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)discard;float f0=floor(vc.z);vec4 s=mix(cell(f0,u),cell(f0+1.,u),vc.z-f0);
+vec2 u=q+(n2(q*4.5+vd.x*9.+vec2(0.,uT*.35))-.5)*.05;float fe=1.;if(ve.w>0.){/* 一长条：横着一直铺，火舌一处高一处低，两头慢慢没了 */float a=q.x*ve.w;u.x=fract(a+vd.x*.317+(u.x-q.x));u.y=1.-(1.-u.y)/(.72+.62*n1(vec2(a*1.6+vd.x*5.,uT*.25)));fe=smoothstep(0.,.10,q.x)*smoothstep(1.,.90,q.x)*smoothstep(0.,.06+.10*n1(vec2(a*7.+vd.x*3.,uT*.7)),1.-q.y-.03);}if(u.x<0.||u.y<0.||u.x>1.||u.y>1.)discard;float f0=floor(vc.z);vec4 s=mix(cell(f0,u),cell(f0+1.,u),vc.z-f0);s.rg*=fe;
+/* 放得很大也得有火丝：竖着拉长的细纹往上窜，火苗边上一丝丝烧散 */if(ve.w>0.){vec2 g=vec2(q.x*ve.w*2.2,q.y);float w=n1(g*vec2(5.,3.)+vec2(vd.x*4.,uT*1.3)),r1=1.-abs(n1(g*vec2(15.,5.)+vec2(w*2.6+vd.x*7.,uT*2.6))-.5)*2.,r2=1.-abs(n1(g*vec2(34.,11.)+vec2(w*4.+vd.x*2.,uT*4.4))-.5)*2.,d=r1*r1*.62+r2*r2*.38;s.r=max(0.,s.r-(.30-.34*d)*(1.-s.r*.75))*mix(.80,1.16,d);s.g=max(0.,s.g-(.16-.18*d));}
 if(uWet>0.){float h=pow(s.r,1.333)*1.3;if(h<.01)discard;o=vec4(h*k*uWet,0.,0.,0.);return;}
 float n=n1(q*8.+vd.x*17.)*.6+n1(q*19.+vd.x*5.+uT*.2)*.4;/* 火团里头一道道翻卷的褶子：褶子缝里亮，鼓起来的地方结了一层暗壳 */float bl=abs(n1(q*6.5+vd.x*7.+(n-.5)*1.4)-.5)*2.,b2=abs(n1(q*14.+vd.x*3.+(n-.5)*1.1)-.5)*2.,cr=uLoop==1?1.:mix(.42,1.75,sq(1.-bl)*.62+sq(1.-b2)*.38);float E=s.r*s.r*uG.w*vd.y*(.62+.76*n)*cr,A=clamp(s.g*(.62+.7*n),0.,1.)*vd.z;float L=s.b;
 /* 从暗红、橙一路烧到黄白 */vec3 e=(cA*min(E,1.4)*.85+cB*E*E*.42+cW*E*E*E*.085)*ve.rgb;

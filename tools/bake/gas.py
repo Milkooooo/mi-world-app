@@ -10,6 +10,7 @@ OUT=os.path.join(HERE,'out','')
 F=np.float32
 if K=='boom': nx=ny=nz=int(144*Q)//8*8; STEPS=108; EVERY=3
 elif K=='fire': nx=nz=int(96*Q)//8*8; ny=int(208*Q)//8*8; STEPS=300; EVERY=2
+elif K=='blaze': nx=int(352*Q)//8*8; ny=int(136*Q)//8*8; nz=int(40*Q)//8*8; STEPS=200; EVERY=2   # 一长条火，左右多算一截，打包时接成一圈
 elif K=='dust': nx=int(224*Q)//8*8; nz=int(112*Q)//8*8; ny=int(112*Q)//8*8; STEPS=120; EVERY=3
 elif K=='muzzle': nx=int(224*Q)//8*8; ny=nz=int(112*Q)//8*8; STEPS=48; EVERY=2
 H=1.0/ (nx if K!='fire' else ny/2)
@@ -152,7 +153,7 @@ if K=='boom':
     rr=.078*(1+2.4*(N1-.5)+1.6*(N2-.5)+.8*(N3-.5)); Fu[:]=np.clip((rr-r)/.012,0,1)*(.55+.9*N2); T[:]=np.minimum(Fu,1)*1.0; RV=noise3(sh,(9,9,9),5)
 if K=='dust':
     pass
-dt=1.0; VI={'boom':.075,'fire':.05,'dust':.07,'muzzle':.05}[K]
+dt=1.0; VI={'boom':.075,'fire':.05,'dust':.07,'muzzle':.05,'blaze':.05}[K]
 for n in range(STEPS):
     src=np.zeros(sh,F)
     if K=='boom':
@@ -172,6 +173,18 @@ for n in range(STEPS):
         np.minimum(T,1.5,out=T); v+=T*.11*Q
         T*=.972; T-=.0045; np.maximum(T,0,out=T); S_*=.955; conf_e=.20; damp=.992
         edge=np.clip((J[0,:,0]/ny-.86)/.14,0,1); T*=1-.2*edge[None,:,None]; S_*=1-.2*edge[None,:,None]
+    elif K=='blaze':
+        if n==0: G1=np.random.default_rng(3).random((nx//14+3,STEPS//9+3)); G2=np.random.default_rng(4).random((nx//40+3,STEPS//22+3))
+        def g2(G,cx_,ct):
+            x=np.arange(nx)/cx_; i=x.astype(int); f=x-i; f=f*f*(3-2*f); q=n/ct; j=int(q); g=q-j; g=g*g*(3-2*g); return (G[i,j]*(1-f)+G[i+1,j]*f)*(1-g)+(G[i,j+1]*(1-f)+G[i+1,j+1]*f)*g
+        a1=g2(G1,14,9); a2=g2(G2,40,22); amp=np.clip((a1*.6+a2*.6-.34)*2.6,0,1).astype(F); wz=np.clip((.17+.13*a1[:,None]-np.abs(Kk[0,0,:][None,:]/nz-.5))/.06,0,1).astype(F)
+        sl=(amp[:,None]*wz); y0=int(ny*.03); y1=int(ny*.085); Fu[:,y0:y1,:]=np.maximum(Fu[:,y0:y1,:],sl[:,None,:]); T[:,y0:y1,:]=np.maximum(T[:,y0:y1,:],sl[:,None,:]*.8); v[:,y0:y1,:]+=(sl[:,None,:])*(.75*Q-v[:,y0:y1,:])*.6
+        if n%3==0:
+            for ce in (6,13): g_=noise3((nx,ny,nz),(ce*2,ce,3),500+n+ce)-.5; u+=g_*.55*Q*np.clip(1-J/ny*.6,0,1); h_=noise3((nx,ny,nz),(ce*2,ce,3),700+n+ce)-.5; w+=h_*.35*Q
+        burn=np.minimum(Fu,(.016+.040*T)*(T>.12)); Fu-=burn; T+=burn*3.4; S_+=burn*.4; src+=burn*.9*Q
+        np.minimum(T,1.5,out=T); v+=T*.085*Q
+        T*=.962; T-=.0065; np.maximum(T,0,out=T); S_*=.95; conf_e=.24; damp=.988
+        edge=np.clip((J[0,:,0]/ny-.80)/.20,0,1); T*=1-.25*edge[None,:,None]; S_*=1-.25*edge[None,:,None]
     elif K=='dust':
         R=np.sqrt((I-c0[0])**2+((Kk-c0[2])*1.35)**2)/nx
         if n==0: N1=noise3(sh,(22,11,11),1); N2=noise3(sh,(44,22,22),2)
@@ -201,7 +214,7 @@ for n in range(STEPS):
     u2,v2,w2,T,S_,Fu=adv([(u,1),(v,1),(w,1),(T,1),(S_,1),(Fu,1)],dt); u,v,w=u2,v2,w2
     if n%EVERY==EVERY-1:
         E=np.zeros((nx,ny),F);A=E.copy();L=E.copy()
-        ks={'boom':.16,'fire':.05,'dust':.15,'muzzle':.10}[K]/Q; kh={'boom':.12,'fire':.11,'dust':0,'muzzle':.10}[K]/Q
+        ks={'boom':.16,'fire':.05,'dust':.15,'muzzle':.10,'blaze':.06}[K]/Q; kh={'boom':.12,'fire':.11,'dust':0,'muzzle':.10,'blaze':.16}[K]/Q
         render(T,S_,ks,kh,.10,E,A,L,-.42,.80,.42,1.0); frames.append((E,A,L))
         if n%12==11 or n<4: print(n,round(time.time()-t0),'T',float(T.max()),'S',float(S_.max()),'v',float(np.abs(v).max()),'E',float(E.max()),'A',float(A.max()),flush=True)
 np.savez_compressed(OUT+K+'.npz',E=np.array([f[0] for f in frames]),A=np.array([f[1] for f in frames]),L=np.array([f[2] for f in frames]))

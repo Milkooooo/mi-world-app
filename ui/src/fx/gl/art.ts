@@ -1,6 +1,7 @@
 // 提前算好的素材：火球、火苗、枪口焰、水花是一帧帧真的流体，手臂、爪子、冰、石头、叶子是雕好的立体件。
 // 装包时拆成灰图并排放着（很小），用到了才拼回来送进显卡。怎么做出来的见 tools/bake。
 import MAP from '../art/map.json';
+import blaze from '../art/blaze.webp';
 import boom from '../art/boom.webp';
 import carve from '../art/carve.webp';
 import crown from '../art/crown.webp';
@@ -14,12 +15,13 @@ import slam from '../art/slam.webp';
 import studio from '../art/studio.webp';
 import swell from '../art/swell.webp';
 
-export type Reel = 'boom' | 'fire' | 'muzzle' | 'slam' | 'crown';
+/** blaze 是一长条连着烧的火，左右接得上 */
+export type Reel = 'blaze' | 'boom' | 'fire' | 'muzzle' | 'slam' | 'crown';
 /** 环境的光（studio 摄影棚、shop 压暗了地板的那间棚，给金属用、sky 多云的海边）和能无缝平铺的波纹（swell），见 tools/bake/water.py */
 export type ArtId = Reel | 'carve' | 'grain' | 'leaf' | 'studio' | 'shop' | 'sky' | 'swell';
 /** 要能一直铺下去的 */ export const LOOPS = new Set<ArtId>(['studio', 'shop', 'sky', 'swell']);
 type Sheet = { n: number; cols: number; w: number; h: number; p: number; e?: number };
-const URLS: Record<ArtId, string> = { boom, carve, crown, fire, grain, leaf, muzzle, slam, studio, shop, sky, swell };
+const URLS: Record<ArtId, string> = { blaze, boom, carve, crown, fire, grain, leaf, muzzle, slam, studio, shop, sky, swell };
 export const reel = (id: Reel) => MAP[id] as Sheet;
 export type Piece = keyof (typeof MAP)['carve']['at'];
 /** 这一件在大图上的哪儿：左、上、宽、高 */

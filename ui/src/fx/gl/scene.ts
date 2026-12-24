@@ -173,7 +173,7 @@ export class Scene {
   /* ---------- 真火、真水、立体件 ---------- */
   /** 一团团火和烟。先给的先画（在后头）。loop：循环着烧 */
   puffs(id: Reel, L: Puff[], o: { k?: number; a?: V3; b?: V3; w?: V3; /** 烟是什么颜色 */ ash?: V3; /** 照在烟上的光 */ sun?: V3; layer?: Layer; wet?: number } = {}) {
-    const k = (o.k ?? 1) * this.k, n = reel(id).n, loop = id === 'fire'; L = L.filter((p) => (p.k ?? 1) > 0.004 && this.fro(p.at[2]) > 0.5 && (p.f < 0 || loop || p.f < n)); if (!L.length || k <= 0.004) return this;
+    const k = (o.k ?? 1) * this.k, n = reel(id).n, loop = id === 'fire' || id === 'blaze'; L = L.filter((p) => (p.k ?? 1) > 0.004 && this.fro(p.at[2]) > 0.5 && (p.f < 0 || loop || p.f < n)); if (!L.length || k <= 0.004) return this;
     this.need.add('puff').add('art:' + id); const d = this.swing(packPuffs(id, L), PUFF_N) as Float32Array<ArrayBuffer>, { cam, cx, cy, h, R, t, A, B, W } = this, S = reel(id);
     (o.wet ? this.wet : this[o.layer || 'main']).push((lab, s, b) => {
       const T = lab.art(id); if (!T) return; const p = lab.prog('puff').use(); lab.noiseTo(p); lab.bind(p, 'uAr', 1, T.tex);

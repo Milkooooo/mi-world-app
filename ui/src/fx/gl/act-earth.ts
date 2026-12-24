@@ -10,7 +10,7 @@ import type { Part } from './lab';
 import { curve } from './mesh';
 import { DRAPE } from './smith';
 
-const SOIL: V3 = [0.93, 0.66, 0.24], SAND: V3 = [1, 0.86, 0.52], UMB: V3 = [0.5, 0.33, 0.14], KEY: V3 = [1.28, 1.08, 0.8], EDGE: V3 = [1.1, 0.66, 0.28], GRIT: [V3, V3, V3] = [[1, 0.88, 0.6], SOIL, UMB], SPK: [V3, V3, V3] = [[1, 0.96, 0.82], [1, 0.76, 0.32], [0.95, 0.45, 0.12]], ROCK = ['rock0', 'rock1', 'rock2', 'rock3'] as const;
+const SOIL: V3 = [0.93, 0.66, 0.24], SAND: V3 = [1, 0.86, 0.52], UMB: V3 = [0.5, 0.33, 0.14], KEY: V3 = [1.12, 1.04, 0.92], EDGE: V3 = [0.55, 0.36, 0.20], GRIT: [V3, V3, V3] = [[1, 0.88, 0.6], SOIL, UMB], SPK: [V3, V3, V3] = [[1, 0.96, 0.82], [1, 0.76, 0.32], [0.95, 0.45, 0.12]], ROCK = ['rock0', 'rock1', 'rock2', 'rock3'] as const;
 const stone = (i: number): V3 => ([[0.62, 0.52, 0.42], [0.48, 0.4, 0.33], [0.7, 0.57, 0.42]] as V3[])[i % 3];
 /** 土板一块块落回去的拍子。平时六拍；你在屏幕上敲过节奏，就按你的来 */
 export const falls = (beat?: number[]) => (beat && beat.length > 2 ? beat.slice(0, 8).map((v) => 0.635 + 0.205 * v) : [0.635, 0.676, 0.717, 0.758, 0.799, 0.84]);

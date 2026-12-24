@@ -2,7 +2,7 @@
 import { LIT } from './relight';
 export const FULL_VS = `layout(location=0) in vec2 a;out vec2 uv;void main(){uv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
 /** 缩小一半；第一次缩的时候只留亮的 */
-export const DOWN_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;uniform float uTh;out vec4 o;void main(){vec3 c=texture(uH,uv+uPx*vec2(-1.,-1.)).rgb+texture(uH,uv+uPx*vec2(1.,-1.)).rgb+texture(uH,uv+uPx*vec2(-1.,1.)).rgb+texture(uH,uv+uPx).rgb;c*=.25;c=clamp(c,vec3(0.),vec3(12.));if(!(c.r+c.g+c.b<99.))c=vec3(0.);if(uTh>0.){float m=max(c.r,max(c.g,c.b));c*=max(0.,m-uTh)/max(m,1e-3);}o=vec4(c,1.);}`;
+export const DOWN_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;uniform float uTh;out vec4 o;void main(){vec4 q=texture(uH,uv+uPx*vec2(-1.,-1.))+texture(uH,uv+uPx*vec2(1.,-1.))+texture(uH,uv+uPx*vec2(-1.,1.))+texture(uH,uv+uPx);q*=.25;vec3 c=q.rgb;c=clamp(c,vec3(0.),vec3(12.));if(!(c.r+c.g+c.b<99.))c=vec3(0.);if(uTh>0.){/* 实打实的东西（不透明的）只有特别亮的那几点才算光，本身不许发糊 */float m=max(c.r,max(c.g,c.b)),a=clamp(q.a,0.,1.);c*=max(0.,m-uTh-a*1.5)/max(m,1e-3);}o=vec4(c,1.);}`;
 export const UP_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;uniform float uK;out vec4 o;void main(){vec3 c=texture(uH,uv).rgb*4.;c+=(texture(uH,uv+uPx*vec2(1.,0.)).rgb+texture(uH,uv-uPx*vec2(1.,0.)).rgb+texture(uH,uv+uPx*vec2(0.,1.)).rgb+texture(uH,uv-uPx*vec2(0.,1.)).rgb)*2.;c+=texture(uH,uv+uPx).rgb+texture(uH,uv-uPx).rgb+texture(uH,uv+uPx*vec2(1.,-1.)).rgb+texture(uH,uv+uPx*vec2(-1.,1.)).rgb;o=vec4(c/16.*uK,0.);}`;
 /** 从亮处往外拉出光柱 */
 export const RAYS_FS = `in vec2 uv;uniform sampler2D uH;uniform vec2 uC;uniform float uLen;out vec4 o;void main(){vec2 d=(uC-uv)*uLen/22.;vec3 c=vec3(0.);float w=1.,s=0.;vec2 u=uv+d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);for(int i=0;i<22;i++){c+=min(texture(uH,u).rgb,vec3(6.))*w;s+=w;w*=.93;u+=d;}o=vec4(c/s,1.);}`;
@@ -51,12 +51,14 @@ if(uInk>0.){float K=clamp(cov,0.,1.),m=max(raw.r,max(raw.g,raw.b))+1e-4;vec3 k=r
 export const CELL_FS = TONE + LIT + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud,uFur,uGw,uWet;uniform vec4 uTone;uniform int uShade;uniform vec4 uHole;uniform float uHr,uCut,uEdge;out vec4 o;
 /* 把光晕开：直接取缩小图会露出一块块方的，绕一圈多取几下才是圆的 */
 const vec2 RING[6]=vec2[6](vec2(.68,.29),vec2(.09,.73),vec2(-.59,.45),vec2(-.68,-.29),vec2(-.09,-.73),vec2(.59,-.45));
-vec3 haze(float l,float r){vec2 t=exp2(l)/vec2(textureSize(uH,0))*r;vec3 c=vec3(0.);for(int i=0;i<6;i++)c+=textureLod(uH,uv+RING[i]*t,l).rgb;return c/6.;}
+/* 只有光才带光晕：实打实的东西先把自己那份减掉 */
+vec3 glow_(vec4 v){return max(v.rgb-v.a*1.15,0.);}
+vec4 haze(float l,float r){vec2 t=exp2(l)/vec2(textureSize(uH,0))*r;vec4 c=vec4(0.);for(int i=0;i<6;i++)c+=textureLod(uH,uv+RING[i]*t,l);return c/6.;}
 float box(vec2 px,vec4 b,float r){vec2 d=abs(px-b.xy)-b.zw*.5+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
 void main(){vec2 px=vec2(uv.x,1.-uv.y)*uS;vec4 h=texture(uH,uv);
 /* 光根本照不到的地方直接空着，省一大半力气 */vec3 mid=textureLod(uH,uv,3.8).rgb;if(h.a+dot(h.rgb+mid,vec3(1.))<.004){o=vec4(0.);return;}
-vec3 m2=textureLod(uH,uv,1.6).rgb,m3=haze(2.6,1.6),m5=(haze(3.8,2.6)*6.+mid)/7.,c=max(h.rgb+(m2*.26+m3*.32+m5*.34)*uGw,0.),irr=m3*.45+m5*.75;float cov=clamp(h.a,0.,1.);
-/* 铺得太满太亮就整体收一收：细的、星星点点的不受影响 */float ex=1./(1.+max(0.,lum(textureLod(uH,vec2(.5),12.).rgb)-.08)*3.2);/* 毛和羽毛是实打实的东西，不跟着光一起暗 */float ek=uFur*cov;c*=mix(ex,.96,ek);irr*=ex;irr/=1.+lum(irr)*.8;
+vec4 m2=textureLod(uH,uv,1.6),m3=haze(2.6,1.6),m5=(haze(3.8,2.6)*6.+textureLod(uH,uv,3.8))/7.;float cov=clamp(h.a,0.,1.);vec3 g3=glow_(m3),g5=glow_(m5),c=max(h.rgb+(glow_(m2)*.26+g3*.32+g5*.34)*uGw*(1.-.6*cov),0.),irr=mix(m3.rgb,g3,.6)*.45+mix(m5.rgb,g5,.6)*.75;
+/* 铺得太满太亮就整体收一收：细的、星星点点的不受影响 */float ex=1./(1.+max(0.,lum(textureLod(uH,vec2(.5),12.).rgb)-.08)*3.2);/* 毛和羽毛是实打实的东西，不跟着光一起暗 */float ek=max(uFur,.9)*cov;c*=mix(ex,.96,ek);irr*=ex;irr/=1.+lum(irr)*.8;
 /* 光从哪边来 */vec2 e=16./uS,ld=vec2(0.);if(uPk>0.)ld=dirOf(vec2(lum(textureLod(uH,uv+vec2(e.x,0.),3.5).rgb)-lum(textureLod(uH,uv-vec2(e.x,0.),3.5).rgb),lum(textureLod(uH,uv-vec2(0.,e.y),3.5).rgb)-lum(textureLod(uH,uv+vec2(0.,e.y),3.5).rgb)));
 /* 哪儿要让出来 */float s=1.;
 if(uShade==1){float x0=uS.x*.16,x1=uS.x-uS.y*.55,k=clamp((px.x-x0)/(x1-x0),0.,1.);s=k<.45?mix(.08+uLoud*.4,.26+uLoud*.42,k/.45):mix(.26+uLoud*.42,1.,(k-.45)/.55);s*=1.-.58*(1.-uLoud*.8)*smoothstep(.42,.72,px.y/uS.y);}
