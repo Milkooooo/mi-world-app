@@ -1823,9 +1823,10 @@ check('刚好铺满眼前这一屏，不撑开档案', seat.every((v) => Math.ab
 const hots = () => page.evaluate(() => [...document.querySelectorAll('.stay > .hot:not([hidden])')].map((e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; }));
 const blocked = await page.evaluate(() => [...document.querySelectorAll('dialog.record button, dialog.record summary')].filter((b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width && y > 0 && y < innerHeight && document.elementFromPoint(x, y)?.closest('.hot'); }).map((b) => b.textContent.slice(0, 12)));
 check('按钮没被挡住', blocked.length === 0, blocked.join());
-const at = await until(() => document.querySelector('.stay > .hot:not([hidden])'), null, 6000) ? (await hots()).filter((h) => h[1] > 40 && h[1] < 860)[0] : null;
+// 水珠会自己往下淌：机器慢的时候，看好了地方再按下去，它已经不在那儿了。按空了就重新找一颗，跟人一样
+let at = null; for (let n = 0; n < 6 && !at; n++) { if (!(await until(() => document.querySelector('.stay > .hot:not([hidden])'), null, 6000))) break; const h = (await hots()).filter((h) => h[1] > 40 && h[1] < 860)[0]; if (!h) { await settle(400); continue; } await touch('touchStart', h[0], h[1]); if (await until(() => window.__said.filter((m) => m.k === 'prod' && m.how === 'down').at(-1)?.g !== undefined, null, 1200)) at = h; else { await touch('touchEnd'); await settle(250); } }
 if (at) {
-await touch('touchStart', at[0], at[1]); for (let i = 1; i <= 6; i++) { await touch('touchMove', at[0] + i * (at[0] > 200 ? -9 : 9), at[1] + i * 3); await settle(30); } await shot('m22-2-hold-' + who); await touch('touchEnd');
+for (let i = 1; i <= 6; i++) { await touch('touchMove', at[0] + i * (at[0] > 200 ? -9 : 9), at[1] + i * 3); await settle(30); } await shot('m22-2-hold-' + who); await touch('touchEnd');
 check('能抓着拖着玩，抓的是哪个后台知道', (await said('prod')).some((m) => m.how === 'down' && m.g !== undefined) && (await said('prod')).filter((m) => m.how === 'move').length >= 3 && (await said('prod')).at(-1).how === 'up', JSON.stringify((await said('prod')).slice(-3)));
 check('拖着玩的时候档案没被拽跑、没翻页', (await dialogs()) === 1 && (await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) === 0 && !(await page.evaluate(() => /matrix\(1, 0, 0, 1, (?!0, 0)/.test(getComputedStyle(document.querySelector('dialog.record')).transform))));
 }
