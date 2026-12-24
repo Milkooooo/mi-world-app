@@ -3,7 +3,9 @@ import { back, inn, io, out, TAU } from '../kit';
 import { flash, snaps, tree } from './arcs';
 import { boxes } from './boxes';
 import { hurl, twang, type Rope } from './lash';
+import { Grove } from './flora';
 import type { ModelOpt } from './lab';
+import { briar } from './briar';
 import { camera, HOME, norm, point, pose, ring, run, rush, swish, type Key } from './move';
 import { clamp, go, jolt, lerp, recede, safe, span } from './stage';
 import { hump, seg, turn, type Line, type Scene, type V3 } from './scene';
@@ -21,27 +23,22 @@ const LOOPS: V3[] = (() => {
 })();
 /** 设定图上那几个圈：0 是柄口，1 是鞭梢 */
 export const coilAt = (f: number): V3 => { const x = clamp(f) * 160, i = Math.min(159, Math.floor(x)); return go(LOOPS[i], LOOPS[i + 1], x - i); };
-export type Whip = { /** 柄口在哪儿、柄朝哪边（0 朝上，负的往右歪） */ tip: V3; ang: number; size: number; ry?: number; /** 柄口朝哪儿、绕自己转多少（给了就不看 ang 和 ry） */ d?: V3; roll?: number; smear?: ModelOpt['smear']; blur?: number; rope: Rope; /** 鞭身亮出来几成 */ len: number; hot?: number; k?: number; key?: V3; spin?: number; thick?: number };
+export type Whip = { /** 后头那面墙在多深：鞭影落在上头 */ wall?: number; lashBlur?: number; /** 柄口在哪儿、柄朝哪边（0 朝上，负的往右歪） */ tip: V3; ang: number; size: number; ry?: number; /** 柄口朝哪儿、绕自己转多少（给了就不看 ang 和 ry） */ d?: V3; roll?: number; smear?: ModelOpt['smear']; blur?: number; rope: Rope; /** 鞭身亮出来几成 */ len: number; hot?: number; k?: number; key?: V3; spin?: number; thick?: number };
 /** 整条长鞭。size 是柄的半长 */
 export function whip(b: Scene, o: Whip) {
   const { t } = b, k = o.k ?? 1, z = o.size, hot = o.hot ?? 0.3, th = (o.thick ?? 1) * z, ry = o.ry ?? 0, u: V3 = o.d ? norm(o.d) : [-Math.sin(o.ang) * Math.cos(ry), Math.cos(o.ang), Math.sin(o.ang) * Math.sin(ry)], tip = o.tip, c: V3 = [tip[0] - u[0] * z, tip[1] - u[1] * z, tip[2] - u[2] * z], len = clamp(o.len), S = b.see(tip);
   if (len > 0.015) {
-    const N = 104, P: V3[] = Array.from({ length: N }, (_, i) => o.rope((i / (N - 1)) * len)), nor = P.map((_, i): V3 => b.side(P[Math.max(0, i - 1)], P[Math.min(N - 1, i + 1)])), wd = (f: number) => (1 - 0.5 * f * len) * (1 - Math.max(0, f - 0.96) * 18), tick = Math.floor(t * 9);
-    // 外头一圈紫光，里头一根紫白的电芯，一节亮一节暗
-    b.band(P, { wide: (f) => 0.17 * th * wd(f), mat: 0, k: 0.2 * k * (0.6 + hot), a: VIO, w: VIO }).band(P, { wide: (f) => 0.062 * th * wd(f), mat: 0, k: k * (0.5 + 0.7 * hot), fade: (f) => 0.28 + 0.85 * (0.5 + 0.5 * Math.sin(f * 23 * len + 1.3)) ** 2 + 1.2 * Math.exp(-(((f - ((t * 0.9) % 1.2)) * 9) ** 2)), a: VIO, w: WHITE });
-    // 两股金荆棘绕着它：拐角是硬的，前半圈压在上头，后半圈在底下
-    const strand = (id: number, amp: number, every: number, front: boolean) => { let L: V3[] = []; const all: V3[][] = []; for (let i = id % every; i < N; i += every) { const n = i / every, r = b.r(i + id * 131, 200) - 0.5, s = Math.sin(n * 1.9 + id * 2.1 + r * 1.2), zed = Math.cos(n * 1.9 + id * 2.1), w = amp * th * wd(i / N) * (0.75 + 0.7 * Math.abs(r)), q: V3 = [P[i][0] + nor[i][0] * s * w, P[i][1] + nor[i][1] * s * w, P[i][2] + nor[i][2] * s * w + zed * 0.03 * th]; if (zed > 0 === front) L.push(q); else { L.push(q); if (L.length > 1) all.push(L); L = []; } } if (L.length > 1) all.push(L); return all; };
-    const wire = (L: V3[][], w: number, lit: number) => L.forEach((q) => b.band(q, { wide: () => w * th, mat: 15, k, a: [GOLD[0] * lit, GOLD[1] * lit, GOLD[2] * lit], w: PALE }));
-    b.band(P, { wide: (f) => 0.0135 * th * wd(f), mat: 15, k, a: GOLD, w: PALE }); wire([...strand(1, 0.05, 2, false), ...strand(2, 0.062, 3, false)], 0.0085, 0.55); wire([...strand(1, 0.05, 2, true), ...strand(2, 0.062, 3, true)], 0.0105, 1.15);
-    // 荆棘刺：一根根往外岔，刺尖上挂着一点光；跟着电一跳一跳地换
-    const T: Line[] = []; for (let i = 2; i < N - 2; i += 3) { const j = i + ((i * 7 + tick) % 5 === 0 ? tick * 31 : 0), sg = b.r(i, 201) > 0.5 ? 1 : -1, l = (0.06 + 0.11 * b.r(j, 202)) * th * wd(i / N), e = P[Math.min(N - 1, i + 2)], g = norm([e[0] - P[i][0], e[1] - P[i][1], e[2] - P[i][2]]), to = (v: V3, x: number, y: number): V3 => [v[0] + nor[i][0] * sg * x + g[0] * y, v[1] + nor[i][1] * sg * x + g[1] * y, v[2] + nor[i][2] * sg * x + g[2] * y], a = to(P[i], 0.03 * th, 0), m = to(a, l * 0.5, l * 0.75), q = to(m, l * 0.55, l * (b.r(j, 203) - 0.4)); T.push({ p: [a, m, q], k: 0.55 + 0.7 * hot, w: 0.02 * th, fade: (f) => 1 - 0.65 * f }); }
-    b.web(T, { a: GOLD, b: GOLD, w: PALE, k });
-    // 结点上的星芒
-    for (let i = 0; i < 9; i++) { const f = (i + 0.35 + 0.5 * b.r(i, 204)) / 9, q = b.see(P[Math.round(f * (N - 1))]), v = (0.35 + 0.65 * Math.sin(t * (2 + i * 0.37) + i * 2.4) ** 2) * (0.55 + hot); b.star(q[0], q[1], 0.17 * th * q[2] * (0.7 + v), 1.35 * v * k, WHITE).glow(q[0], q[1], 0.26 * th * q[2], 0.5 * v * k, i % 2 ? VIO : GOLD); }
-    if (len < 0.985) { const q = b.see(P[N - 1]); b.star(q[0], q[1], 0.34 * th * q[2], 2.2 * k, WHITE).glow(q[0], q[1], 0.5 * th * q[2], 1 * k, VIO); }
+    const N = 104, P: V3[] = Array.from({ length: N }, (_, i) => o.rope((i / (N - 1)) * len)), wd = (f: number) => 1 - 0.5 * f * len;
+    // 贴着鞭身的一层紫气，一截浓一截淡
+    b.band(P, { wide: (f) => 0.19 * th * wd(f) * (1 - Math.max(0, f - 0.94) * 14), mat: 0, k: k * (0.10 + 0.34 * hot), fade: (f) => 0.25 + 0.95 * (0.5 + 0.5 * Math.sin(f * 19 * len + 0.7)) ** 3, a: VIO, w: VIO });
+    const G = new Grove(), hubs = briar(G, o.rope, { len, thick: th, links: b.R < 60 ? 46 : 92, lit: 1.5 + 3.4 * hot, seed: 3 }); b.grove(G, { k, key: o.key || b.key, edge: [0.30, 0.18, 0.52], wall: o.wall, dark: 0.5, blur: o.lashBlur });
+    // 棘节之间偶尔跳一下电，细细的；鞭梢上最亮
+    const T: Line[] = [], every = hot > 0.6 ? 0.16 : 0.62, m = b.R < 60 ? 2 : 5; for (let i = 0; i < m; i++) { const x = t / every + i * 0.37, c = Math.floor(x), s = (x - c) * every, id = (c * 11 + i * 37) % 4093, v = s < 0.03 ? 0.6 : flash(s - 0.03, id); if (v < 0.04 || hubs.length < 6) continue; const u = hubs[Math.floor(b.r(id, 200) * (hubs.length - 4))], w = hubs[Math.min(hubs.length - 1, hubs.indexOf(u) + 2 + Math.floor(b.r(id, 201) * 3))], q = b.see(u); T.push(...tree(b, u, w, id, { g: s / 0.03, k: v * (0.8 + hot), fork: 3, w: 0.02 * th + 0.006, amp: 0.34 })); b.glow(q[0], q[1], 0.20 * th * q[2], 0.8 * v * k, VIO); }
+    b.web(T, { a: VIO, b: VIO, w: WHITE, k });
+    { const q = b.see(P[N - 1]); b.glow(q[0], q[1], 0.20 * th * q[2], (0.15 + 0.8 * hot) * k, VIO); if (hot > 0.7) b.star(q[0], q[1], 0.22 * th * q[2], 1.6 * hot * k, WHITE); }
   }
   // 黑柄、金箍、菱形柄尾
-  b.model([{ id: 'whip', m: o.d ? point(u, o.roll) : turn(0.06, ry, o.ang), at: c, size: z }], { k, smear: o.smear, blur: o.blur, em: 0.7 + 1.6 * hot, shadow: [0.06, -0.09, 0.55], spin: o.spin, key: o.key, edge: [0.62, 0.36, 1] });
+  b.model([{ id: 'whip', m: o.d ? point(u, o.roll) : turn(0.06, ry, o.ang), at: c, size: z }], { k, smear: o.smear, blur: o.blur, em: 0.7 + 1.6 * hot, shadow: [0.06, -0.09, 0.55], spin: o.spin, key: o.key, edge: [0.36, 0.21, 0.62] });
   b.glow(S[0], S[1], 0.5 * z * S[2], (0.35 + 0.6 * hot) * k * clamp(len * 20), VIO);
 }
 /** 烙在屏幕上的一整片电纹：从一点往四面爬开，慢慢凉下来 */
@@ -81,7 +78,7 @@ const SHOT: Key[] = [[0, HOME], [0.13, [-0.34, 0.12, 0.03, 0, 0, 0, 1.55], 'out'
 const SMALL: Key[] = [[0, [1.5, -2.4, 1.0, -0.2, 0.6, -0.7, 1.5, 0.58]], [0.17, [0.56, -0.42, -0.10, 0.10, 0.62, -0.72, 0.2, 0.60], 'over'], [0.40, [0.54, -0.40, -0.06, 0.05, 0.64, -0.70, -0.2, 0.60]], [0.53, [0.78, -0.30, 0.05, 0.55, 0.78, -0.10, 0.5, 0.62]], [0.62, [0.40, -0.46, 0.38, -0.48, 0.56, 0.66, 0, 0.62], 'whip'], [1, [0.46, -0.54, 0.34, -0.44, 0.62, 0.62, 0, 0.62]]];
 export const circuit: Play = {
   cast(b, p) {
-    const D = b.dur, t = b.t, c1 = 0.425, c2 = 0.628, trip = c2 + 0.055, s1 = (p - c1) * D, s2 = (p - c2) * D, over = b.combo >= 3; b.A = VIO; b.key = [1.1, 0.98, 1.08]; b.edge = [0.6, 0.36, 1];
+    const D = b.dur, t = b.t, c1 = 0.425, c2 = 0.628, trip = c2 + 0.055, s1 = (p - c1) * D, s2 = (p - c2) * D, over = b.combo >= 3; b.A = VIO; b.key = [1.25, 1.14, 1.02]; b.edge = [0.38, 0.23, 0.66];
     const L = boxes(b, 20, 26, 14), low: Box = L[0] || [20, b.h - 60, b.w - 40, 40, 12], hitPx: [number, number] = [low[0] + low[2] * 0.36, low[1]], on0 = over ? 0.85 : trip + 0.03, on1 = over ? 0.90 : 0.875, black = p > trip && p < on1 + 0.03, full = black ? 1 - seg(p, on1, on1 + 0.03) : 0;
     const dark = 0.74 * span(p, 0.0, 0.1, 0.84, 0.97), blur = 0.5 * span(p, 0.03, 0.14, 0.36, 0.42), hit1 = s1 >= 0 ? flash(s1, 1) : 0, hit2 = s2 >= 0 ? flash(s2, 2) : 0, inv = s2 >= 0 && s2 < 0.09 ? 1 : 0;
     b.lit = 1 + 0.8 * (hit1 + hit2);
@@ -101,7 +98,7 @@ export const circuit: Play = {
     // 甩起来的残影：前几刻的鞭子还没散干净
     if (fast > 0.04) for (let i = 1; i < 6; i++) { const q = p < 0.5 ? hurl(P_(p - i * 0.003).at, T1, inn(clamp(g1 - i * 0.05)), up1, 1.15) : hurl(P_(p - i * 0.003).at, T2, inn(clamp(g2 - i * 0.045)), up2, 1.2); b.band(Array.from({ length: 52 }, (_, j) => q(j / 51)), { wide: (f) => 0.10 * (0.3 + 0.7 * f), mat: 0, k: 0.55 * fast * (1 - i / 6), fade: (f) => 0.3 + 0.7 * f, a: VIO, w: VIO }); }
     rush(b, 0.75 * fast + 0.35 * hump(p, 0.30, 0.36, 0.39), { at: p < 0.5 ? T1 : [T2[0], T2[1], 0], c: VIO, v: p < 0.5 ? -9 : 11, r: [0.6, 2.6] });
-    if (p < 0.965) whip(b, { tip: H, ang: 0, d: W.d, roll: W.roll, size: z0, rope: R, len, hot, spin: -0.7 + p * 2.6, thick: 1.35, ...swish(b, P_, p, 0.006, -1.9), key: [1.1 + 0.8 * (hit1 + hit2), 1 + 0.6 * (hit1 + hit2), 1.1 + 0.9 * (hit1 + hit2)] });
+    if (p < 0.965) whip(b, { tip: H, ang: 0, d: W.d, roll: W.roll, size: z0, rope: R, len, hot, spin: -0.7 + p * 2.6, thick: 1.35, ...swish(b, P_, p, 0.006, -1.9), key: [1.3 + 0.8 * (hit1 + hit2), 1.18 + 0.6 * (hit1 + hit2), 1.04 + 0.9 * (hit1 + hit2)] });
     // 通电的时候一节节往外噼啪
     if (len0 > 0 && len0 < 1) { const q = R(len0); gold.push(...snaps(b, 3, 0.16, (id) => { const a = b.r(id, 207) * TAU, l = 0.3 + 0.35 * b.r(id, 208); return [q, [q[0] + Math.cos(a) * l, q[1] + Math.sin(a) * l, q[2]]]; }, { fork: 3, w: 0.034 })); }
     if (p > 0.24 && p < 0.7) web.push(...snaps(b, 3, 0.24, (id) => { const a = R(0.15 + 0.35 * b.r(id, 209)), z = R(0.55 + 0.42 * b.r(id, 210)); return [a, z]; }, { fork: 3, w: 0.032, k: 0.8 }));
@@ -114,7 +111,7 @@ export const circuit: Play = {
     // 收鞭：荆棘一节节缩回柄里，柄口吞掉最后一点光
     { const s = (p - 0.875) * D, q = b.see(H); if (s > 0 && s < 0.6) { b.star(q[0], q[1], 0.5, 1.9 * Math.exp(-s * 10), WHITE).bits({ n: 130, age: s, life: 0.6, at: H, v: [0.3, 2.6], drag: 3, size: [0.004, 0.014], long: 1.5, br: 2.2, c: [WHITE, GOLD, VIO], seed: 44 }); jolt(b, s, 0.35, 18); } }
     b.web(web, { over: true, a: VIO, b: VIO, w: WHITE }).web(gold, { over: true, a: GOLD, b: VIO, w: PALE });
-    b.lens.blur += 0.10 * fast; b.post.bloom = 0.8; safe(b); void back;
+    b.lens.blur += 0.10 * fast; b.post.bloom = 0.6; safe(b); void back;
     trail(b, { c: [PALE, GOLD, VIO] });
   },
   lite(b, p) {

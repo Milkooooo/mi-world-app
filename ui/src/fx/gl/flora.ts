@@ -25,7 +25,7 @@ function quatOf(x: V3, y: V3, z: V3): [number, number, number, number] {
   if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; return [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
   const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; return [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s];
 }
-export type StemOpt = { /** 0 老木头 1 嫩茎；从根到梢 */ young?: [number, number]; seed?: number; sides?: number; occ?: number; /** 梢上收成一个尖 */ cap?: boolean; /** 整根的颜色（不写就是藤） */ c?: V3 };
+export type StemOpt = { /** 0 老木头 1 嫩茎；从根到梢 */ young?: [number, number]; seed?: number; sides?: number; occ?: number; /** 梢上收成一个尖 */ cap?: boolean; /** 整根的颜色（不写就是藤） */ c?: V3; /** 金属的（荆棘、铁丝） */ metal?: boolean; /** 自己在发光，多亮：电芯 */ lit?: number };
 /** 一丛：往里添茎、叶子、花瓣，最后一次画完。位置都是台上的坐标 */
 export class Grove {
   L: Spray[] = []; v = new Float32Array(4096 * STEM_N); nv = 0; ix = new Uint32Array(16384); ni = 0; lo: V3 = [1e9, 1e9, 1e9]; hi: V3 = [-1e9, -1e9, -1e9];
@@ -35,11 +35,11 @@ export class Grove {
   /** 一根茎。r：从头到尾多粗 */
   stem(P: V3[], r: (f: number) => number, o: StemOpt = {}) {
     const n = P.length, m = o.sides ?? 7; if (n < 2) return this; const base = this.nv, need = (this.nv + n * (m + 1)) * STEM_N; if (need > this.v.length) { const b = new Float32Array(Math.max(need, this.v.length * 2)); b.set(this.v); this.v = b; } const more = this.ni + (n - 1) * m * 6; if (more > this.ix.length) { const b = new Uint32Array(Math.max(more, this.ix.length * 2)); b.set(this.ix); this.ix = b; }
-    let U: V3 = [0, 0, 1], len = 0; const [y0, y1] = o.young || [0.2, 0.9], c = o.c ? 2 + Math.round(o.c[0] * 255) * 65536 + Math.round(o.c[1] * 255) * 256 + Math.round(o.c[2] * 255) : 0;
+    let U: V3 = [0, 0, 1], len = 0; const [y0, y1] = o.young || [0.2, 0.9], c = o.c ? 2 + Math.round(o.c[0] * 255) * 65536 + Math.round(o.c[1] * 255) * 256 + Math.round(o.c[2] * 255) : 0, sg = o.metal ? -1 : 1;
     for (let i = 0; i < n; i++) {
       const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)], T = norm([b[0] - a[0], b[1] - a[1], b[2] - a[2]]), f = i / (n - 1), w = Math.max(0.0004, r(f)); if (i) len += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1], P[i][2] - P[i - 1][2]);
       const k = dot(U, T); U = [U[0] - T[0] * k, U[1] - T[1] * k, U[2] - T[2] * k]; if (Math.hypot(...U) < 0.05) U = Math.abs(T[2]) < 0.9 ? cross(T, [0, 0, 1]) : cross(T, [1, 0, 0]); U = norm(U); const S = cross(T, U); this.grow(P[i], w);
-      for (let j = 0; j <= m; j++) { const e = (j / m) * Math.PI * 2, x = Math.cos(e), y = Math.sin(e), q = this.nv++ * STEM_N, N: V3 = [U[0] * x + S[0] * y, U[1] * x + S[1] * y, U[2] * x + S[2] * y], v = this.v; v[q] = P[i][0] + N[0] * w; v[q + 1] = P[i][1] + N[1] * w; v[q + 2] = P[i][2] + N[2] * w; v[q + 3] = N[0]; v[q + 4] = N[1]; v[q + 5] = N[2]; v[q + 6] = len; v[q + 7] = j / m; v[q + 8] = c || y0 + (y1 - y0) * f; v[q + 9] = o.occ ?? 1; v[q + 10] = (o.seed ?? 0) + w * 0.001; }
+      for (let j = 0; j <= m; j++) { const e = (j / m) * Math.PI * 2, x = Math.cos(e), y = Math.sin(e), q = this.nv++ * STEM_N, N: V3 = [U[0] * x + S[0] * y, U[1] * x + S[1] * y, U[2] * x + S[2] * y], v = this.v; v[q] = P[i][0] + N[0] * w; v[q + 1] = P[i][1] + N[1] * w; v[q + 2] = P[i][2] + N[2] * w; v[q + 3] = N[0]; v[q + 4] = N[1]; v[q + 5] = N[2]; v[q + 6] = len; v[q + 7] = j / m; v[q + 8] = c * sg || y0 + (y1 - y0) * f; v[q + 9] = o.lit ? -o.lit : o.occ ?? 1; v[q + 10] = (o.seed ?? 0) + w * 0.001; }
       if (i) for (let j = 0; j < m; j++) { const p = base + (i - 1) * (m + 1) + j, q = p + m + 1; this.ix[this.ni++] = p; this.ix[this.ni++] = p + 1; this.ix[this.ni++] = q; this.ix[this.ni++] = p + 1; this.ix[this.ni++] = q + 1; this.ix[this.ni++] = q; }
     }
     return this;
@@ -131,7 +131,10 @@ o=fin(c,al);}`;
 /** 茎：根上是裂开的老皮，往梢上越来越嫩、越来越亮。写了颜色的（花蕊、羽轴）就用自己的颜色 */
 export const STEM_FS = `in vec3 P,N,W;in vec2 q;in vec3 k;
 ${LIGHT}void main(){if(uDp>.5){o=high(W);return;}clip_(W,P);if(uDis>0.&&n1(vec2(q.x*9.,q.y*7.)+k.z*3.)<uDis*1.2-.1)discard;vec3 V=normalize(vec3(0.,0.,uCam)-P),n=normalize(N);if(dot(n,V)<0.)n=-n;float y=clamp(k.x,0.,1.);vec3 b;float ro=.55;
-if(k.x>1.5){float c=k.x-2.,r8=floor(c/65536.),g8=floor((c-r8*65536.)/256.);b=vec3(r8,g8,c-r8*65536.-g8*256.)/255.;b*=.8+.4*n1(q*vec2(60.,9.));}
+if(abs(k.x)>1.5){float c=floor(abs(k.x)-1.5),r8=floor(c/65536.),g8=floor((c-r8*65536.)/256.);b=vec3(r8,g8,c-r8*65536.-g8*256.)/255.;
+if(k.y<0.){/* 电芯：一节一节地亮，亮团顺着往梢上跑 */float nv=max(dot(n,V),0.),a=.5+.5*sin(q.x*7.3+k.z*5.),r=fract(q.x*.42-uT*.62+k.z),p=clamp(a*a*a*.75+exp(-r*r*46.)+exp(-(1.-r)*(1.-r)*46.),0.,1.3)*(.72+.5*n1(vec2(q.x*9.-uT*11.,k.z*7.)));o=fin(mix(b,vec3(1.,.97,1.),clamp(p*.85*nv,0.,1.))*(-k.y)*(.16+1.25*p)*(.45+.65*nv)+b*uKy*.10,1.);return;}
+if(k.x<0.){/* 金属：没有底色，全靠映 */vec3 L=normalize(uL),H=normalize(L+V),R=reflect(-V,n);float g=n1(q*vec2(46.,7.)+k.z*9.),r2=.24+.22*g,a2=r2*r2*r2*r2,nh=max(dot(n,H),0.),nl=max(dot(n,L),0.),nv=max(dot(n,V),0.),sh=shade(W,.012,.06)*under(W);vec3 s=sky(uEmN_(R),1.6+1.8*g);s/=1.+lum_(s)*.45;vec3 F=b+(1.-b)*pow(1.-nv,5.);o=fin(F*(s*vec3(1.08,1.,.86)*uAmb*2.3*mix(.45,1.,sh)*k.y+uKy*(.035+min(a2/max(1e-4,3.1416*sq(nh*nh*(a2-1.)+1.)),9.)*.30*nl*sh+.34*nl*sh))+uRm*pow(1.-nv,3.)*.22*k.y,1.);return;}
+b*=.8+.4*n1(q*vec2(60.,9.));}
 else{/* 老皮一条条竖着裂开，嫩茎光滑，带一点竖棱 */float s=k.z*7.,a=q.y*6.2832,cr=n1(vec2(q.x*5.+s,q.y*9.+sin(q.x*3.+s)*.7)),fi=n1(vec2(q.x*22.+s,q.y*21.)),h=abs(cr-.5)*2.,old=1.-smoothstep(.25,.75,y+(cr-.5)*.35);vec3 wood=mix(vec3(.115,.075,.040),vec3(.30,.225,.125),smoothstep(.05,.55,h))*(.65+.7*fi),gr=mix(vec3(.13,.27,.05),vec3(.34,.52,.12),y)*(.80+.35*n1(vec2(q.x*8.+s,q.y*4.)));gr*=.90+.16*sin(a*5.);b=mix(gr,wood,old);b=mix(b,vec3(.17,.26,.06),old*smoothstep(.58,.80,n1(vec2(q.x*3.+s*2.,q.y*3.)))*.55);ro=mix(.42,.78,old);
 vec3 px=dFdx(P),py=dFdy(P),r1=cross(py,n),r2=cross(n,px);float hh=mix(sin(a*5.)*.12,smoothstep(.0,.5,h)+fi*.35,old),d=dot(px,r1);n=normalize(abs(d)*n-sign(d)*(dFdx(hh)*r1+dFdy(hh)*r2)*.0075);if(dot(n,V)<.03)n=normalize(n+V*(.03-dot(n,V)));}
 vec3 L=normalize(uL),H=normalize(L+V);float nl=max(dot(n,L),0.),nv=max(dot(n,V),0.),nh=max(dot(n,H),0.),sh=shade(W,.012,.08)*under(W);vec3 c=b*(sky(uEmN_(n),5.)*uAmb*.8*k.y+uKy*.03+uKy*nl*1.05*sh+uKy*max(-dot(n,L)*.4+.12,0.)*.35*y);float a2=ro*ro*ro*ro;c+=uKy*min(a2/max(1e-4,3.1416*sq(nh*nh*(a2-1.)+1.)),6.)*.05*nl*sh+uRm*pow(1.-nv,3.)*.14*k.y;o=fin(c,1.);}`;
