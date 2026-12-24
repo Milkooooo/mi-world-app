@@ -198,7 +198,7 @@ function beat() {
   parade(now, live, top, busy);
   const quick = gpu && !casts.size && live.some((s) => hot(s) && s.home === top);
   if (!timer) timer = setTimeout(beat, quick ? 14 : 42);
-  if (waiting && now - since < 1200) return; // 上一拍还没画完
+  if (waiting && now - since < 1200) return; // 上一拍还没画完（真慢的机器：再催也没用，后台自己会挡着，见 fx.worker.ts）
   const all = now - lastAll > 38;
   const ids = live.filter((s) => s.home === top && (hot(s) || (all && (!busy || s.el.dataset.busy !== undefined)))).map((s) => s.cell!.id);
   if (all) lastAll = now;

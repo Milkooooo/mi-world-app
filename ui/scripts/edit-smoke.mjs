@@ -1719,15 +1719,20 @@ check('放完自己收场', (await until(() => !document.querySelector('.cast-al
 /* 带刃的招式：页面真的裂成两半，各往一边挪，再合回去 */
 // 机器一慢，裂开只有一眨眼：别去瞄那一眼，两半是怎么挪的，一动起来就记下来
 await page.evaluate(() => { window.__cut = {}; const go = Element.prototype.animate; Element.prototype.animate = function (f, o) { const k = /^::view-transition-(old|new)\(root\)$/.exec(o?.pseudoElement || '')?.[1]; if (k && document.documentElement.classList.contains('sliced') && f.some?.((x) => /polygon/.test(x.clipPath) && !/^translate\(0px(, 0px)?\)$/.test(x.transform))) window.__cut[k] = (window.__cut[k] ?? 0) + 1; return go.call(this, f, o); }; const vt = document.startViewTransition; document.startViewTransition = function (...x) { const t = vt.apply(document, x); t.ready.catch((e) => { window.__cut.why = `${e.name}: ${e.message}`; }); return t; }; });
-await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .fxcell[data-move="sword"]'); await page.click('.fxcell[data-move="sword"]'); await page.click('.dress .dress-foot .primary');
-const halves = () => until(() => window.__cut.why || (window.__cut.old && window.__cut.new), null, 15000);
-await halves();
-// 浏览器给页面拍照拍过了头会自己放弃（页面照常，只是不裂）：只有这一种情况再放一次
-if (/Timeout/i.test(await page.evaluate(() => window.__cut.why || ''))) { await until(() => !document.querySelector('.cast-all'), null, 12000); await page.evaluate(() => { delete window.__cut.why; }); await page.click('.dress .dress-foot .primary'); await halves(); }
+await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .fxcell[data-move="sword"]'); await page.click('.fxcell[data-move="sword"]');
+// 真慢的机器有两种裂不成：后台过了“招长再加 2.6 秒”还没开演，界面自己收场（不把人关在里头）；或者浏览器给页面拍照拍过了头，这一刀已经收了。都不算数，等它收干净再放一次；每次都不成才算坏
+for (let i = 0; i < 8; i++) {
+  await page.evaluate(() => { delete window.__cut.why; }); await page.click('.dress .dress-foot .primary');
+  await until(() => (window.__cut.old && window.__cut.new) || window.__cut.why || !document.querySelector('.cast-all'), null, 5000);
+  if (await page.evaluate(() => !!(window.__cut.old && window.__cut.new))) break;
+  await until(() => !document.querySelector('.cast-all'), null, 5000);
+}
 check('剑一落，页面裂成两半', await page.evaluate(() => !!(window.__cut.old && window.__cut.new)), JSON.stringify(await page.evaluate(() => window.__cut)));
 await shot('m14-5-slit');
 check('裂开又合上，什么都没留下', (await until(() => !document.querySelector('.cast-all') && !document.documentElement.classList.contains('sliced'), null, 9000)) && !(await page.evaluate(() => document.getAnimations().some((a) => /view-transition/.test(a.effect?.pseudoElement || '')))) && (await dialogs()) === 2);
-await page.click('.dress .dress-foot .primary'); await until(() => document.documentElement.classList.contains('sliced'), null, 15000); await back();
+// 同上：得真的裂着的时候按返回才算
+for (let i = 0; i < 8; i++) { await page.click('.dress .dress-foot .primary'); await until(() => document.documentElement.classList.contains('sliced') || !document.querySelector('.cast-all'), null, 5000); if (await page.evaluate(() => document.documentElement.classList.contains('sliced'))) break; }
+await back();
 check('裂到一半按返回：马上合好，档案还在', (await until(() => !document.querySelector('.cast-all') && !document.documentElement.classList.contains('sliced'), null, 1500)) && (await dialogs()) === 2);
 await back(); await until(() => document.querySelectorAll('dialog[open]').length === 1);
 await back(); await until(() => !document.querySelector('dialog[open]')); await calm();
@@ -1766,8 +1771,11 @@ check('把眼前这一页拓下来交给显卡了：有框、有字、有海报'
 const mark = await page.evaluate(() => { const m = document.querySelector('.cast-mark'), L = [...m.querySelectorAll('strong span')].map((e) => { return [e.offsetTop, e.offsetTop + e.offsetHeight, m.getBoundingClientRect().right]; }); return { say: m.querySelector('strong').textContent, L, ok: L.length === 2 && L[1][0] >= L[0][1] - 1 && L.every((r) => r[2] <= innerWidth) }; });
 check('招名竖着写在边上，字不叠、不出屏', mark.say === '雷影' && mark.ok, JSON.stringify(mark));
 await shot('m14-6-sig');
-if (!(await casting())) await sigGo(tap);
-await touch('touchStart', 120, 500); for (let i = 1; i <= 8; i++) await touch('touchMove', 120 + i * 16, 500 + i * 6); await touch('touchEnd');
+// 得趁招还在放的时候划：慢机器上拍张照、手指刚按下去，招可能就放完了，那就再放一回再划
+for (let i = 0; i < 3; i++) {
+  if (!(await casting())) await sigGo(tap);
+  await touch('touchStart', 120, 500); for (let j = 1; j <= 8; j++) await touch('touchMove', 120 + j * 16, 500 + j * 6); const live = await casting(); await touch('touchEnd'); if (live) break;
+}
 check('手指划过去是搭把手，不会把招划没', (await until(() => window.__said.filter((m) => m.k === 'drag').length >= 3, null, 3000)) && !!(await page.evaluate(() => window.__said.filter((m) => m.k === 'cast').length)));
 await until(() => !document.querySelector('.cast-all'), null, 15000); await calm();
 check('放完，档案原样还在', (await dialogs()) === 1 && !(await casting()));
@@ -1848,7 +1856,8 @@ await touch('touchStart', 210, 660); await settle(320); for (let i = 1; i <= 9; 
 check('先按住再竖着拖：也是在玩，页面不跟着滚', Math.abs((await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) - y1) < 3 && (await dialogs()) === 1);
 check('歇一会儿就又能选字、能滚了', await until(() => !document.querySelector('dialog.record.toying'), null, 12000) && (await sel()) !== 'none', await sel());
 const y0 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
-await touch('touchStart', 200, 640); for (let i = 1; i <= 10; i++) { await touch('touchMove', 200, 640 - i * 22); await settle(16); } await touch('touchEnd');
+// 直接一划：前几下得紧跟着按下去发。一下下等回音的话，机器一挤就成了“按住半秒再划”，那本来就算在玩
+await Promise.all([touch('touchStart', 200, 640), touch('touchMove', 200, 618), touch('touchMove', 200, 596)]); for (let i = 3; i <= 10; i++) { await touch('touchMove', 200, 640 - i * 22); await settle(16); } await touch('touchEnd');
 check('照样能滑页面', await until((y) => document.querySelector('dialog.record').scrollTop > y + 60, y0, 3000));
 check('页面在滑，后台知道', (await said('roll')).length > 0); await settle(1500);
 if (glass) check('停下来重新拓一张，挂在玻璃上的还在原地', (await until(() => window.__said.filter((m) => m.k === 'leaf').length >= 2, null, 5000)) && (await page.evaluate(() => { const c = document.querySelector('.stay > canvas').getBoundingClientRect(), d = document.querySelector('dialog.record').getBoundingClientRect(); return Math.abs(c.top - d.top) < 3; })), JSON.stringify((await said('leaf')).map((m) => m.soft)));

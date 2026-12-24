@@ -90,18 +90,21 @@ export class Bench {
     }
     return did.map((a) => a[0]);
   }
-  /** 等显卡真的画完再叫一声 */
+  private lag = 0;
+  /** 同时许几张画在排队：平时两张，画得慢就一张。慢的时候多排只会让手指的动静跟着一起等 */
+  get lane() { return this.lag > 140 ? 1 : 2; }
+  /** 等显卡真的画完再叫一声。没画完就一直等：当它画完了接着往里塞，活会越堆越多，整页都跟着卡死 */
   after(f: (ms: number) => void) {
     const { gl } = this.lab, t0 = performance.now(), s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!s) return f(0);
     gl.flush();
-    const ask = () => { const ms = performance.now() - t0; if (!this.lab.lost && ms < 1500 && gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(ask, 2); gl.deleteSync(s); f(ms); };
+    const ask = () => { const ms = performance.now() - t0; if (!this.lab.lost && ms < 12000 && gl.clientWaitSync(s, 0, 0) === gl.TIMEOUT_EXPIRED) return void setTimeout(ask, ms < 60 ? 2 : 8); gl.deleteSync(s); this.lag += (Math.min(ms, 1500) - this.lag) * 0.3; f(ms); };
     setTimeout(ask, 1);
   }
   /** 这一拍花了多久：太慢就画粗点，一直很闲再试着画细点 */
   judge(ms: number) {
     if (this.fixed) return;
-    this.slow = this.slow * 0.75 + ms * 0.25;
+    this.slow = this.slow * 0.75 + Math.min(ms, 1500) * 0.25;
     if (this.slow > 30 && this.q > 0.45) { this.roof = this.q * 0.95; this.q = Math.max(0.45, this.q * 0.82); this.slow = 16; this.calm = 0; this.keep(this.q, this.cq); }
     else if (this.slow < 11) { if (++this.calm > 90 && this.q < this.roof) { this.q = Math.min(this.roof, this.q * 1.08); this.calm = 0; this.keep(this.q, this.cq); } } else this.calm = 0;
   }
@@ -165,7 +168,7 @@ export class Bench {
       last = now;
       const p = (now - t0) / ms;
       if (p >= 1) { off = true; lab.givePage(null); this.plan = null; g.transferFromImageBitmap(null); if (slow && slow < 18 && this.cq < 1) { this.cq = Math.min(1, this.cq * 1.06); this.keep(this.q, this.cq); } return on('end'); }
-      if (flying < 2) { flying++; show(p, (now - t0) / 1000 + 2); this.after(() => { flying--; }); }
+      if (flying < this.lane) { flying++; show(p, (now - t0) / 1000 + 2); this.after(() => { flying--; }); }
       next(frame);
     };
     frame();

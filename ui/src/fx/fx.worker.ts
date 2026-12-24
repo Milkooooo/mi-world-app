@@ -59,7 +59,7 @@ function gpu(): Bench | null {
   if (bench?.lab.lost) { bench = null; tell({ k: 'mode', gl: false }); if (tries++ < 4) setTimeout(open, 1500 * tries); }
   return bench;
 }
-let warming: ReturnType<typeof setTimeout> | undefined, lastTick = 0;
+let warming: ReturnType<typeof setTimeout> | undefined, lastTick = 0; /** 手上正画着一批小卡片的那块显卡 */ let inking: Bench | null = null;
 function warm() { clearTimeout(warming); warming = setTimeout(() => { if (!bench) return; if (show || performance.now() - lastTick < 60) return warm(); if (bench.warm(1)) warm(); }, 110); }
 
 /* ---------- 卡片 ---------- */
@@ -126,6 +126,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     lastTick = performance.now();
     const all = m.ids.map((id) => cells.get(id)).filter((c): c is Cell => !!c), n = all.length, b = gpu();
     if (b && show) return tell({ k: 'done', ms: 0, q: b.q }); // 正放着招：工作台让给它
+    if (b && inking === b) return; // 上一批还没画完：这一拍不接，画完了自然会说
     if (b) {
       // 一拍最多摊开这么大一片；没轮到的，下一拍从它开始
       const list: Cell[] = [];
@@ -133,7 +134,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
       for (let i = 0; i < n; i++) { const c = all[(turn + i) % n], z = c.look.dpr * b.q; area += c.look.w * c.look.h * z * z; if (list.length && area > 1.5e6) break; list.push(c); }
       turn = (turn + list.length) % Math.max(1, n);
       for (const c of draw(b, list, m.t, false)) up(c);
-      b.after((ms) => { if (!linger?.it.awake) b.judge(ms); tell({ k: 'done', ms, q: b.q }); });
+      inking = b; b.after((ms) => { if (inking === b) inking = null; if (!linger?.it.awake) b.judge(ms); tell({ k: 'done', ms, q: b.q }); });
       return;
     }
     const t0 = performance.now();

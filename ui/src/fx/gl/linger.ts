@@ -54,7 +54,7 @@ export class Linger {
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60; this.last = now; this.step(dt);
     if (w.acts.length) { this.say({ k: 'act', L: w.acts }); w.acts = []; } if (w.hum) { this.say({ k: 'hum', how: w.hum }); w.hum = null; }
     if (now - this.hotAt > 90 && !w.hand.on) { const L = (toy.hot?.(w) || []).map((q) => q.map((v) => Math.round(v)) as Hot), wet = (toy.wet?.(w) || []).slice(0, 60).map((q) => q.map(Math.round) as [number, number, number]), s = L.map((q) => [q[0], q[1] >> 1, q[2] >> 1, q[3]].join()).join(';') + '|' + wet.map((q) => [q[0] >> 3, q[1] >> 3].join()).join(';'); if (s !== this.hots) { this.hots = s; this.hotAt = now; this.say({ k: 'hot', L, wet }); } }
-    if (this.flying < 2) this.draw();
+    if (this.flying < this.b.lane) this.draw();
     const p = toy.pace(w), busy = p === 2 || w.hand.on || w.quiet < 0.6;
     if (this.ready && w.quiet > (p ? 26 : 7) && !w.hand.on) { this.nap = true; this.say({ k: 'nap', on: true }); return; }
     this.timer = setTimeout(this.frame, Math.max(4, (busy ? 32 : 66) - (performance.now() - now)));
@@ -65,7 +65,7 @@ export class Linger {
     if (w.marked) { lab.giveRub(w.mark as Uint8Array<ArrayBuffer>); w.marked = false; }
     const z = o.dpr * this.z, W = Math.round(o.w * z), H = Math.round(o.h * z), y = lab.cast(s, z, undefined, 0, true); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
     const pic = lab.cv.transferToImageBitmap(); this.g.globalCompositeOperation = 'copy'; this.g.drawImage(pic, 0, y, W, H, 0, 0, W, H); pic.close(); this.flying++;
-    b.after((ms) => { this.flying--; if (b.fixed) return; this.slow = this.slow * 0.8 + ms * 0.2; if (this.slow > 26 && this.z > 0.62) { this.z = Math.max(0.62, this.z * 0.85); this.slow = 14; } });
+    b.after((ms) => { this.flying--; if (b.fixed) return; this.slow = this.slow * 0.8 + Math.min(ms, 1500) * 0.2; if (this.slow > 26 && this.z > 0.62) { this.z = Math.max(0.62, this.z * 0.85); this.slow = 14; } });
     if (!this.live) { this.live = true; this.say({ k: 'live' }); }
   }
 }
