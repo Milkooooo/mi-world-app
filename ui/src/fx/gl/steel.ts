@@ -31,7 +31,7 @@ else if(k==6){vec2 g=vec2(u.x*z,u.y*12.);g.y+=.5*step(1.,mod(g.x,2.));vec2 f=fra
 else if(k==10||k==12){/* 液态金属：一直在流 */float t=uT*.9;vec3 q=k==12?Q*2.4+uT*.2:Q*vec3(9.,5.,9.);vec3 w=vec3(sin(q.y*1.7-t*2.3+sin(q.x*1.3+t)*1.4),sin(q.x*1.1+q.y*.8-t*1.7+sin(q.z+t*.7)),sin(q.z*1.4+q.y*1.2-t*2.));w+=.45*vec3(sin(q.y*3.9+q.x*2.1-t*3.1),sin(q.z*3.1-q.y*2.7+t*2.2),sin(q.x*3.7+t*2.6));n=normalize(n+w*(k==12?.075:.17)+vec3(0.,.9,0.)*exp(-ct*26.)*step(1.5,abs(uCut.y)));}
 else if(k==7){float v=abs(u.y*2.-1.);T*=.55+.6*n1(u*vec2(9.,5.))+.35*smoothstep(.2,.0,abs(fract(u.x*14.+v*2.)-.5));}
 vec3 L=normalize(uL-P),H=normalize(L+V),R=reflect(-V,n);float nv=clamp(dot(n,V),0.,1.),df=max(dot(n,L),0.),nh=max(dot(n,H),0.),fr=pow(1.-nv,5.),a2=ro*ro;a2*=a2;float D=a2/max(1e-4,3.1416*sq(nh*nh*(a2-1.)+1.));
-vec3 F0=mix(vec3(.045),T,me),F=F0+(1.-F0)*fr*(1.-ro*.7),e=env(normalize(mix(R,n,ro*ro*.6)),uSpin,uKy,uRm,ro);if(k==11){/* 亮钢：照进来黑的地方就得是黑的，不能整片发白 */float l=lum_(e);e*=mix(.22,1.12,smoothstep(.06,.62,l));}
+vec3 F0=mix(vec3(.045),T,me),F=F0+(1.-F0)*fr*(1.-ro*.7),e=env(normalize(mix(R,n,ro*ro*.6)),uSpin,uKy,uRm,ro);if(k==11){/* 亮钢：照进来黑的地方就得是黑的，不能整片发白 */float l=lum_(e);e*=mix(.22,1.12,smoothstep(.06,.62,l));}else if(k==10){/* 液态金属：黑的地方黑下去，亮的地方只留几道；越往肩膀越没进暗处 */float l=lum_(e);e*=mix(.20,1.15,smoothstep(.10,.80,l))*mix(.10,1.,smoothstep(-3.6,-1.5,Q.y));}
 /* 大灯的虚光、地上反上来的一点 */vec3 amb=mix(vec3(.05,.055,.075),vec3(.24,.26,.32),n.y*.5+.5)+uKy*.10*(n.x*-.4+.6);float occ=mix(.22,1.,ao),os=mix(.12,1.,ao*ao);
 vec3 c;
 if(k==2){/* 水晶、冰：薄的地方亮、厚的地方深；背后的东西被掰弯了透过来；里头隔着一层还有裂面和云絮，转起来跟表面错着走；棱上一线亮，薄边挂霜 */
@@ -42,7 +42,7 @@ c=bk*body*(.75-.45*th)+body*(amb*(.34+.45*ao)+uKy*(.05+w*w*.50))*(.55+.75*cl)+bo
 E=vec3(0.);al=mix(.90,1.,th);}
 else if(k==8){/* 玉：光能透进去一点，边上发润 */float d0=dot(n,L),w=clamp(d0*.72+.28,0.,1.),sk=smoothstep(.0,1.,ao);/* 面跟面要分得出明暗：向光的面白，背光的面透出一点冷的底色，缝里最深 */vec3 lo=T*mix(vec3(.74,.80,.98),vec3(1.),w);c=lo*(amb*occ*1.35+uKy*(w*w*1.02+.085))*mix(.45,1.,sk)+T*pow(1.-nv,2.5)*.16*uKy*w+e*(F*1.9+.075)*os+uKy*F*min(D,40.)*df*1.2;}
 else if(k==9){float w=clamp(dot(n,L)*.75+.25,0.,1.);c=T*(w*w*uKy*.62+.05)*occ+vec3(.5,.1,.05)*T*clamp(.35-abs(dot(n,L)),0.,.35)*.7+uKy*pow(nh,24.)*.14*w+uRm*pow(1.-nv,2.4)*.9*occ;}
-else{c=T*(1.-me)*(amb*occ+uKy*df*.95*occ)+(e*mix(F,T*1.18+.04,me)*(.42+1.1*me)+uKy*F*D*df*.55)*os;/* 金属自己没有底色，照不到光的地方就该黑下去 */c+=T*me*amb*(.30+1.1*lum_(T))*occ*(k==11?.16:.55);if(k==11){float w=smoothstep(-.5,.7,R.y+R.x*.35),s=smoothstep(.0,.5,abs(fract(R.x*.9+R.y*.6+uSpin*.12)-.5)*2.-.35);c+=T*mix(vec3(.80,.78,.98),vec3(1.,.985,.93),w)*dot(uKy,vec3(.33))*(.012+.050*nv*nv+.12*df*df)*(.30+.90*s)*mix(.25,1.,ao);}}
+else{c=T*(1.-me)*(amb*occ+uKy*df*.95*occ)+(e*mix(F,T*1.18+.04,me)*(.42+1.1*me)+uKy*F*D*df*.55)*os;/* 金属自己没有底色，照不到光的地方就该黑下去 */c+=T*me*amb*(.30+1.1*lum_(T))*occ*(k==11?.16:k==10?.10:.55);if(k==11){float w=smoothstep(-.5,.7,R.y+R.x*.35),s=smoothstep(.0,.5,abs(fract(R.x*.9+R.y*.6+uSpin*.12)-.5)*2.-.35);c+=T*mix(vec3(.80,.78,.98),vec3(1.,.985,.93),w)*dot(uKy,vec3(.33))*(.012+.050*nv*nv+.12*df*df)*(.30+.90*s)*mix(.25,1.,ao);}}
 c+=uRm*pow(1.-nv,3.2)*(.18+.5*me)*occ;
 c+=E*em*uEm;if(uHot>0.){float h=uHot*smoothstep(-.4,1.,Q.y);c=mix(c,vec3(2.6,.62,.10)*h*(.5+h)+vec3(1.2,1.,.7)*pow(h,4.)*2.5,min(1.,h*.9));}
 /* 薄刃背过去的那一面偶尔会从边上露出一点：压暗，不然是一串白点 */if(dot(normalize(N),V)<0.)c*=.12;float sw=exp(-sq((Q.y+Q.x*.35-uSweep)*8.));c+=(cW*.35+T*1.1)*sw*(.25+1.2*nv)*(k==2?.8:1.);c=c*(1.+2.2*uFl)+cW*uFl*(.05+.9*pow(1.-nv,1.5));c+=mix(cA,cW,bn)*bn*5.;if(uCut.y==1.)c+=mix(cA,cW,.5)*1.8*exp(-ct*40.);
