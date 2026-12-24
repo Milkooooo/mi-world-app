@@ -113,7 +113,7 @@ const served = new Map();
 const audit = (table, row, was) => { revision++; DB.change_log.unshift({ id: 'cl' + revision, revision, table_name: table, row_id: row.id, action_label: was ? '修改' : '新增', summary: table, created_at: new Date().toISOString() }); };
 
 const results = [];
-const T0 = Date.now(), check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(extra)]); if (process.env.TIMES) console.error(((Date.now() - T0) / 1000).toFixed(1), ok ? '✓' : '✗', name); }; // TIMES=1：边跑边报用了多久
+const T0 = Date.now(), check = (name, ok, extra = '') => { results.push([ok ? 'PASS' : 'FAIL', name, ok ? '' : String(extra)]); if (process.env.TIMES || process.env.CI) console.error(((Date.now() - T0) / 1000).toFixed(1), ok ? '✓' : '✗', name); }; // TIMES=1：边跑边报用了多久
 const json = (r, status, body) => r.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
 const matches = (rows, params) => {
   for (const [k, v] of params) {
@@ -1866,7 +1866,7 @@ await calm(); await settle(500); await back(); check('档案收起来，这一�
 await calm();
 };
 
-try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ') + ' ｜当时：' + await page.evaluate(() => JSON.stringify({ 弹层: [...document.querySelectorAll('dialog')].map((d) => `${d.className}${d.open ? '开' : '关'}`), 页: document.querySelector('.page.active')?.id, 招: document.querySelector('.cast-all')?.className, 特效: document.documentElement.dataset.miFx, 提示: [...document.querySelectorAll('.toast .toast-in')].map((t) => t.textContent), 开了: Math.round(performance.now()) })).catch(() => '页面没了')); await shot('m4-crash-' + PART); }
+try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ') + ' ｜当时：' + await page.evaluate(async () => JSON.stringify({ 画面: await Promise.race([new Promise((ok) => requestAnimationFrame(() => ok('还在动'))), new Promise((ok) => setTimeout(() => ok('三秒没有新的一帧'), 3000))]), 后台: (window.__said || []).slice(-6).map((m) => m.k), 弹层: [...document.querySelectorAll('dialog')].map((d) => `${d.className}${d.open ? '开' : '关'}`), 页: document.querySelector('.page.active')?.id, 招: document.querySelector('.cast-all')?.className, 特效: document.documentElement.dataset.miFx, 提示: [...document.querySelectorAll('.toast .toast-in')].map((t) => t.textContent), 开了: Math.round(performance.now()) })).catch(() => '页面没了')); await Promise.resolve(shot('m4-crash-' + PART)).catch(() => console.log('（挂了以后连照片也没拍成）')); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
