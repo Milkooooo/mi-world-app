@@ -47,7 +47,7 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
 };
 const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
   const { World, toyFor, Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
-  for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain']) lab.art(id); await lab.settle(); // 素材齐了再画
+  for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell']) lab.art(id); await lab.settle(); // 素材齐了再画
   const H = lab.buf('main', 60, 132), a = new Float32Array(H.w * H.h * 4);
   let layers = 0, lit = 0; const pages = new Set();
   const read = (B, tag, was) => { gl.bindFramebuffer(gl.FRAMEBUFFER, B.fb); gl.readPixels(0, 0, H.w, H.h, gl.RGBA, gl.FLOAT, a); let n = 0; for (let i = 0; i < a.length; i++) { if (!(Math.abs(a[i]) < 1e4)) n++; else if (a[i] > 0.01) lit++; } layers++; if (n) { const k = `${tag}（${was}）`; bad.set(k, Math.max(bad.get(k) || 0, n)); } };
@@ -107,11 +107,17 @@ const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
       for (const q of [-1, 0.1, 0.3, 0.6]) { s.begin(412, 260, 31.7, 0.37); idleScene(s, who, { k: 1, figure: true, grown: 1, side: null, charge: Math.max(0, q), poke: q }); run(kind + '·平时'); }
     }
   }
+  // 涟漪是一步接一步算下去的：滴十秒水再晾半分钟，得越来越平。式子稍微一过线，最碎的那种抖动就会越滚越大，炸成满屏雪花
+  if (from === 0 && !few) {
+    const o = { id: 'long', t: 0, box: [-1.7, -1.4, 3.4, 2.8], stir: (t, dt) => (t < 10 && Math.floor(t * 2) !== Math.floor((t - dt) * 2) ? [[Math.sin(t * 7), Math.cos(t * 5), 0.16, 1.2]] : []) }, top = () => { const k = lab.tanks.values().next().value.a, f = new Float32Array(k.w * k.h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, k.fb); gl.readPixels(0, 0, k.w, k.h, gl.RGBA, gl.FLOAT, f); let m = 0, rough = 0; for (let i = 0; i < f.length; i += 4) { m = Math.max(m, Math.abs(f[i])); if (i % (k.w * 4) && i >= k.w * 4) rough = Math.max(rough, Math.abs(f[i] - f[i - 4] - f[i - k.w * 4] + f[i - k.w * 4 - 4])); } return [m, rough]; };
+    lab.tanks.clear(); const seen = []; for (let t = 0; t < 40; t += 0.5) { o.t = t; lab.ripple(o); if (t === 9.5 || t === 39.5) seen.push(top()); }
+    const [wet, calm] = seen; if (!(wet[0] > 0.02 && wet[0] < 1.9 && wet[1] < 0.5)) bad.set(`涟漪滴着水的时候不对（最高 ${wet[0].toFixed(3)}，毛刺 ${wet[1].toFixed(3)}）`, 1); if (!(calm[0] < 0.05)) bad.set(`涟漪晾了半分钟还没平（最高 ${calm[0].toFixed(3)}）`, 1);
+  }
   return { pages: [...pages], layers, lit, bad: [...bad].map(([k, n]) => `${k} ${n} 个`), moves: Object.keys(CATALOG).length };
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
 const last = async ({ pairs }) => {
-  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = []; for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain']) lab.art(id); await lab.settle();
+  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = []; for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell']) lab.art(id); await lab.settle();
   const g = new OffscreenCanvas(112, 160).getContext('2d'); g.fillStyle = '#7a86c8'; g.fillRect(0, 0, 112, 160); g.fillStyle = '#e8c9b0'; g.beginPath(); g.arc(56, 60, 26, 0, 7); g.fill(); g.fillStyle = '#33304a'; g.fillRect(20, 96, 72, 64);
   lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
   let shots = 0, lit = 0;

@@ -5,6 +5,7 @@ import { cluster, rime } from './act-ice';
 import { plume, plumes } from './plumage';
 import { flash, tree } from './arcs';
 import type { Part } from './lab';
+import { bead } from './water';
 import { clamp, turn, type Line, type Puff, type Scene, type Solid, type V3 } from './scene';
 import type { Idle, View } from './sig-idle';
 import { burst, lerp } from './stage';
@@ -54,7 +55,8 @@ const tide: Idle = (b, _x, o, V) => {
   }
   if (big(V) && !V.face && o.up > 0.03) for (let i = 0; i < 6; i++) { const T = 0.85 + 0.5 * b.r(i, 71), z = mod(t / T + b.r(i, 72)), s = Math.max(0, z - 0.45) * T, x = X + w * (0.86 * (i / 2.5 - 1)) + 0.05 * b.r(i, 73); D.push({ at: [x, f.d - 0.03 * u - 4.6 * s * s, 0.2], size: 0.045 * u * (z < 0.45 ? 0.3 + 0.7 * out(z / 0.45) : 1), k: k * g * clamp(o.up * 14), long: z < 0.45 ? 1 + 0.5 * z : 1.35 }); }
   if (o.fall >= 0 && o.fall < 1.3) for (let i = 0; i < 26; i++) { const r = (j: number) => b.r(i, 361 + j), a = r(0) * TAU, s = o.fall, e = 1 - Math.exp(-s * 2.6), v = (0.5 + 1.1 * r(1)) * u; D.push({ at: [X + Math.cos(a) * (w + v * e), mid(f)[1] + Math.sin(a) * (h + v * e) - 1.7 * s * s, 0.3], size: (0.02 + 0.04 * r(2)) * u, k: k * (1 - seg(s, 0.8, 1.3)), long: 1.25 }); }
-  if (D.length) b.drops(D);
+  // 挂在卡面上的：压扁的一颗颗真水珠，看得见后面的图被它掰弯了
+  if (D.length) b.liquid((B) => { for (const d of D) if ((d.k ?? 1) > 0.02) bead(B, b.E(d.at), d.size * 0.62 * Math.sqrt(Math.min(1, d.k ?? 1)), d.long ?? 1); }, { whole: true, layer: 'dry' });
 };
 /** 冰：小卡牌、横卡顶上挂一排小冰柱；大卡面底下挂长的，卡面四角结窗花，手指一按就化 */
 const lattice: Idle = (b, _x, o, V) => {

@@ -10,6 +10,8 @@ import { frame, joints, type HandOpt } from './hand';
 import type { Buf, Lab, ModelOpt, Part, Real } from './lab';
 import { packPuffs, packSolids, PUFF_N, quat, SOLID_N, type Puff, type Solid } from './real';
 import { reel, type Reel } from './art';
+import { basin, Body, type Basin, type PoolIn } from './water';
+import { WORKS } from './smith';
 import { packSlabs, packTufts, SLAB_N, TUFT_N, type Box, type Plan, type Slab, type Tuft } from './page';
 
 export type { Box, Plan, Puff, Slab, Solid, Tuft, V3 };
@@ -81,13 +83,13 @@ export class Scene {
   /** 掀起来的那些块 */ tiles: { one: Float32Array<ArrayBuffer>; many: Float32Array<ArrayBuffer> } | null = null; /** 照着它们的灯在哪边 */ sun: V3 = [-0.45, 0.75, 0.8];
   /** 页面自己还亮几成、被特效照亮几成 */ amb = 1; lit = 1;
   /** 画没画毛（毛是白的，别被光的颜色染了） */ furry = false; /** 画在白天的浅底子上 */ day = false; /** 余韵铺在白天的页面上：光换成有颜色的墨 */ onPaper = false; /** 手指划过的点：在哪儿（以半径为 1）、过了几秒 */ touch: { x: number; y: number; s: number }[] = []; /** 放招时点过的地方：在哪儿、过了几秒、第几下 */ knock: { x: number; y: number; s: number; i: number }[] = []; /** 连着放第几次了 */ combo = 0; /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
-  need = new Set<string>();
+  need = new Set<string>(); /** 小卡片上光晕开多少：实打实的东西（水、金属）要留住明暗，少晕一点 */ halo = 1; /** 这一屏底下有一面水 */ pond = false;
   /** 这一帧底下有张照片，照片里认得出人 */ folk = false; /** 在人前面的那些（只记下哪儿挡住了人，见 ahead） */ fore: Scene['main'] = []; private slab: number | null = null;
   post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, /** 冲到人物前面来几成 */ front: 0, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
     this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = this.whip = this.furry = false; this.flow = '';
     this.soft = []; this.back = []; this.main = []; this.over = []; this.wet = []; this.dry = []; this.sea = [0, 0, 0, 0]; this.key = [1, 0.98, 0.95]; this.edge = null; this.cut = null; this.paper = this.tiles = null; this.amb = this.lit = 1; this.pan = 0; this.sun = [-0.45, 0.75, 0.8]; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
-    this.folk = false; this.fore = []; this.slab = null; this.eye = null; this.cam = CAM; this.onPaper = false; this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
+    this.folk = false; this.halo = 1; this.pond = false; this.fore = []; this.slab = null; this.eye = null; this.cam = CAM; this.onPaper = false; this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
     return this;
   }
@@ -188,6 +190,24 @@ export class Scene {
     this.wet.push((lab, s, b) => { const p = lab.prog('floww').use(); lab.noiseTo(p); p.v2('uO', cx * s, (h - cy) * s).v2('uS', b.w, b.h).f('uR', R * s).f('uT', t % 600).f('uK', k).f('uLen', o.len ?? long).f('uSd', mod(this.seed + (o.seed || 0) * 0.31)); lab.strip(d); });
     return this;
   }
+  /** 摆一缸水：y 是水面跟卡（或者那一页）碰在多高；dip：往下看多少（弧度）；lean：卡歪了多少，水面不跟着歪 */
+  basin(y: number, dip?: number, lean?: number, x?: number) { return basin(this.cam, y, dip, lean, x); }
+  /** 一整面水，斜着往下看得见的那种。
+   *  卡里头那一层、卡外头那一层用同一套数算，拼起来就是连着的。z：只画卡前头（正）或者后头（负）的那一段 */
+  pool(A: Basin, o: { /** 立在水里的卡：左、下、右、上 */ card?: [number, number, number, number]; /** 涟漪算多大一块 */ size?: number; amp?: number; swell?: number; fine?: number; murk?: number; far?: number; soft?: number; thick?: number; shine?: number; shaft?: [number, number, number, number]; /** 只有一汪：中心、多宽、多深 */ rim?: [number, number, number, number]; z?: [number, number]; k?: number; id?: string; stir?: PoolIn['stir']; layer?: Layer }) {
+    this.pond = true;
+    const k = (o.k ?? 1) * this.k; if (k <= 0.004) return this; this.need.add('pool').add('ripple').add('art:sky').add('art:studio').add('art:swell').add('art:grain'); this.furry = true;
+    const W = o.size ?? 3.4, fro = this.slab !== null, z: [number, number] = o.z ? [...o.z] : [-60, 60]; if (fro) { z[0] = Math.max(z[0], 0); if (z[0] >= z[1]) return this; }
+    const q: PoolIn = { id: (o.id || 'pool') + this.seed.toFixed(5), t: this.t, cam: this.cam, at: A.at, up: A.up, ax: A.ax, fw: A.fw, box: [-W / 2, -W * 0.42, W, W * 0.84], card: o.card || [-60, -60, 60, 60], amp: o.amp ?? 0.10, swell: o.swell ?? 0.16, fine: o.fine ?? 0.42, murk: o.murk ?? 1, far: o.far ?? 2.2, soft: o.soft ?? 10, thick: o.thick ?? 0.55, shine: o.shine ?? 1, shaft: o.shaft || [0, 0, 0, 0.8], rim: o.rim || [0, 0, 0, 1], z, k, stir: o.stir || (() => []) };
+    this[o.layer || 'over'].push((lab, s, b) => lab.pool(this, q, s, b)); return this;
+  }
+  /** 立体的水：f 往里添水带、水珠、水冠（位置都要先过一遍 b.E）。at：兵器在多深，比它远的画在兵器后头，比它近的画在前头 */
+  liquid(f: (B: Body) => void, o: { k?: number; at?: number; spin?: number; flow?: number; layer?: Layer; back?: Layer; /** 不分前后，一回画完 */ whole?: boolean; /** 永远在人身后，不往脸前头绕 */ behind?: boolean } = {}) {
+    const k = (o.k ?? 1) * this.k; if (k <= 0.01 || (o.behind && this.slab !== null)) return this; const B = new Body(); f(B); if (!B.ix.length) return this;
+    this.need.add('liq').add('meld').add('art:sky').add('art:studio').add('art:swell').add('art:grain'); this.furry = true; const at = o.at ?? 0, near = this.slab ?? -60, z = { cam: this.cam, k, spin: o.spin ?? 0.35 + 0.25 * Math.sin(this.t * 0.5), flow: o.flow ?? 1, near };
+    if (o.whole) { this[o.layer || 'over'].push((lab, s, b) => lab.liquid(this, B, { ...z, z: [-60, 60] }, s, b)); return this; }
+    this[o.back || 'back'].push((lab, s, b) => lab.liquid(this, B, { ...z, z: [-60, at] }, s, b)); this[o.layer || 'over'].push((lab, s, b) => lab.liquid(this, B, { ...z, z: [at, 60] }, s, b)); return this;
+  }
   /** 雕好的立体件。shadow：影子往哪儿偏、多深 */
   solids(L: Solid[], o: { k?: number; key?: V3; edge?: V3; sun?: V3; spin?: number; shadow?: V3; layer?: Layer; a?: V3 } = {}) {
     const k = (o.k ?? 1) * this.k; L = L.filter((s) => (s.k ?? 1) > 0.004 && s.size > 0.001 && this.fro(s.at[2]) > 0.5); if (!L.length || k <= 0.004) return this;
@@ -279,7 +299,7 @@ export class Scene {
   model(L: Part[], o0: ModelOpt & { layer?: Layer; /** 扎进页面里：页面后头的那截不画 */ floor?: boolean } = {}) {
     let o = o0; if (o0.floor || this.slab !== null) { const m = this.M(), n: V3 = [m[6], m[7], m[8]], q = this.E([0, 0, o0.floor ? Math.max(0, this.slab ?? 0) : this.slab!]); o = { ...o0, ...(this.slab !== null ? { halo: 0 } : {}), ground: [...n, n[0] * q[0] + n[1] * q[1] + n[2] * q[2]] }; }
     const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
-    this.need.add('steel').add('meld'); for (const p of L) this.need.add('mesh:' + p.id);
+    this.need.add('steel').add('meld'); for (const p of L) { this.need.add('mesh:' + p.id); if (WORKS[p.id]?.hdr) this.need.add('art:studio'); }
     const { cam, cx, cy, h, R, t, A, W, key, edge, amb } = this, via = (P: Part[]) => (this.eye ? P.map((q) => ({ ...q, m: this.M(q.m), at: this.E(q.at) })) : P), P = via(L), O = this.eye && o.ghosts ? { ...o, ghosts: o.ghosts.map((g) => ({ ...g, parts: via(g.parts) })) } : o; this[o.layer || 'main'].push((lab, s, b) => lab.steel({ cam, cx, cy, h, R, t, A, W, key, edge, amb }, P, O, k, s, b)); return this;
   }
   /** 一只手。返回关节的位置，好让牌跟着指尖走 */

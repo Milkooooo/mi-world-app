@@ -4,21 +4,26 @@ import { inn, io, out, TAU } from '../kit';
 import { boxes, heft, lift } from './boxes';
 import { camera, HOME, linger, pose, ring, run, rush, swish, upon, type Key } from './move';
 import { aim, burst, clamp, go, hero, jolt, lerp, recede, safe, shafts, span } from './stage';
-import { hump, seg, type Puff, type Scene, type V3 } from './scene';
+import { hump, seg, type Scene, type V3 } from './scene';
+import { blob, crown, drop, tube, type Body } from './water';
 import { stand, trail, type Play } from './sig-kit';
 
-/** 三股水绕着戟杆盘上去。g 长到几成，r 盘多宽 */
-function coils(b: Scene, at: V3, top: number, low: number, r: number, g: number, k: number, wide: number) {
-  if (g <= 0.02 || k <= 0.02) return; const t = b.t;
+/** 几股水从水面上拔起来，绕着戟杆往上盘：粗的粗、细的细，根上带着沫子，到头断成珠子 */
+function coils(b: Scene, B: Body, at: V3, top: number, low: number, r: number, g: number, wide: number, spin = 2.6) {
+  if (g <= 0.02) return; const t = b.t;
   for (let j = 0; j < 3; j++) {
-    const N = 46, P: V3[] = []; for (let i = 0; i <= N; i++) { const f = (i / N) * g, a = (j / 3) * TAU + f * 7.4 - t * 2.6, w = r * (1.15 - 0.55 * f) * (1 + 0.1 * Math.sin(t * 2 + f * 9 + j)); P.push([at[0] + Math.cos(a) * w, at[1] + lerp(low, top, f), at[2] + Math.sin(a) * w * 0.95]); }
-    // 绕到背后的那半圈画在戟后面看不出来，就让它细一点
-    b.stream(P, { wide: (f) => wide * (0.5 + 0.7 * Math.sin(Math.min(1, f * 1.2) * 2.6)) * (0.72 + 0.4 * clamp(P[Math.round(f * N)][2] / r + 0.5)), k, fade: (f) => clamp(f * 9) * clamp((1 - f) * 9), seed: j, len: 5 });
+    const N = 96, W = wide * [1.15, 0.8, 0.55][j], P: V3[] = []; for (let i = 0; i <= N; i++) { const f = (i / N) * g, a = (j / 3) * TAU + 0.5 * j + f * (7.4 - 0.9 * j) - t * spin, w = r * (1.25 - 0.62 * f) * (1 + 0.12 * Math.sin(t * 2 + f * 9 + j)) * (1 + 0.5 * (1 - f) ** 6); P.push(b.E([at[0] + Math.cos(a) * w, at[1] + lerp(low, top - 0.22 * j, f), at[2] + Math.sin(a) * w * 0.95])); }
+const fat = (f: number) => W * (0.42 + 0.85 * Math.sin(Math.min(1, f * 1.15 + 0.10) * 2.75)) * Math.sqrt(clamp((1 - f) * 6) * clamp(f * 14 + 0.05)), foam = (f: number) => 0.8 * clamp(1 - f * 4.5) + 0.25 * clamp((f - 0.8) * 5);
+    tube(B, P, t, { wide: fat, v: 2.2, seed: j * 3 + 1, flat: 0.95, lump: 0.7, sway: 0.35, foam });
+    // 边上再分出一缕细的，时而贴着、时而散开：水是一股一股拧在一起的，不是一根管子
+    const Q: V3[] = []; for (let i = 0; i <= N; i += 2) { const f = i / N, o = P[i], q = P[Math.min(N, i + 2)], d = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1, a = f * 11 - t * 2.4 + j * 2, w = W * (1.5 + 0.7 * Math.sin(f * 7 + t * 1.3 + j)); Q.push([o[0] - ((q[1] - o[1]) / d) * Math.cos(a) * w, o[1] + ((q[0] - o[0]) / d) * Math.cos(a) * w, o[2] + Math.sin(a) * w]); }
+    tube(B, Q, t, { wide: (f) => W * 0.30 * Math.sin(Math.min(1, f * 1.04 + 0.02) * 3.05), v: 2.8, seed: j * 3 + 2, flat: 0.4, lump: 1.1, sway: 0.5, foam, round: 8 });
+    const e = P[N], d = P[N - 4]; for (let i = 0; i < 6; i++) { const q = (t * 1.1 + i / 6 + j * 0.37) % 1, v = 0.55 * q; drop(B, [e[0] + (e[0] - d[0]) * 5 * q + 0.10 * Math.sin(i * 5), e[1] + v - 1.1 * q * q, e[2] + (e[2] - d[2]) * 5 * q], W * (0.5 - 0.055 * i) * Math.sin(q * 3.1), [e[0] - d[0], 0.6 - q, 0], 1.25); }
   }
 }
 /** 甩出来的水珠：真的一颗颗圆的，飞得快就拉长 */
-function beads(b: Scene, s: number, at: V3, n: number, v: number, k: number, seed: number, dir: V3 = [0, 0.7, 0.3], grav = 3.2) {
-  if (s <= 0 || s > 1.4) return; const L = []; for (let i = 0; i < n; i++) { const r = (j: number) => b.r(i + seed * 60, 160 + j), a = r(1) * TAU, z = r(2) * 2 - 1, q = Math.sqrt(1 - z * z), V = v * (0.35 + r(3)), e = (1 - Math.exp(-1.5 * s)) / 1.5, vx = (Math.cos(a) * q + dir[0]) * V, vy = (Math.sin(a) * q + dir[1]) * V, y = at[1] + vy * e - 0.5 * grav * s * s, sy = vy * Math.exp(-1.5 * s) - grav * s, sx = vx * Math.exp(-1.5 * s), sp = Math.hypot(sx, sy); L.push({ at: [at[0] + vx * e, y, Math.min(2, at[2] + (z * 0.5 + dir[2]) * V * e)] as V3, size: 0.01 + 0.032 * r(5) ** 3, k: k * (1 - seg(s, 0.9, 1.4)) * 1.3, long: 1 + Math.min(1.2, sp * 0.22), rot: Math.atan2(sy, sx) - Math.PI / 2 }); } b.drops(L);
+function beads(b: Scene, B: Body, s: number, at: V3, n: number, v: number, seed: number, dir: V3 = [0, 0.7, 0.3], grav = 3.2, z0 = 1) {
+  if (s <= 0 || s > 1.4) return; for (let i = 0; i < n; i++) { const r = (j: number) => b.r(i + seed * 60, 160 + j), a = r(1) * TAU, z = r(2) * 2 - 1, q = Math.sqrt(1 - z * z), V = v * (0.35 + r(3)), h = Math.exp(-1.5 * s), e = (1 - h) / 1.5, vx = (Math.cos(a) * q + dir[0]) * V, vy = (Math.sin(a) * q + dir[1]) * V, vz = (z * 0.5 + dir[2]) * V, sy = vy * h - grav * s; drop(B, b.E([at[0] + vx * e, at[1] + vy * e - 0.5 * grav * s * s, Math.min(2.2, at[2] + vz * e)]), (0.010 + 0.040 * r(5) ** 3) * z0 * (1 - seg(s, 0.9, 1.4)), [vx * h, sy, vz * h], 1 + Math.min(1.1, Math.hypot(vx * h, sy) * 0.20)); }
 }
 
 /** 页面上的框也泡在水里：水漫过来就松开、慢慢漂；戟一砸全被水掀起来，绕着戟打转；最后跟着那一巴掌糊在玻璃上，贴一会儿，再自己滑回原来的地方 */
@@ -51,7 +56,9 @@ export const tide: Play = {
     { const q = run(p, SHOT); q[1] += 0.10 * ring(s1, 3, 4) + 0.06 * ring(s2, 3.4, 4); q[2] += 0.03 * ring(s1, 3.8, 4); camera(b, 0, [[0, q]], { piv: [0, -0.2, 0], hand: 1 }); }
     // 水位：先从底下漫上来，没过头顶；戟砸下来那一下，全被抽上去
     const rise = io(seg(p, 0.0, 0.17)), drain = out(seg(p, hit - 0.01, hit + 0.075)), lv = (H + 90) * rise * (1 - drain), under = clamp((lv - H * 0.35) / (H * 0.6));
-    if (lv > 1) b.sea = [lv, 26 * Math.sin(t * 1.7) * (1 - rise * 0.5), 9 + 16 * (1 - rise) + 30 * drain, 0.62 + 0.78 * drain];
+    // 真的一面水：站在上头往下看得见整片水面，漫过镜头就换成在水里抬头看。砸空了以后剩脚底下一层，等着一起被卷走
+    const floor = -b.down + 0.42, suck = io(seg(p, 0.60, slap - 0.012)), top = b.cam * Math.tan(0.30) + 0.95, wy = p < hit ? lerp(-b.down - 0.55, top, io(seg(p, 0.0, 0.17))) : lerp(lerp(top, floor, drain), -b.down - 0.9, suck), sea = b.basin(b.E([0, wy, 0])[1], 0.30, 0.10 * Math.sin(t * 1.7) * (1 - rise * 0.5) * (1 - drain)), FY: [number, number] = [tip[0], 0.02], wild = Math.exp(-Math.max(0, s1) * 1.6) * (s1 > 0 ? 1 : 0);
+    if (p < slap && wy > -b.down - 0.85) b.pool(sea, { size: 5.2, z: [0, 60], swell: 0.30 + 0.35 * (1 - rise) + 0.5 * wild, amp: 0.30, fine: 0.36, soft: 0, far: 4, thick: 0.6, murk: 1, shaft: s1 > 0 && p < 0.47 ? [FY[0], FY[1], 0.09, 1] : [0, 0, 0, 0.9], stir: (c, dt) => { const L: [number, number, number, number][] = [], T = c - t + s1, due = (e: number) => e > T - dt && e <= T; if (due(0.02)) L.push([FY[0], FY[1], 0.42, 3.2]); for (let i = 0; i < 9; i++) if (due(0.12 + 0.09 * i)) L.push([(b.r(i, 611) - 0.5) * 3, (b.r(i, 612) - 0.4) * 1.6, 0.14 + 0.1 * b.r(i, 613), 1.1]); if (T > 0.2) for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU - c * 2.6; L.push([Math.cos(a) * 1.15, Math.sin(a) * 0.9, 0.16, 0.10]); } return L; } });
     const dark = 0.42 * span(p, 0.02, 0.16, 0.74, 0.95) + 0.18 * span(p, hit, hit + 0.05, 0.62, 0.8); b.sun = [-0.4, 0.9, 0.7];
     const glass = s2 > 0 ? (1 - seg(p, 0.74, 0.86)) * clamp(s2 * 16) : 0, drops = s2 > 0 ? (1 - io(seg(p, 0.88, 0.97))) * clamp(s2 * 5) : 0;
     if (s2 > 0) { b.sheet('tide', [0, 0, 0, 0], [0, 0, 0, 1], [glass, drops, 0, 0.7], [0, 0, 0, 0]); b.amb = 1 - dark; b.post.front = clamp(dark * 3); } else recede(b, dark, 0.32 * span(p, hit - 0.06, hit, 0.6, 0.69), 0, 0.5 * span(p, 0.1, 0.2, 0.6, 0.7));
@@ -64,40 +71,42 @@ export const tide: Play = {
     const up = seg(p, hit + 0.03, spinUp + 0.05), pull = io(seg(p, 0.6, slap - 0.012));
     // 三叉戟从头到尾只有一把：冲着眼睛来、砸到底、翻个身竖起来、往后一带、朝镜头抡
     const come = seg(p, 0.10, 0.16), show = up * (1 - seg(p, 0.745, 0.775)); rush(b, 0.5 * hump(p, 0.14, 0.28, 0.33) + 0.8 * hump(p, 0.67, slap - 0.004, slap + 0.04), { v: 11, c: [0.6, 0.92, 1], r: [0.8, 2.6] });
-    if (come > 0 && p < 0.775) hero(b, x, 'trident', { size: W.size, m: W.m, at: W.at, k: clamp(come * 2) * (1 - seg(p, 0.745, 0.775)), layer: p < hit || p > 0.664 ? 'dry' : 'main', halo: 0.10 + 0.4 * pull, sweep: p < hit ? -0.3 + 2.4 * seg(p, 0.16, 0.32) : -0.3 + 2 * seg(p, 0.47, 0.6), flash: 0.12 * pull, ...swish(b, F_, p, 0.0055, 1) });
+    if (come > 0 && p < 0.775) hero(b, x, 'trident', { size: W.size, m: W.m, at: W.at, k: clamp(come * 2) * (1 - seg(p, 0.745, 0.775)), layer: p < hit || p > 0.664 ? 'dry' : 'main', halo: 0.04 + 0.08 * pull, sweep: p < hit ? -0.3 + 2.4 * seg(p, 0.16, 0.32) : -0.3 + 2 * seg(p, 0.47, 0.6), flash: 0.03 * pull, /* 在水里：光是蓝的，也暗一截 */ tone: p < hit ? [lerp(1, 0.16, under), lerp(1, 0.36, under), lerp(1, 0.55, under)] : [0.46, 0.62, 0.77], ...swish(b, F_, p, 0.0055, 1) });
     if (p < hit && come > 0) { const e = seg(p, 0.14, 0.3), f = b.see(tip); b.bits({ n: 420, way: 'burst', spr: ['bubble', 'glow'], life: 0.8, at: tip, dir: [0, 1.2, -0.8], cone: 0.45, v: [0.4, 2.2], drag: 1.6, grav: -1.2, turb: 0.4, size: [0.008, 0.045], br: 1.3 * e }); b.glow(f[0], f[1], 0.5 * Math.min(2, f[2]), 0.45 * e); }
     // 砸到底：水全炸起来
     if (s1 > 0) {
-      const y = -b.down + 0.75, F = s1 * 24; jolt(b, s1, 1.5);
-      const L: Puff[] = [{ at: [0, y + 0.8, 0.7], size: 1.35, wide: 1.25, f: F * 0.8, k: 1 }, { at: [-0.75, y + 0.35, 0.2], size: 0.95, wide: 1.2, f: F * 0.75 - 1, k: 0.9, flip: true }, { at: [0.8, y + 0.4, 0.3], size: 1.0, wide: 1.2, f: F * 0.7 - 1.6, k: 0.9 }]; b.puffs('crown', L.filter((q) => q.f > 0), { wet: 1.15 });
-      beads(b, s1, [0, y, 0.4], 90, 5.4, 1, 1, [0, 1.1, 0.35], 6.5); b.wave(seg(s1, 0, 0.6), 3.4, { at: [0, y], w: 0.09, push: 0.075, flat: 0.5, k: 0.5 });
+      const y = wy + 0.1; jolt(b, s1, 1.5);
+      // 一大圈水墙朝四面张开，边上甩出指头和珠子；外头再一圈矮的
+      b.liquid((B) => { crown(B, [FY[0], wy - 0.02, 0.15], s1, { size: 1.55, seed: 2, life: 1.05, fingers: 17, flare: 0.62, E: (q) => b.E(q) }); crown(B, [FY[0], wy - 0.02, 0.15], s1 - 0.07, { size: 0.85, seed: 5, life: 0.8, fingers: 11, flare: 0.25, E: (q) => b.E(q) }); beads(b, B, s1, [0, wy + 0.1, 0.3], 110, 5.4, 1, [0, 1.15, 0.35], 6.5); }, { at: b.E(W.at)[2] }); b.wave(seg(s1, 0, 0.6), 3.4, { at: [0, y], w: 0.09, push: 0.075, flat: 0.5, k: 0.05 });
       b.bits({ n: 900, age: s1, life: 1.1, at: [0, y, 0.2], dir: [0, 1.3, 0.2], cone: 0.7, v: [0.6, 5.6], drag: 1.7, grav: 5, size: [0.005, 0.016], long: 1.2, br: 1.2, c: [[1, 1, 1], [0.8, 0.95, 1], b.A] }); b.post.flash = Math.max(b.post.flash, 0.22 * Math.exp(-s1 * 14));
     }
     // 水立起来：戟竖在当中，三股水绕着它越转越快
     if (show > 0) {
       const at: V3 = [0, -0.16, 0.05], g = out(seg(p, spinUp - 0.03, 0.56)), k = show * (1 - seg(p, slap - 0.02, slap + 0.01));
-      coils(b, at, 1.55, -1.6, 1.10 - 0.45 * pull, g, k * (1 - pull * 0.4), 0.11);
+      b.liquid((B) => coils(b, B, at, 1.6, Math.min(-1.5, wy + 0.10 - at[1]) + 0.5 * suck, 0.95 - 0.35 * pull, g, 0.076 * (1 - pull * 0.35)), { k, at: b.E(W.at)[2] });
       // 三股在戟尖上拧成一股：越攒越大的一团水，跟着尖一起抡过来
-      const ball = io(seg(p, 0.56, 0.66)) * (1 - seg(p, slap - 0.002, slap + 0.02)); if (ball > 0) { const z1 = Math.min(1.25, 1.5 / b.see(tip)[2] ** 0.8); b.puffs('slam', Array.from({ length: 11 }, (_, i) => ({ at: [tip[0] + Math.cos(t * 5 + i * 1.05) * 0.2 * ball * z1, tip[1] + Math.sin(t * 6 + i * 1.9) * 0.18 * ball * z1, tip[2] - 0.12 + 0.1 * Math.sin(i * 2.2)] as V3, size: 0.115 * ball * z1 * (0.8 + 0.4 * b.r(i, 4)), f: -1, k: 0.5 })), { wet: 1 }); const c = b.see(tip); b.glow(c[0], c[1], 0.9, 0.7 * ball); }
+      const ball = io(seg(p, 0.56, 0.66)) * (1 - seg(p, slap - 0.002, slap + 0.02)); if (ball > 0) { b.liquid((B) => { const z1 = Math.min(1.25, 1.5 / b.see(tip)[2] ** 0.8), c = b.E(tip), R = 0.30 * ball * z1; blob(B, c, R, t, { lump: 1.3 }); for (let i = 0; i < 9; i++) { const a = t * 5.5 + i * 0.7, e = 1.25 + 0.5 * b.r(i, 621); drop(B, [c[0] + Math.cos(a) * R * e, c[1] + Math.sin(a * 0.9 + i) * R * e, c[2] + Math.sin(a) * R * e], R * (0.08 + 0.14 * b.r(i, 622)), [-Math.sin(a), Math.cos(a), 0], 1.3); } }, { whole: true, layer: 'dry' }); const c = b.see(tip); b.glow(c[0], c[1], 0.9, 0.22 * ball); }
       b.bits({ n: 260, way: 'orbit', r: [0.7, 1.7], box: [0, 1.6, 0], at, w: 6.2, size: [0.005, 0.016], long: 1.4, tw: 0.6, br: 1.3 * k * g, m: aim(1.25, 0, 0.1), c: [[1, 1, 1], b.W, b.A] }); shafts(b, 0.2 * k, { n: 4, wide: 0.3, c: [0.5, 0.85, 1], seed: 3 });
     }
     // 尖抡过来的那一路，水跟在后头，越近越粗
-    if (p > 0.67 && p < slap + 0.02) { const P: V3[] = Array.from({ length: 40 }, (_, i) => { const o = F_(lerp(0.664, Math.min(p, slap), i / 39)); return upon(o, o.size * (0.98 + 0.05 * Math.sin(i * 0.7))); }); b.stream(P, { wide: (f) => 0.03 + 0.08 * f ** 1.3, k: 0.9, fade: (f) => clamp(f * 5) * clamp((1 - f) * 10), len: 4, seed: 7 }); }
+    if (p > 0.67 && p < slap + 0.02) { const P: V3[] = Array.from({ length: 40 }, (_, i) => { const o = F_(lerp(0.664, Math.min(p, slap), i / 39)); return b.E(upon(o, o.size * (0.98 + 0.05 * Math.sin(i * 0.7)))); }); b.liquid((B) => tube(B, P, t, { wide: (f) => (0.02 + 0.10 * f ** 1.4) * Math.sqrt(clamp(f * 6) * clamp((1 - f) * 12)), v: 3, seed: 7, flat: 0.7, lump: 1.4, foam: (f) => 0.5 * (1 - f) }), { whole: true, layer: 'dry' }); }
     if (s2 > 0) {
-      const F = s2 * 21; jolt(b, s2, 1.9, 11); b.puffs('slam', [{ at: [0.05, 0.12, 0.6], size: 1.65, f: F + 1.5, k: 1.2, rot: 0.4 }, { at: [-0.35, -0.70, 0.45], size: 1.1, f: F * 0.9 + 0.5, k: 1, rot: 2.1, flip: true }], { wet: 1.2, k: 1 - seg(s2, 0.3, 0.6) });
-      beads(b, s2, [0, 0.1, 0.6], 60, 4.2, 1, 5, [0, 0.1, 0.5], 4); b.post.flash = Math.max(b.post.flash, 0.4 * Math.exp(-s2 * 13)); b.wave(seg(s2, 0, 0.5), 3.2, { at: [0, 0.1], w: 0.07, push: 0.09, k: 0.4 });
+      jolt(b, s2, 1.9, 11); /* 拍在镜头上：一圈水墙冲着你翻开，中间薄、边上厚，甩得到处都是 */b.liquid((B) => { const e = 1 - seg(s2, 0.34, 0.62); const E = (q: V3): V3 => [q[0], q[1], 1.7 * (1 - Math.exp(-Math.max(-0.4, q[2]) / 1.3))]; if (e > 0) { crown(B, [0.05, 0.12, -0.35], s2 + 0.03, { size: 1.9, up: [0.05, 0.10, 1], seed: 11, life: 0.8, fingers: 19, flare: 1.5, E }); crown(B, [-0.30, -0.55, -0.1], s2, { size: 1.05, up: [-0.12, -0.15, 1], seed: 14, life: 0.7, fingers: 13, flare: 1.2, E }); } }, { whole: true, layer: 'dry', k: 1 - seg(s2, 0.36, 0.62) });
+      b.liquid((B) => beads(b, B, s2, [0, 0.1, 0.6], 80, 4.2, 5, [0, 0.1, 0.5], 4, 1.2), { whole: true, layer: 'dry' }); b.post.flash = Math.max(b.post.flash, 0.4 * Math.exp(-s2 * 13)); b.wave(seg(s2, 0, 0.5), 3.2, { at: [0, 0.1], w: 0.07, push: 0.09, k: 0.08 });
     }
     // 彩蛋：笑没了。水面一下子平得像镜子，一条极细的高压水线直直切过去
-    if (egg) { const f = span(p, 0.76, 0.79, 0.9, 0.93), cut = seg(p, 0.82, 0.835), sc = (p - 0.835) * D; if (f > 0) { b.sea = [H * 0.5 * io(f), 0, 0.4, 0.6]; b.amb *= 1 - 0.35 * f; } if (cut > 0 && f > 0) { const a: V3 = [-b.ex - 0.2, 0.9, 0.3], c: V3 = [b.ex + 0.2, -0.3, 0.3], q = go(a, c, cut); b.stream([a, go(a, q, 0.33), go(a, q, 0.66), q], { wide: () => 0.022, k: 2.4 * (1 - seg(p, 0.86, 0.9)), len: 1 }).wire([a, q], 0.03, 2.4 * Math.exp(-Math.max(0, sc) * 6)); if (sc > 0) { b.sheet('grow', [0, 9 * Math.exp(-sc * 3), 0.42, 0.26]); burst(b, ['ice0'], 0, { n: 0, at: [0, 0, 0], v: [0, 0], size: [0, 0], mat: 'ice' }); beads(b, sc, [0, 0.3, 0.3], 40, 3, 1, 9); } } }
+    if (egg) { const f = span(p, 0.76, 0.79, 0.9, 0.93), cut = seg(p, 0.82, 0.835), sc = (p - 0.835) * D; if (f > 0) { b.pool(b.basin(lerp(-b.down - 0.55, -0.1, io(f)), 0.30), { id: 'still', size: 5.2, z: [0, 60], swell: 0.012, amp: 0.30, soft: 0, far: 4, thick: 0.6, stir: (c, dt) => { const T = c - t + sc; return T >= 0 && T < dt ? [[-0.8, 0.02, 0.10, 1.2], [0, 0.02, 0.10, 1.2], [0.8, 0.02, 0.10, 1.2]] : []; } }); b.amb *= 1 - 0.35 * f; } if (cut > 0 && f > 0) { const a: V3 = [-b.ex - 0.2, 0.9, 0.3], c: V3 = [b.ex + 0.2, -0.3, 0.3], q = go(a, c, cut); b.liquid((B) => tube(B, Array.from({ length: 30 }, (_, i) => b.E(go(a, q, i / 29))), t, { wide: () => 0.020, v: 8, flat: 0.2, lump: 0.7, sway: 0.1, foam: (e) => 0.4 * e }), { k: 1 - seg(p, 0.86, 0.9), whole: true, layer: 'dry' }); if (sc > 0) { b.sheet('grow', [0, 9 * Math.exp(-sc * 3), 0.42, 0.26]); burst(b, ['ice0'], 0, { n: 0, at: [0, 0, 0], v: [0, 0], size: [0, 0], mat: 'ice' }); b.liquid((B) => beads(b, B, sc, [0, 0.3, 0.3], 50, 3, 9), { whole: true, layer: 'dry' }); } } }
     b.post.chroma = 0.0022 * under; b.post.bloom = 1.05; safe(b);
     trail(b, { k: 0.5 });
   },
   lite(b, p, x) {
     // 短的一版：戟打着旋从水里升起来，三股水绕着它盘；往后一引，三个尖冲着镜头扎过来，水花糊你一脸
     const D = 1.9, hit = 0.60, f = 1 - io(seg(p, 0.80, 0.96)), s0 = (p - 0.10) * D, s = (p - hit) * D, F = (q: number) => pose(linger(q, 0.59, 0.03), SMALL), n = F(p); b.edge = [0.35, 0.85, 1]; b.look({ wide: 1.75, yaw: -0.22 + 0.40 * io(seg(p, 0.05, 0.6)), pitch: -0.10 });
-    coils(b, [0, -0.1, -0.05], 1.1, -1.1, 0.80, out(seg(p, 0.12, 0.40)) * (1 - inn(seg(p, 0.48, 0.58))), f, 0.09); hero(b, x, 'trident', { size: n.size, m: n.m, at: n.at, ...swish(b, F, p, 0.012, 1), k: f, halo: 0.25, sweep: -0.3 + 2.2 * seg(p, 0.15, 0.6) });
-    if (s0 > 0 && s0 < 0.9) { b.puffs('crown', [{ at: [0, -0.62, 0.2], size: 0.85, wide: 1.4, f: s0 * 21, k: 1 }], { wet: 1.1, k: f }); beads(b, s0, [0, -0.7, 0.2], 40, 3.4, f, 3, [0, 1.1, 0.2], 5); }
-    rush(b, 0.7 * hump(p, 0.54, hit, hit + 0.12), { v: 12, c: [0.8, 0.96, 1], r: [0.4, 2.2] }); if (s > 0) { const q = upon(n, n.size), c = b.see(q); b.puffs('crown', [{ at: [q[0], q[1] - 0.05, q[2] - 0.25], size: 0.42, wide: 1.5, f: s * 24, k: 1 }], { wet: 1.2, k: f }).star(c[0], c[1], 0.6, 1.5 * Math.exp(-s * 11), [0.9, 1, 1]).wave(seg(s, 0, 0.5), 2.6, { at: [c[0], c[1]], w: 0.07, push: 0.07, k: 0.12 }); beads(b, s, [q[0], q[1], q[2] - 0.2], 60, 2.4, f, 8, [0, 0.4, 1.0], 3); }
+    const wy = lerp(-1.6, -0.86, out(seg(p, 0.0, 0.14))) - 0.9 * io(seg(p, 0.48, 0.62)), pond = b.basin(b.E([0, wy, 0])[1], 0.36);
+    b.pool(pond, { size: 3.6, rim: [0, 0.05, 1.45 * out(seg(p, 0.0, 0.2)), 0.95 * out(seg(p, 0.0, 0.2))], swell: 0.22, amp: 0.30, soft: 0, thick: 0.9, k: f * (1 - seg(p, 0.55, 0.62)), shaft: s0 > 0 && p < 0.5 ? [0, 0.02, 0.05, 0.8] : undefined, stir: (c, dt) => { const T = c - b.t + s0; return T >= 0 && T < dt ? [[0, 0, 0.26, 2.4]] : T > 0 && T < 0.9 ? [0, 1, 2].map((i): [number, number, number, number] => { const a = (i / 3) * TAU - c * 2.6; return [Math.cos(a) * 0.85, Math.sin(a) * 0.75, 0.10, 0.07]; }) : []; } });
+    b.liquid((B) => { coils(b, B, [0, -0.1, -0.05], 1.1, wy + 0.16, 0.62, out(seg(p, 0.12, 0.40)) * (1 - inn(seg(p, 0.48, 0.58))), 0.066); crown(B, [0, wy, 0], s0, { size: 0.75, seed: 4, life: 0.85, fingers: 13, E: (q) => b.E(q) }); beads(b, B, s0, [0, -0.7, 0.1], 40, 3.2, 3, [0, 1.1, 0.2], 5, 0.8); }, { k: f, at: b.E(n.at)[2] });
+    hero(b, x, 'trident', { size: n.size, m: n.m, at: n.at, ...swish(b, F, p, 0.012, 1), k: f, halo: 0.25, sweep: -0.3 + 2.2 * seg(p, 0.15, 0.6) });
+    rush(b, 0.7 * hump(p, 0.54, hit, hit + 0.12), { v: 12, c: [0.8, 0.96, 1], r: [0.4, 2.2] }); if (s > 0) { const q = upon(n, n.size), c = b.see(q); b.liquid((B) => { crown(B, [q[0], q[1], q[2] - 0.12], s, { size: 0.55, up: [0.1, 0.25, 1], seed: 9, life: 0.7, fingers: 13, flare: 0.9, E: (v) => b.E(v) }); beads(b, B, s, [q[0], q[1], q[2] - 0.2], 60, 2.4, 8, [0, 0.4, 1.0], 3, 0.8); }, { k: f, whole: true, layer: 'dry' }).wave(seg(s, 0, 0.5), 2.6, { at: [c[0], c[1]], w: 0.07, push: 0.07, k: 0.12 }); }
     b.bits({ n: 120, way: 'orbit', r: [0.8, 1.3], box: [0, 0.8, 0], w: 3, size: [0.005, 0.014], long: 1.2, tw: 0.6, br: 1.2 * f, m: aim(1.2, 0, 0.1) });
   },
 };

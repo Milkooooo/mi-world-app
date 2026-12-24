@@ -19,12 +19,15 @@ if (!PART) {
     const c = spawn(process.execPath, [new URL(import.meta.url).pathname, part], { env: process.env });
     c.stdout.on('data', (x) => { out += x; });
     c.stderr.on('data', (x) => { out += x; });
-    c.on('close', (code) => ok({ code, out }));
+    c.on('close', (code) => { process.stdout.write(out); ok({ code }); }); // 做完一段就报一段：半路停了也看得出停在哪儿
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
-  await all(['shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], 4);
-  await all([...HEAVY], 1);
-  for (const r of runs) process.stdout.write(r.out);
+  // 打包机上拆成三台同时跑（SHARD=light / gpu / deck），本机不写就全跑
+  const LIGHT = ['shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
+  if (process.env.SHARD && !SHARDS[process.env.SHARD]) throw new Error('没有这一组：' + process.env.SHARD);
+  const [L, H] = SHARDS[process.env.SHARD] || [LIGHT, [...HEAVY]];
+  await all([...L], 4);
+  await all([...H], 1);
   process.exit(runs.some((r) => r.code) ? 1 : 0);
 }
 

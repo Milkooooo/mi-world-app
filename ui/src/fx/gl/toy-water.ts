@@ -1,6 +1,6 @@
 // 水的余韵：一整面玻璃挂着水珠。大的自己往下淌、走走停停、碰上就并成一颗；手指一抹就干净，水被推着走，抬手的地方汇成一滴滑下去。
 // 底下积着一汪水，水面永远是平的：手机歪了、页面滑快了，它就晃。擦干净的地方一直干净；想再来，戳一下水面，水会溅回玻璃上。
-import { hump, out, seg, TAU } from '../kit';
+import { hump, out, seg } from '../kit';
 import { clamp, type V3 } from './scene';
 import { gapTo, len, spring, type Hot, type Toy, type World } from './stay';
 
@@ -19,7 +19,7 @@ export function waterToy(): Toy {
   const splash = (w: World, x: number, y: number, m: number, v: number) => { for (let i = 0; i < m && F.length < 40; i++) { const a = -Math.PI / 2 + w.rnd(-1, 1) * 0.95, s = v * w.rnd(0.45, 1); F.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: w.rnd(1.8, 6.2), end: w.rnd(0.25, 0.75), t: 0 }); } };
   return {
     fresh(w) {
-      D = []; B = []; F = []; rings = []; carry = 0; level = 0; lv = 0; wave = 1.3; slope = 0; sv = 90; want = w.strong ? 58 : 34;
+      D = []; B = []; F = []; rings = []; carry = 0; level = 0; lv = 0; wave = 1.3; slope = 0; sv = 90; want = w.strong ? 66 : 44;
       const big = Math.round((w.strong ? 26 : 19) * clamp((w.w * w.h) / 340000, 0.6, 1.4)), small = Math.min(BEADS - 30, big * 7);
       // 别全糊在字上：有字的地方少放
       const spot = (): [number, number] => { for (let i = 0; i < 6; i++) { const x = w.rnd(8, w.w - 8), y = w.h * w.rnd() ** 1.15 * 0.88 + 8; if (!w.inky(x, y, 3) || w.rnd() < 0.22) return [x, y]; } return [w.rnd() < 0.5 ? w.rnd(6, 20) : w.w - w.rnd(6, 20), w.rnd(w.h * 0.85)]; };
@@ -67,9 +67,11 @@ export function waterToy(): Toy {
       for (const f of F) { const v = Math.hypot(f.vx, f.vy) || 1; put(f.x, f.y, f.r * 1.05, 1, 1 + Math.min(1.1, v / 520), Math.atan2(-f.vy, f.vx) - Math.PI / 2); }
       if (carry > 60 && w.hand.on) { const r = Math.min(12, radius(carry)), v = Math.hypot(w.hand.vx, w.hand.vy) || 1; put(w.hand.x + (w.hand.vx / v) * 17, w.hand.y + (w.hand.vy / v) * 17, r, 1, 1.5, Math.atan2(-w.hand.vy, w.hand.vx)); }
       b.drops(L); b.sheet('mist', [0.95 * seg(w.age, 0, 0.8), 27, Math.max(0, level), 0]);
-      b.sea = [Math.max(0, level), slope, wave * 0.8 + 0.25, 0.25 + 0.1 * Math.abs(clamp(w.gust / 900, -1, 1))];
-      // 水面上漾开的一圈：贴着水面，压得很扁
-      for (const r of rings) { const p = r.t / 0.9, c = b.on(r.x, r.y + 2), z = len(b, 5 + 60 * r.k * out(p)); b.wire(Array.from({ length: 33 }, (_, i): V3 => [c[0] + Math.cos((i / 32) * TAU) * z, c[1] + Math.sin((i / 32) * TAU) * z * 0.16, 0]), 0.014, 0.55 * (1 - p) * r.k, { c: [0.7, 0.92, 1] }); }
+      // 底下那一汪：真的一面水，斜着往下看得见水面。滴进去、戳一下、手指划过去，都荡开涟漪
+      if (level > 1) {
+        const c0 = b.on(w.w / 2, w.h - level), pool = b.basin(c0[1], 0.36, Math.atan2(slope, w.w)), u = (x: number) => b.on(x, 0)[0];
+        b.pool(pool, { size: 3.2, z: [0, 60], swell: 0.05 + 0.16 * wave, amp: 0.22, fine: 0.5, soft: 0, far: 3, thick: 0.75, stir: (c, dt) => { const S: [number, number, number, number][] = [], ago = b.t - c; for (const r of rings) { const e = r.t - ago; if (e > 0 && e <= dt) S.push([u(r.x), -0.06, 0.05 + 0.07 * r.k, 0.6 + 1.2 * r.k]); } if (w.hand.on && w.hand.y > w.h - top(w, w.hand.x) - 8) { const h = b.on(w.hand.x, w.hand.y), q = pool.poke(h[0], h[1]); if (q) S.push([q[0], q[1], 0.09, 0.05 * Math.min(1, Math.hypot(w.hand.vx, w.hand.vy) / 400)]); } return S; } });
+      }
       if (w.age < 2.4) b.bits({ n: 50, way: 'fall', at: [0, 0, 0], box: [b.ex, b.up, 0.2], dir: [0, -1, 0], v: [0.1, 0.4], size: [0.004, 0.012], br: 0.7 * hump(w.age, 0, 0.4, 2.4) });
     },
     hot: (w): Hot[] => D.filter((d) => d.r > 6 && d.born > 0.3 && d.y > 20 && w.clear(d.x, d.y, 4)).sort((a, c) => c.r - a.r).slice(0, 12).map((d) => [d.id, d.x, d.y, Math.max(17, d.r + 9)]),

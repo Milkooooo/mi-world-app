@@ -120,7 +120,7 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
         <details className="fold" id="miCredits">
           <summary><span>用到的开源作品</span></summary>
           <div className="fold-body small muted">
-            <p>动效和画面用到了 React、Motion、anime.js、Konva、two.js、Zustand，都是 MIT 许可；骨架屏的流光参考了 affectUI（MIT）。</p>
+            <p>动效和画面用到了 React、Motion、anime.js、Konva、two.js、Zustand，都是 MIT 许可；骨架屏的流光参考了 affectUI（MIT）。水面照见的影棚和天空来自 Poly Haven（CC0）。</p>
             <p>星座的亮星和连线整理自 d3-celestial（BSD-3-Clause），许可原文：</p>
             <p lang="en" className="license">{CELESTIAL}</p>
           </div>

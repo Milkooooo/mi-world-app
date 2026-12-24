@@ -48,25 +48,25 @@ if(uCb.w>0.){float e=abs(abs(cd_)-uCb.x),run=smoothstep(uCb.z+.02,uCb.z-.05,cl),
 /* 底下的页面也被照亮：越靠近光，压暗得越少 */float d_=uDim*(1.-uSee*clamp(lum(irr)*1.6,0.,1.));float a=max(d_,max(clamp(cov,0.,1.),max(c.r,max(c.g,c.b))));if(uPa.x>0.){c=max(c,0.);c+=clamp(sheet,0.,1.6)*(1.-min(c,1.)*.85);a=max(1.-uPa.y*(1.-mv)*(1.-clamp(cov,0.,1.)),max(uFl*exp(-r*3.6),min(1.,max(c.r,max(c.g,c.b))*0.)));
 if(uInk>0.){float K=clamp(cov,0.,1.),m=max(raw.r,max(raw.g,raw.b))+1e-4;vec3 k=raw/m;float wh=min(k.r,min(k.g,k.b)),v=1.-exp(-m*1.7);vec3 deep=pow(k,vec3(1.7))*mix(.9,.66,smoothstep(.2,1.4,m));/* 本来就是白光：用这个人的颜色勾出来，正中间留白 */vec3 hue=pow(uSA/max(uSA.r,max(uSA.g,uSA.b)),vec3(1.8))*.82;deep=mix(deep,hue,smoothstep(.45,.95,wh)*.85);deep=mix(deep,vec3(1.),smoothstep(1.4,3.6,m)*smoothstep(.35,.8,wh));vec3 body=warm(tone(raw));float al=max(v*.86,K);vec3 w_=mix(deep,body,K);c=w_*al+clamp(sheet,0.,1.)*(1.-al)/max(1.-K,.02)*step(K,.98);a=1.-(1.-mv)*(1.-al);}}o=vec4(max(c,0.),clamp(a,0.,1.));}`;
 /** 小卡片的最后一步：贴在卡面上。浅色底上“加光”看不见，就换成更浓的颜色画上去 */
-export const CELL_FS = TONE + LIT + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud,uFur;uniform vec4 uTone;uniform int uShade;uniform vec4 uHole;uniform float uHr,uCut,uEdge;out vec4 o;
+export const CELL_FS = TONE + LIT + `in vec2 uv;uniform sampler2D uH;uniform vec2 uS,uC;uniform float uDark,uR,uLoud,uFur,uGw,uWet;uniform vec4 uTone;uniform int uShade;uniform vec4 uHole;uniform float uHr,uCut,uEdge;out vec4 o;
 /* 把光晕开：直接取缩小图会露出一块块方的，绕一圈多取几下才是圆的 */
 const vec2 RING[6]=vec2[6](vec2(.68,.29),vec2(.09,.73),vec2(-.59,.45),vec2(-.68,-.29),vec2(-.09,-.73),vec2(.59,-.45));
 vec3 haze(float l,float r){vec2 t=exp2(l)/vec2(textureSize(uH,0))*r;vec3 c=vec3(0.);for(int i=0;i<6;i++)c+=textureLod(uH,uv+RING[i]*t,l).rgb;return c/6.;}
 float box(vec2 px,vec4 b,float r){vec2 d=abs(px-b.xy)-b.zw*.5+r;return length(max(d,0.))+min(max(d.x,d.y),0.)-r;}
 void main(){vec2 px=vec2(uv.x,1.-uv.y)*uS;vec4 h=texture(uH,uv);
 /* 光根本照不到的地方直接空着，省一大半力气 */vec3 mid=textureLod(uH,uv,3.8).rgb;if(h.a+dot(h.rgb+mid,vec3(1.))<.004){o=vec4(0.);return;}
-vec3 m2=textureLod(uH,uv,1.6).rgb,m3=haze(2.6,1.6),m5=(haze(3.8,2.6)*6.+mid)/7.,c=h.rgb+m2*.26+m3*.32+m5*.34,irr=m3*.45+m5*.75;float cov=clamp(h.a,0.,1.);
+vec3 m2=textureLod(uH,uv,1.6).rgb,m3=haze(2.6,1.6),m5=(haze(3.8,2.6)*6.+mid)/7.,c=max(h.rgb+(m2*.26+m3*.32+m5*.34)*uGw,0.),irr=m3*.45+m5*.75;float cov=clamp(h.a,0.,1.);
 /* 铺得太满太亮就整体收一收：细的、星星点点的不受影响 */float ex=1./(1.+max(0.,lum(textureLod(uH,vec2(.5),12.).rgb)-.08)*3.2);/* 毛和羽毛是实打实的东西，不跟着光一起暗 */float ek=uFur*cov;c*=mix(ex,.96,ek);irr*=ex;irr/=1.+lum(irr)*.8;
 /* 光从哪边来 */vec2 e=16./uS,ld=vec2(0.);if(uPk>0.)ld=dirOf(vec2(lum(textureLod(uH,uv+vec2(e.x,0.),3.5).rgb)-lum(textureLod(uH,uv-vec2(e.x,0.),3.5).rgb),lum(textureLod(uH,uv-vec2(0.,e.y),3.5).rgb)-lum(textureLod(uH,uv+vec2(0.,e.y),3.5).rgb)));
 /* 哪儿要让出来 */float s=1.;
 if(uShade==1){float x0=uS.x*.16,x1=uS.x-uS.y*.55,k=clamp((px.x-x0)/(x1-x0),0.,1.);s=k<.45?mix(.08+uLoud*.4,.26+uLoud*.42,k/.45):mix(.26+uLoud*.42,1.,(k-.45)/.55);s*=1.-.58*(1.-uLoud*.8)*smoothstep(.42,.72,px.y/uS.y);}
 else if(uShade==2){float d=(distance(px,uC)-uR*.5)/(max(uS.x*.8,uR*3.)-uR*.5);s=d<.3?mix(1.,.8,clamp(d/.3,0.,1.)):d<.62?mix(.8,.24+uLoud*.4,(d-.3)/.32):mix(.24+uLoud*.4,.07+uLoud*.2,min(1.,(d-.62)/.38));}
 else if(uShade==3){float d=distance(px,vec2(uS.x*.5,uS.y*.36))/(uS.y*.46);float k=d<.55?mix(.9,.66,d/.55):mix(.66,0.,min(1.,(d-.55)/.45));s=1.-k*(1.-uLoud);}
-else if(uShade==4){float x=distance(px,uC)/uR;s=(1.-smoothstep(.42,.92,px.y/uS.y))*mix(1.,.25+.4*uLoud,smoothstep(1.1,3.,x));}
+else if(uShade==4){float x=distance(px,uC)/uR;s=(1.-smoothstep(.42,.92,px.y/uS.y))*mix(1.,.25+.4*uLoud,smoothstep(1.1,3.,x));/* 水面是压在最底下的，不让 */s=mix(s,1.,uWet*cov*.94);}
 else if(uShade==5){vec2 k=smoothstep(vec2(0.),vec2(70.),min(px,uS-px));s=k.x*k.y;s*=s*(3.-2.*s);}
 else if(uShade==6)s=smoothstep(0.,130.,uS.y-px.y);
 float q=uHole.z>0.?box(px,uHole,uHr):1e3;
-if(uShade==7){float far=uS.x*(.15+.16*uLoud);s=mix(exp(-max(q,0.)/far)*.92+.05,1.,uFur*cov*.9);s*=smoothstep(0.,uS.y*.16,uS.y-px.y);}
+if(uShade==7){float far=uS.x*(.15+.16*uLoud);s=mix(exp(-max(q,0.)/far)*.92+.05,1.,uFur*cov*.9);s*=smoothstep(0.,uS.y*mix(.16,.03,uWet),uS.y-px.y);}
 if(uDark>.5){vec4 z=onPic(px,irr,ld)*(1.-fore(uv));float hid=1.-z.a*(.96-.12*uLoud*uLoud);
 /* 暗下去的地方往这一页的底色上靠，像在同一间屋子里 */float l=max(c.r,max(c.g,c.b));c=mix(c,uTone.rgb*l,uTone.a*exp(-l*1.6)*(1.-ek*.7));c*=s;cov*=s;vec3 lit=z.rgb*mix(1.,s,.5);
 /* 贴着卡边：光绕过来一点点，边框自己也被照亮 */if(uCut>0.){float w=smoothstep(-5.,3.,q);c=c*w+irr*(1.-w)*exp(min(q,0.)/3.2)*1.5*s;cov*=w;}
