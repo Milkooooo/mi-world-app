@@ -109,6 +109,8 @@ export class Lab {
   into(b: Buf | null, clear = true, w = this.cv.width, h = this.cv.height) { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, b ? b.fb : null); gl.viewport(0, 0, b ? b.w : w, b ? b.h : h); if (clear) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); } }
   bind(p: Prog, name: string, unit: number, t: WebGLTexture) { const { gl } = this; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); p.i(name, unit); }
   noiseTo(p: Prog, unit = 0) { this.bind(p, 'uN', unit, this.noise); }
+  /** 烤好的冰晶纹路。还没到就先别画 */
+  grainTo(p: Prog) { const g = this.art('grain'); if (g) this.bind(p, 'uGl', 1, g.tex); return !!g; }
   glyphTo(p: Prog, unit: number) { this.bind(p, 'uGl', unit, this.glyphs); }
   atlasTo(p: Prog, unit: number) { this.bind(p, 'uAt', unit, this.atlas); }
   square() { this.gl.bindVertexArray(this.quad); this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4); }

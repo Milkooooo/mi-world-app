@@ -88,12 +88,8 @@ export const lattice: Play = {
     b.bits({ n: 60, way: 'fall', spr: 'snow', box: [1.5, 1.2, 0.8], dir: [0.1, -1, 0], v: [0.1, 0.4], size: [0.012, 0.04], br: 1.1 * seg(p, 0.1, 0.4) * f, spin: 0.8, tw: 0.6 });
   },
 };
-/** 一枝霜花：从 at 往 a0 那头长，枝上再分枝。thaw：这一处化了几成 */
-export function rime(b: Scene, at: V3, a0: number, z: number, g: number, id: number, thaw: (x: number, y: number) => number): Line[] {
-  const L: Line[] = [], arm_ = (p: V3, a: number, l: number, k: number, lv: number, id2: number) => {
-    if (l < 0.035) return; const n = 9, P: V3[] = []; for (let i = 0; i <= n; i++) { const f = i / n; P.push([p[0] + Math.cos(a) * l * f, p[1] + Math.sin(a) * l * f, 0]); }
-    const m = P[n >> 1], v = k * thaw(m[0], m[1]); if (v > 0.03) L.push({ p: P, k: v, w: lv ? 0.018 : 0.026, fade: (f) => 1 - 0.65 * f });
-    if (lv < 2) for (let i = 1; i < (lv ? 4 : 7); i++) { const f = i / (lv ? 4.4 : 7.4), c = P[Math.min(n, Math.round(f * n))]; for (const s of [-1, 1]) arm_(c, a + s * 1.047, l * (lv ? 0.3 : 0.42) * (1 - f * 0.75) * (0.7 + 0.5 * b.r(id2 * 9 + i * 2 + s, 35)), k * 0.72, lv + 1, id2 * 3 + i); }
-  };
-  for (let i = -1; i <= 1; i++) arm_(at, a0 + i * 0.56, z * (i ? 0.72 : 1) * g * (0.85 + 0.3 * b.r(id + i + 1, 36)), i ? 0.75 : 1, 0, id * 5 + i + 2); return L;
+/** 玻璃角上的一朵霜花，size 多大，g 长到几成。手指按过的地方（r 那么大一圈）化开，过一会儿又长回来 */
+export function fern(b: Scene, at: V3, size: number, turn_: number, g: number, k: number, r: number) {
+  let T: number[] = [0, 0, 0, 1], best = 0; for (const p of b.touch) { const v = 1 - io(clamp((p.s - 0.25) / 0.85)), d = Math.hypot(p.x - at[0], p.y - at[1]); if (v > best && d < size + r) { best = v; T = [p.x - at[0], p.y - at[1], v, r * 1.6]; } }
+  b.field('fern', { at: [at[0], at[1]], x: [size, turn_], y: T, g, k, over: true, w: [0.9, 0.97, 1] });
 }

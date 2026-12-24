@@ -1,6 +1,6 @@
 // 同一个人，摆在不同的卡面上有不同的小把戏：横卡、小卡牌上只在一角动一动；大卡面拿在手里，歪一歪、晃一晃都有反应。
 import { back, hump, io, mod, out, seg, TAU } from '../kit';
-import { cluster, rime } from './act-ice';
+import { cluster, fern } from './act-ice';
 import { plume, plumes } from './plumage';
 import { flash, tree } from './arcs';
 import type { Part } from './lab';
@@ -64,7 +64,7 @@ const lattice: Idle = (b, _x, o, V) => {
   if (V.as === 'wide') for (let i = 0; i < 7; i++) ice(f.r - 0.55 - i * 0.3, f.t + 0.05, 0.20 + 0.20 * b.r(i, 81), i);
   else if (V.as === 'tile') for (let i = 0; i < 4; i++) ice(X + w * (0.5 * i - 0.75), f.t + 0.04, 0.13 + 0.13 * b.r(i, 82), i);
   else if (big(V) && !V.face) { const u = V.u; for (let i = 0; i < 9; i++) ice(X + w * (0.22 * i - 0.88), f.d + 0.05 * u, (0.20 + 0.30 * b.r(i, 83)) * u, i); const [n, s] = every(b, 2.7), j = Math.floor(b.r(n % 997, 84) * 9), c = hump(s, 0.2, 0.34, 0.8); if (c > 0.02) b.star(X + w * (0.22 * j - 0.88), f.d - (0.10 + 0.2 * b.r(j, 83)) * u, 0.13 * u, 1.3 * c * k * g, b.W); }
-  if (V.face) { const u = V.u, thaw = (x: number, y: number) => { let v = 1; for (const p of b.touch) v = Math.min(v, 1 - (1 - io(clamp((p.s - 0.25) / 0.85))) * clamp(1.6 - Math.hypot(x - p.x, y - p.y) / (0.36 * u))); return v; }, L: Line[] = []; for (const [sx, sy, id] of [[1, 1, 3], [-1, -1, 7], [1, -1, 11]]) L.push(...rime(b, [X + sx * w, Y + sy * (f.t - Y), 0], Math.atan2(-sy, -sx), (id === 11 ? 0.5 : 0.78) * u, out(clamp(g * 1.2)) * (0.92 + 0.08 * Math.sin(b.t * 0.35 + id)), id, thaw)); b.web(L, { k: 0.62 * k, len: 1.6 }); }
+  if (V.face) { const u = V.u; for (const [sx, sy, id] of [[1, 1, 3], [-1, -1, 7], [1, -1, 11], [-1, 1, 5]]) fern(b, [X + sx * w, Y + sy * (f.t - Y), 0], (id === 11 ? 0.66 : id === 5 ? 0.52 : 0.92) * u, id * 1.13, out(clamp(g * 1.2)) * (0.95 + 0.05 * Math.sin(b.t * 0.35 + id)), 0.95 * k, 0.36 * u); }
   if (C.length) b.solids(C, { k, spin: 0.5 * Math.sin(b.t * 0.4), shadow: [0.03, -0.05, 0.3] });
   if (o.fall >= 0) burst(b, ['ice0', 'ice1', 'ice2', 'ice3'], o.fall, { n: 18, at: [X, f.d, 0.2], box: [w, 0.05, 0.1], v: [0.2, 1.4], size: [0.03, 0.10], mat: 'ice', c: () => [0.65, 0.88, 1], grav: 4, life: 1.2, toward: 0.6, seed: 17 });
 };

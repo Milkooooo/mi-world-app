@@ -6,7 +6,7 @@ import { sigOf, type Sig } from '../sig';
 import { braid, coilAt, whip } from './act-bolt';
 import { dirt, faced, saw } from './act-earth';
 import { flower, levelled, wall } from './act-fire';
-import { cluster, rime } from './act-ice';
+import { cluster, fern } from './act-ice';
 import { hurl, twang, type Rope } from './lash';
 import { norm, point, run, rush, swish, upon, type Key, type Pose } from './move';
 import { plume, plumes, wings } from './plumage';
@@ -103,11 +103,11 @@ const tide: Idle = (b, x, o, V) => {
 const lattice: Idle = (b, x, o, V) => {
   const { k, g, hit: h } = o, { f, q } = V, t = b.t; b.A = [0.5, 0.82, 1]; b.W = [0.9, 0.97, 1]; b.key = [1, 1.1, 1.22]; b.edge = [0.42, 0.72, 1.15];
   const thaw = (X: number, Y: number) => { let v = 1; for (const p of b.touch) v = Math.min(v, 1 - (1 - io(clamp((p.s - 0.25) / 0.85))) * clamp(1.5 - Math.hypot(X - p.x, Y - p.y) / 0.42)); return v; }, u = V.as === 'card' ? 1 : -1, z = by(V, 1.0, 0.62, 0.86, 0.5 * V.u), w = V.as === 'wide' ? 1.5 : f.r - f.l;
-  const at: [V3, number][] = [[[f.r, f.t, 0], 0.785], [[f.l, f.d, 0], -2.356], [[f.r, f.d, 0], -0.785], [[f.l, f.t, 0], 2.356]], use = V.as === 'wide' ? [0, 2] : [0, 1, 2, 3], L: Line[] = [], C: Solid[] = [];
-  for (const i of use) { const [p, a] = at[i], d = u > 0 ? a : a + Math.PI; if (u < 0) L.push(...rime(b, [p[0], p[1], 0], d, Math.min(1.1, w * 0.6), out(clamp(g * 1.2 - 0.1 * i)) * (0.9 + 0.1 * Math.sin(t * 0.35 + i)), 3 + i * 4, thaw)); if (u < 0 && (V.as === 'poster' ? i === 1 || i === 2 : i > 1 && V.as === 'tile')) { C.push(...cluster(b, [p[0], p[1] - 0.05, 0.05], clamp(g * 1.4) * thaw(p[0], p[1]), { n: 5, size: z * 0.62, dir: d, cone: 1.5, seed: i + 3, toward: 0.5 })); continue; } C.push(...cluster(b, [p[0] - (u > 0 ? Math.cos(a) * 0.12 : 0), p[1] - (u > 0 ? Math.sin(a) * 0.12 : 0), -0.05], clamp(g * 1.4 - 0.08 * i) * thaw(p[0], p[1]), { n: u > 0 ? 8 : 5, size: z * (i % 2 ? 0.8 : 1) * (1 + (h >= 0 ? 0.18 * Math.sin(h * 14) * Math.exp(-h * 5) : 0)), dir: d, cone: u > 0 ? 2.7 : 1.5, seed: i, toward: 0.5 })); }
+  const at: [V3, number][] = [[[f.r, f.t, 0], 0.785], [[f.l, f.d, 0], -2.356], [[f.r, f.d, 0], -0.785], [[f.l, f.t, 0], 2.356]], use = V.as === 'wide' ? [0, 2] : [0, 1, 2, 3], C: Solid[] = [];
+  for (const i of use) { const [p, a] = at[i], d = u > 0 ? a : a + Math.PI; if (u < 0) fern(b, p, Math.min(1.25, w * 0.62) * (i % 2 ? 0.82 : 1), i * 1.7 + 0.4, out(clamp(g * 1.2 - 0.1 * i)) * (0.94 + 0.06 * Math.sin(t * 0.35 + i)), 0.92 * k, 0.42); if (u < 0 && (V.as === 'poster' ? i === 1 || i === 2 : i > 1 && V.as === 'tile')) { C.push(...cluster(b, [p[0], p[1] - 0.05, 0.05], clamp(g * 1.4) * thaw(p[0], p[1]), { n: 5, size: z * 0.62, dir: d, cone: 1.5, seed: i + 3, toward: 0.5 })); continue; } C.push(...cluster(b, [p[0] - (u > 0 ? Math.cos(a) * 0.12 : 0), p[1] - (u > 0 ? Math.sin(a) * 0.12 : 0), -0.05], clamp(g * 1.4 - 0.08 * i) * thaw(p[0], p[1]), { n: u > 0 ? 8 : 5, size: z * (i % 2 ? 0.8 : 1) * (1 + (h >= 0 ? 0.18 * Math.sin(h * 14) * Math.exp(-h * 5) : 0)), dir: d, cone: u > 0 ? 2.7 : 1.5, seed: i, toward: 0.5 })); }
   if (u > 0) for (let i = 0; i < 6; i++) { const sd = i % 2 ? 1 : -1, y = lerp(f.d + 0.35, f.t - 0.4, (i >> 1) / 2 + 0.1 * b.r(i, 361)); C.push(...cluster(b, [sd > 0 ? f.r - 0.05 : f.l + 0.05, y, -0.05], clamp(g * 1.5 - 0.1 * i), { n: 3, size: 0.17 * V.u, dir: sd > 0 ? 0 : Math.PI, cone: 1.5, seed: i + 9 })); }
-  b.web(L, { k: 0.75 * k, len: 1.6 }); hold(b, x, 'kunai', V, o); b.solids(C, { k, spin: 0.5 * Math.sin(t * 0.4) });
-  b.bits({ n: N(b, 40), way: 'fall', at: [(q.l + q.r) / 2, (q.t + q.d) / 2, 0.2], box: [(q.r - q.l) / 2, (q.t - q.d) / 2, 0.4], dir: [0.15, -1, 0], v: [0.05, 0.18], spr: 'snow', size: [0.016, 0.05], br: 1.0 * k, tw: 0.7 });
+  /* 苦无立到人旁边，柄环朝上看得全 */ hold(b, x, 'kunai', V, o, { halo: 0.05, lean: by(V, 0.40, 0.30, 0.30, 0.28), rz: by(V, 0, 0.26, 0.50, 0.14), off: by<V3>(V, [0, 0, 0], [0.40, 0.04, 0.42], [1.00, 0.06, 0.50], [0.66 * V.u, 0.06 * V.u, 0.40]), dark: 0.8 }); b.solids(C, { k, spin: 0.5 * Math.sin(t * 0.4) });
+  { const S = { way: 'fall' as const, at: [(q.l + q.r) / 2, (q.t + q.d) / 2, 0.2] as V3, box: [(q.r - q.l) / 2, (q.t - q.d) / 2, 0.4] as V3, dir: [0.15, -1, 0] as V3 }; b.bits({ ...S, n: N(b, 60), v: [0.05, 0.18], size: [0.005, 0.016], br: 0.8 * k, tw: 0.5 }).bits({ ...S, n: N(b, 11), v: [0.06, 0.14], spr: 'snow', size: [0.018, 0.045], br: 0.8 * k, tw: 0.3, spin: 0.5, seed: 9 }); }
   if (h >= 0) burst(b, ['ice0', 'ice1', 'ice2', 'ice3'], h, { n: N(b, 16), at: [V.at[0], V.at[1], 0.2], box: [0.3, 0.3, 0.1], v: [0.8, 3], size: [0.03, 0.12], mat: 'ice', c: () => [0.65, 0.88, 1], grav: 3.2, life: 1.2, toward: 1.2, seed: 7 });
 };
 /** 火：两把枪架着，枪口还是烫的；底下一排小火苗，火星往上飘。戳一下，两把轮着开 */
@@ -167,7 +167,7 @@ const overgrow: Idle = (b, x, o, V) => {
 const rift: Idle = (b, x, o, V) => {
   const { k, g, hit: h } = o, { q, f } = V, slit = (X: number, Y: number, an: number, L: number, e: number, hot: number) => { if (e < 0.02) return; const c = Math.cos(an), d = Math.sin(an), P = (u: number, w: number): V3 => [X + c * u - d * w, Y + d * u + c * w, 0.05], w = (u: number) => Math.sin(u * Math.PI) ** 0.8 * L * 0.15 * e; b.band(Array.from({ length: 15 }, (_, i) => P((i / 14 - 0.5) * 2 * L * Math.min(1, e + 0.25), 0)), { wide: (u) => w(u) * 1.15, mat: 13, k, a: [0.012, 0.008, 0.03], b: [0.004, 0.002, 0.012], w: [0.1, 0.06, 0.2], len: 0 }); for (const sg of [-1, 1]) b.band(Array.from({ length: 15 }, (_, i) => P((i / 14 - 0.5) * 2 * L * Math.min(1, e + 0.25), sg * w(i / 14))), { wide: () => 0.02, mat: 0, k: k * (0.9 + 1.6 * hot) * clamp(e), a: b.A, w: b.W }); b.bits({ n: N(b, 50), way: 'gather', at: [X, Y, 0.1], life: 0.9, r: [0.3, 1.0], w: 1.6, drag: 2, size: [0.005, 0.016], long: 1.6, br: 1.4 * e * k, fin: 0.3, fout: 0.1 }); };
   const [n, s] = every(b, 6.4), e = Math.max(0, back(seg(s, 0.5, 0.72))) * (1 - inn(seg(s, 3.1, 3.5))) * g, sd = n % 2 ? 1 : -1, wide = V.as === 'wide'; slit(wide ? -0.9 - 1.2 * b.r(n % 997, 391) : sd * (V.as === 'card' ? f.r - 0.05 : q.r * 0.62), wide ? 0.1 : lerp(f.d + 0.4, f.t - 0.3, b.r(n % 997, 392)), sd * 1.1 + 1.57, by(V, 0.7, 0.42, 0.55, 0.5), e, Math.exp(-(s - 0.5) * 6)); if (h >= 0) slit(V.at[0], V.at[1], 0.62, V.z * 0.95, back(clamp(h * 7)) * (1 - inn(seg(h, 0.7, 1.1))) * 0.7, Math.exp(-h * 6));
-  hold(b, x, 'sword', V, o);
+  /* 剑立到人旁边，剑脸冲着你 */ hold(b, x, 'sword', V, o, { halo: 0.06, roll: by(V, 0, -0.6, -0.8, -0.7), lean: by(V, 0.40, 0.30, 0.30, 0.30), rz: by(V, 0, 0.20, 0.42, 0.10), off: by<V3>(V, [0, 0, 0], [0.34, -0.10, 0.36], [0.96, -0.06, 0.46], [0.60 * V.u, -0.14 * V.u, 0.36]), dark: 0.8 });
 };
 
 const LOOK: Record<Sig, Idle> = { circuit, gaze, tide, lattice, chainfire, forge, stomp, vacuum, overgrow };

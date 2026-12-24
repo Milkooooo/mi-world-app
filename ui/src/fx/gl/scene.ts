@@ -230,12 +230,12 @@ export class Scene {
   /* ---------- 光、火、烟、水 ---------- */
   field(id: string, o: FieldOpt = {}) {
     const k = (o.k ?? 1) * this.k;
-    if (k <= 0.004 || this.slab !== null) return this;
+    if (k <= 0.004 || (this.slab !== null && !(id === 'fern' && this.slab < 0))) return this; if (id === 'fern') this.need.add('art:grain');
     const { w, h, cx, cy, t, A, B, W } = this, R = this.R * (o.r ?? 1), [ax, ay] = o.at || [0, 0], X = o.x || [], Y = o.y || [], sd = mod(this.seed + (o.seed || 0)), ox = cx + ax * this.R, oy = h - cy + ay * this.R, q = o.q ?? Math.max(0, this.q);
     this.need.add('f:' + id);
     (o.over ? this.over : SOFT.has(id) ? this.soft : this.back).push((lab, s, b) => {
       const p = lab.prog('f:' + id).use();
-      lab.noiseTo(p); if (id === 'holo') lab.glyphTo(p, 1);
+      lab.noiseTo(p); if (id === 'holo') lab.glyphTo(p, 1); if (id === 'fern' && !lab.grainTo(p)) return;
       p.v2('uO', ox * s, oy * s).v2('uS', b.w, b.h).f('uR', R * s).f('uRo', o.ro || 0).f('uT', t % 600).f('uQ', q).f('uG', o.g ?? 1).f('uK', k).f('uSd', sd).v3('cA', o.a || A).v3('cB', o.b || B).v3('cW', o.w || W)
         .v4('uX', X[0] || 0, X[1] || 0, X[2] || 0, X[3] || 0).v4('uY', Y[0] || 0, Y[1] || 0, Y[2] || 0, Y[3] || 0).v2('uE', w / 2 / R, h / 2 / R);
       lab.square();

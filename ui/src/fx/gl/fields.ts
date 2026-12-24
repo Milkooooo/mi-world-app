@@ -75,6 +75,15 @@ float core=exp(-r*r*9.)*2.2;c+=cW*core*uG;float fr=ridge(p*3.4+uSd*3.);c+=mix(cA
 void main(){vec2 u=rot(uX.y)*p/uX.x;float r=length(u),a=atan(u.y,u.x);a=abs(mod(a+TAU/12.,TAU/6.)-TAU/12.);vec2 q=vec2(cos(a),sin(a))*r;float g=uG;float d=seg(q,vec2(0.),vec2(g,0.));for(int i=1;i<6;i++){float f=float(i)*.17+.06*h1(float(i));float l=(.42-.3*f)*(.6+.6*h1(float(i)+4.))*S(f,f+.25,g);if(l>.01)d=min(d,seg(q,vec2(f*1.,0.),vec2(f+l*.5,l*.866)));}
 float hx=abs(max(q.x*.866+q.y*.5,q.y)-.26);d=min(d,hx+(1.-S(0.,.3,g)));float li=ln(d,.011)*1.5+ln(d,.045)*.35;float sp=.6+.6*n1(u*9.+uT*.7);vec3 c=mix(cA,cW,.65)*li*sp*S(1.06,.98,r/max(g,.01)*.98);c+=cA*exp(-r*2.4)*.35;o=vec4(c*uK*S(0.,.2,g),0.);}`,
 
+  /** 玻璃上的一枝真霜花（烤好的冰晶纹路），从角上往外长。uX.x 多大、uX.y 转多少；uG 长到几成；uY 手指捂化的那一块：xy 在哪儿、z 化了几成、w 多大 */
+  fern: `float ar(vec2 d,float an){d=rot(an)*d;if(max(abs(d.x),abs(d.y))>.985)return 0.;return texture(uGl,(d*.5+.5)*288./vec2(680.,288.)).r;}
+float ic(vec2 d,float l){float q=uG*1.25;return max(ar(d,uX.y)*S(q,q-.24,l),.8*ar(d/.62,uX.y+.52)*S(q*.7,q*.7-.24,l));}
+void main(){vec2 d=p/uX.x;float l=length(d);if(l>1.05){o=vec4(0.);return;}d+=(vec2(n1(d*7.+uSd),n1(d*7.+uSd+9.))-.5)*.05;l*=1.+.16*n1(d*9.);
+float e=1.3*max(length(vec2(dFdx(p.x),dFdy(p.x))),1e-4)/uX.x,h=ic(d,l),m=n1(p*31.)*.55+n1(p*83.)*.45;vec2 g=vec2(ic(d+vec2(e,0.),l)-h,ic(d+vec2(0.,e),l)-h);
+vec3 N=normalize(vec3(-g*2.6,1.)),Li=normalize(vec3(-.5,.72,.45));float df=max(dot(N,Li),0.),sp=pow(max(dot(N,normalize(Li+vec3(0.,0.,1.))),0.),26.);
+float bl=1.-uY.z*S(uY.w,uY.w*.45,length(p-uY.xy)+.12*uY.w*(m-.5)),hz=S(.62,.0,l)*S(0.,.3,uG)*(.35+.65*m);float al=clamp(pow(h,.85)*1.15*S(1.02,.55,l)+hz*.34,0.,.94)*bl*uK;
+o=vec4(vec3(.72,.89,1.)*(.13+1.15*df*df)*al+cW*sp*h*1.1*bl*uK,al);}`,
+
   /** 碎玻璃 / 水晶墙 / 镜面。uX：格子大小、炸多散、有多反光、转角 */
   glass: `void main(){float r=length(p);vec2 u=rot(uX.w)*p;float push=uX.y;u=u*(1.-push*.42/(r+.35));vec4 v=voro(u*uX.x+uSd*3.);float id=v.z;vec2 nn=v.zw*2.-1.;float t=uT*.9;
 float fac=pow(max(0.,dot(normalize(vec3(nn*.9,1.)),normalize(vec3(cos(t+id*3.)*.8,sin(t*.8)*.8,1.)))),22.);float ed=exp(-v.y*30.),ed2=exp(-v.y*8.);float on=S(uG*2.2+.12,uG*2.2-.3,r+v.w*.4);float gone=step(push*.9,.3+v.w);
