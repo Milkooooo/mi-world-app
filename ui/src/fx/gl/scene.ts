@@ -11,7 +11,6 @@ import type { Buf, Lab, ModelOpt, Part, Real } from './lab';
 import { packPuffs, packSolids, PUFF_N, quat, SOLID_N, type Puff, type Solid } from './real';
 import { reel, type Reel } from './art';
 import { basin, Body, type Basin, type PoolIn } from './water';
-import { WORKS } from './smith';
 import { packSlabs, packTufts, SLAB_N, TUFT_N, type Box, type Plan, type Slab, type Tuft } from './page';
 
 export type { Box, Plan, Puff, Slab, Solid, Tuft, V3 };
@@ -299,7 +298,7 @@ export class Scene {
   model(L: Part[], o0: ModelOpt & { layer?: Layer; /** 扎进页面里：页面后头的那截不画 */ floor?: boolean } = {}) {
     let o = o0; if (o0.floor || this.slab !== null) { const m = this.M(), n: V3 = [m[6], m[7], m[8]], q = this.E([0, 0, o0.floor ? Math.max(0, this.slab ?? 0) : this.slab!]); o = { ...o0, ...(this.slab !== null ? { halo: 0 } : {}), ground: [...n, n[0] * q[0] + n[1] * q[1] + n[2] * q[2]] }; }
     const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
-    this.need.add('steel').add('meld'); for (const p of L) { this.need.add('mesh:' + p.id); if (WORKS[p.id]?.hdr) this.need.add('art:studio'); }
+    this.need.add('steel').add('meld').add('art:shop'); for (const p of L) this.need.add('mesh:' + p.id);
     const { cam, cx, cy, h, R, t, A, W, key, edge, amb } = this, via = (P: Part[]) => (this.eye ? P.map((q) => ({ ...q, m: this.M(q.m), at: this.E(q.at) })) : P), P = via(L), O = this.eye && o.ghosts ? { ...o, ghosts: o.ghosts.map((g) => ({ ...g, parts: via(g.parts) })) } : o; this[o.layer || 'main'].push((lab, s, b) => lab.steel({ cam, cx, cy, h, R, t, A, W, key, edge, amb }, P, O, k, s, b)); return this;
   }
   /** 一只手。返回关节的位置，好让牌跟着指尖走 */
