@@ -1717,9 +1717,14 @@ check('大招铺满整屏，一直在变', fine(), JSON.stringify(best));
 await shot('m14-4-cast');
 check('放完自己收场', (await until(() => !document.querySelector('.cast-all'), null, 9000)) && (await dialogs()) === 1);
 /* 带刃的招式：页面真的裂成两半，各往一边挪，再合回去 */
-await page.evaluate(() => { window.__cut = []; new MutationObserver(() => window.__cut.push(document.documentElement.classList.contains('sliced'))).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] }); });
+// 机器一慢，裂开只有一眨眼：别去瞄那一眼，两半是怎么挪的，一动起来就记下来
+await page.evaluate(() => { window.__cut = {}; const go = Element.prototype.animate; Element.prototype.animate = function (f, o) { const k = /^::view-transition-(old|new)\(root\)$/.exec(o?.pseudoElement || '')?.[1]; if (k && document.documentElement.classList.contains('sliced') && f.some?.((x) => /polygon/.test(x.clipPath) && !/^translate\(0px(, 0px)?\)$/.test(x.transform))) window.__cut[k] = (window.__cut[k] ?? 0) + 1; return go.call(this, f, o); }; const vt = document.startViewTransition; document.startViewTransition = function (...x) { const t = vt.apply(document, x); t.ready.catch((e) => { window.__cut.why = `${e.name}: ${e.message}`; }); return t; }; });
 await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .fxcell[data-move="sword"]'); await page.click('.fxcell[data-move="sword"]'); await page.click('.dress .dress-foot .primary');
-check('剑一落，页面裂成两半', await until(() => document.documentElement.classList.contains('sliced') && ['old', 'new'].every((k) => document.getAnimations().some((a) => a.effect?.pseudoElement === `::view-transition-${k}(root)` && a.effect.getKeyframes().some((f) => /polygon/.test(f.clipPath) && !/^translate\(0px(, 0px)?\)$/.test(f.transform)))), null, 15000));
+const halves = () => until(() => window.__cut.why || (window.__cut.old && window.__cut.new), null, 15000);
+await halves();
+// 浏览器给页面拍照拍过了头会自己放弃（页面照常，只是不裂）：只有这一种情况再放一次
+if (/Timeout/i.test(await page.evaluate(() => window.__cut.why || ''))) { await until(() => !document.querySelector('.cast-all'), null, 12000); await page.evaluate(() => { delete window.__cut.why; }); await page.click('.dress .dress-foot .primary'); await halves(); }
+check('剑一落，页面裂成两半', await page.evaluate(() => !!(window.__cut.old && window.__cut.new)), JSON.stringify(await page.evaluate(() => window.__cut)));
 await shot('m14-5-slit');
 check('裂开又合上，什么都没留下', (await until(() => !document.querySelector('.cast-all') && !document.documentElement.classList.contains('sliced'), null, 9000)) && !(await page.evaluate(() => document.getAnimations().some((a) => /view-transition/.test(a.effect?.pseudoElement || '')))) && (await dialogs()) === 2);
 await page.click('.dress .dress-foot .primary'); await until(() => document.documentElement.classList.contains('sliced'), null, 15000); await back();
@@ -1853,7 +1858,9 @@ await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialo
 check('上头又开了一层：歇着', await until(() => window.__said.filter((m) => m.k === 'rest').at(-1)?.on2 === true && document.querySelector('.stay.away'), null, 4000));
 await back(); await until(() => !document.querySelector('dialog.dress[open]'));
 check('那一层收了：接着玩', await until(() => window.__said.filter((m) => m.k === 'rest').at(-1)?.on2 === false && !document.querySelector('.stay.away'), null, 6000));
-await Promise.all([touch('touchStart', 330, 760), touch('touchMove', 310, 760), touch('touchMove', 290, 760)]); for (let i = 3; i <= 8; i++) { await touch('touchMove', 330 - i * 32, 760); await settle(12); } await touch('touchEnd');
+// 「空处」得真的空：飘着的小东西正好在手指底下的话，抓住它本来就是在玩
+const bare = await page.evaluate(() => [760, 700, 640, 590, 800, 540].find((y) => { const e = document.elementFromPoint(330, y); return e && !e.closest('.hot, button, a, input, select, textarea') && [...document.querySelectorAll('.hot')].every((h) => { const r = h.getBoundingClientRect(); return !r.width || Math.hypot(r.x + r.width / 2 - 330, r.y + r.height / 2 - y) > r.width / 2 + 24; }); }) ?? 760);
+await Promise.all([touch('touchStart', 330, bare), touch('touchMove', 310, bare), touch('touchMove', 290, bare)]); for (let i = 3; i <= 8; i++) { await touch('touchMove', 330 - i * 32, bare); await settle(12); } await touch('touchEnd');
 if (!glass) check('空处直接一划，照样翻到下一份；这一层跟着换人', (await until((w) => document.querySelector('dialog.record .rhead')?.textContent.slice(0, 40) !== w, was, 4000)) && (await until(() => !document.querySelector('.stay'), null, 4000)));
 await calm(); await settle(500); await back(); check('档案收起来，这一层也收干净', (await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.stay'), null, 6000)) && (await said('leave')).length === 1 && await page.evaluate(() => [...document.querySelectorAll('dialog.record *')].every((e) => !e.style.transformOrigin)));
 await calm();

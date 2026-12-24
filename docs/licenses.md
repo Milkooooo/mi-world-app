@@ -24,6 +24,16 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ## Poly Haven 环境光
 
-`ui/src/fx/art/studio.webp`、`sky.webp` 由 Poly Haven 的 `studio_small_03`、`blouberg_sunrise_2` 压缩而来。
+`ui/src/fx/art/studio.webp`、`shop.webp`（兵器照的那间屋子）、`sky.webp` 由 Poly Haven 的 `studio_small_03`、`blouberg_sunrise_2` 压缩而来。
 
 CC0 1.0（公有领域贡献，可以随便用，不要求署名）。来源：https://polyhaven.com
+
+## 真叶子的照片
+
+`ui/src/fx/art/leaf.webp` 里的叶子和花瓣，取自 Khronos 的 glTF 示例模型库（https://github.com/KhronosGroup/glTF-Sample-Assets）里两件模型的贴图：
+
+- **ScatterPlant**：© 2024 Darmstadt Graphics Group GmbH，作者 Eric Chadwick，**CC BY 4.0**（https://creativecommons.org/licenses/by/4.0/legalcode）；底子是 Rico Cilliers 的作品，CC0 1.0。
+  改动：抠出单片叶子，去掉原来的颜色只留明暗和叶脉，掰成几种不同的叶形，再算出高低起伏（`tools/bake/leaf.py`）。
+- **GlassVaseFlowers** 里的 `shrub_sorrel_01`：Rico Cilliers（Poly Haven），CC0 1.0。
+
+羽毛不是照片，是同一个脚本一根根羽枝算出来的。

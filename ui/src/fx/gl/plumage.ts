@@ -7,7 +7,7 @@ import { clamp, type Scene, type Solid, type V3 } from './scene';
 export type Dress = 'light' | 'wind';
 /** 飞羽的根和尖、覆羽、边上那圈光、打在身上的光 */
 export const DRESS: Record<Dress, { root: V3; tip?: V3; cover: V3; edge: V3; key: V3 }> = {
-  light: { /* 根上白，身子是奶油香槟金，到尖上深一点 */ root: [0.96, 0.96, 0.98], tip: [1.0, 0.87, 0.52], cover: [0.90, 0.93, 1.0], edge: [0.75, 0.88, 1.1], key: [1.1, 1.14, 1.2] },
+  light: { /* 根上白，身子是奶油香槟金，到尖上深一点 */ root: [0.96, 0.96, 0.98], tip: [1.06, 0.95, 0.67], cover: [0.90, 0.93, 1.0], edge: [0.75, 0.88, 1.1], key: [1.1, 1.14, 1.2] },
   wind: { root: [0.94, 1.0, 1.0], cover: [0.040, 0.050, 0.056], edge: [0.5, 0.95, 0.9], key: [1.04, 1.14, 1.12] },
 };
 const mul = (c: V3, k: number): V3 => [c[0] * k, c[1] * k, c[2] * k], lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -19,7 +19,7 @@ const SHUT: V3[] = [[0.06, -0.02, -0.06], [0.17, 0.20, -0.20], [0.21, 0.52, -0.1
 /** 过四个关节的弯骨头 */
 const bone = (J: V3[], u: number): V3 => { const x = clamp(u) * 3, i = Math.min(2, Math.floor(x)), f = x - i, P = (n: number) => J[clamp(n, 0, 3) | 0], a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2); return [0, 1, 2].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * f + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * f * f + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * f * f * f)) as V3; };
 export function wings(b: Scene, o: WingOpt) {
-  if (o.open <= 0.01 || (o.k ?? 1) <= 0.01) return; const { t } = b, z = o.size, lift = o.lift ?? 0, curl = o.curl ?? 0.35, lit = o.lit ?? 1, W = DRESS[o.who || 'light'], L: Solid[] = [], wide = (o.who || 'light') === 'light', /* 一身羽是宽的、圆头的，根数少；另一身窄而尖，根数多 */ N = wide ? [12, 14, 16, 17] : [16, 19, 22, 22], long = wide ? [0.68, 0.36, 0.23, 0.155] : [0.66, 0.40, 0.27, 0.18];
+  if (o.open <= 0.01 || (o.k ?? 1) <= 0.01) return; const { t } = b, z = o.size, lift = o.lift ?? 0, curl = o.curl ?? 0.35, lit = o.lit ?? 1, W = DRESS[o.who || 'light'], L: Solid[] = [], wide = (o.who || 'light') === 'light', /* 一身羽是宽的、圆头的，根数少；另一身窄而尖，根数多 */ N = wide ? [12, 14, 16, 17] : [16, 19, 22, 22], long = wide ? [0.72, 0.24, 0.165, 0.115] : [0.66, 0.40, 0.27, 0.18];
   for (const sg of o.side ? [o.side] : [-1, 1]) {
     // 骨头：先从收着到张开，再整个绕着肩膀往上举、往前拢；越往外拢得越多，像真的翅膀一样是弯过来的
     const J = WIDE.map((w, i): V3 => { const e = back(clamp(o.open * 1.35 - 0.12 * i)), v = SHUT[i].map((s, k) => lerp(s, w[k], e)) as V3, a = lift * (0.42 + 0.10 * i) + 0.03 * Math.sin(t * 1.7 - i * 0.8), c = Math.cos(a), s = Math.sin(a), x = v[0] * c - v[1] * s * 0.35, y = v[1] * c + v[0] * s, r = curl * (0.12 + 0.44 * i) * clamp(o.open * 1.2), cr = Math.cos(r), sr = Math.sin(r); return [x * cr - v[2] * sr * 0.3, y, v[2] + x * sr]; });
