@@ -1,6 +1,5 @@
 // 同一个人，摆在不同的卡面上有不同的小把戏：横卡、小卡牌上只在一角动一动；大卡面拿在手里，歪一歪、晃一晃都有反应。
 import { back, hump, io, mod, out, seg, TAU } from '../kit';
-import { leaf, vine } from './act-grass';
 import { cluster, rime } from './act-ice';
 import { plume, plumes } from './plumage';
 import { flash, tree } from './arcs';
@@ -9,6 +8,7 @@ import { bead } from './water';
 import { clamp, turn, type Line, type Puff, type Scene, type Solid, type V3 } from './scene';
 import type { Idle, View } from './sig-idle';
 import { burst, lerp } from './stage';
+import { thicket } from './vines';
 import type { Sig } from '../sig';
 
 type Box4 = View['f'];
@@ -112,13 +112,9 @@ const vacuum: Idle = (b, _x, o, V) => {
   for (let j = 0; j < 2; j++) { const h = mod(t * 0.17 + j * 0.5) * 1.5 - 0.1, L = Array.from({ length: 46 }, (_, i) => at(clamp(h - 0.42 * (1 - i / 45), 0, 1))); let run: V3[] = []; const flush = () => { if (run.length > 3) b.band(run.map((p): V3 => [p[0], p[1], V.face ? 0.2 : -0.1]), { wide: (y) => (j ? 0.022 : 0.034) * (0.5 + 0.5 * Math.sin(y * Math.PI)) * u, mat: 0, k: (j ? 0.55 : 0.8) * k * g * Math.sin(clamp(h / 1.4) * Math.PI), fade: (y) => clamp(y * 5) * clamp((1 - y) * 5), a: AIR, b: [0.1, 0.5, 0.48], over: V.face }); run = []; }; for (const p of L) { if (!V.face || p[2] > 0) run.push(p); else flush(); } flush(); }
   if (o.fall >= 0) plumes(b, 12, o.fall * 1.5 + 0.3, { who: 'wind', deep: 1.6, from: [X, f.t, 0.4], wide: w, size: [0.09 * u, 0.17 * u], v: 0.7, k: k * (1 - seg(o.fall, 1.1, 1.7)), seed: 6 });
 };
-/** 草：大卡面底下垂着几根嫩须，跟着手晃；卡面左下角斜斜地爬过来一根。一晃就掉叶子 */
+/** 草：绕到卡面前头来的那几截藤，跟卡后头的是同一根。一晃就掉叶子 */
 const overgrow: Idle = (b, x, o, V) => {
-  if (!big(V)) return; const { k, g } = o, t = b.t, f = V.f, [X, , w] = mid(f), u = V.u, S: Solid[] = [];
-  const grow = (P: V3[], th: number, id: number, every_: number) => { vine(b, P, (e) => th * (1 - 0.75 * e), { k, seed: id, young: 0.5, lit: 1.05 }); for (let i = every_; i < P.length; i += every_) { const a = P[i - 1], c = P[i], d = Math.atan2(c[1] - a[1], c[0] - a[0]); S.push(leaf(b, id * 20 + i, c, d + (((i / every_) & 1) ? 0.95 : -0.95) + 0.12 * Math.sin(t * 1.3 + i), u * 0.13 * (1 - 0.4 * (i / P.length)), back(clamp(g * 1.8 - i / P.length)), { k })); } };
-  if (V.face) { const G = out(clamp(g * 1.2)), P = Array.from({ length: 21 }, (_, i): V3 => { const e = (i / 20) * G; return [f.l - 0.03 * u + 0.62 * u * e + 0.03 * Math.sin(e * 9), f.d + 0.62 * u * (1 - e) ** 1.6 - 0.03 * u + 0.03 * Math.sin(e * 7 + 1), 0.06]; }); grow(P, 0.03 * u, 8, 4); if (g > 0.6) S.push({ id: 'flower', at: [P[13][0], P[13][1] + 0.02, 0.14], size: 0.115 * u * back(clamp(g * 2.4 - 1.4)), rot: [0.25 * Math.sin(t * 0.9), 0.25 * Math.cos(t * 0.8), 1.2], mat: 'petal', c: [1, 0.96, 0.86], k, seed: 3 }); b.solids(S, { shadow: [0.03, -0.05, 0.4] }); return; }
-  const n = 4 + Math.min(3, Math.floor((x.leaf || 0) / 4)); for (let j = 0; j < n; j++) { const r = (i: number) => b.r(j, 121 + i), l = (0.30 + 0.34 * r(0)) * u * out(g), x0 = X + w * (n > 1 ? (1.7 * j) / (n - 1) - 0.85 : 0), P = Array.from({ length: 15 }, (_, i): V3 => { const e = i / 14; return [x0 + e * e * (0.07 * Math.sin(t * 0.9 + j * 1.7) - o.lean * 0.7 - (o.fall >= 0 ? 0.3 * Math.sin(o.fall * 15) * Math.exp(-o.fall * 2.6) : 0)) * u + 0.02 * Math.sin(e * 8 + j), f.d + 0.05 * u - l * e, 0.05]; }); grow(P, 0.026 * u, j + 1, 3); }
-  b.solids(S, { shadow: [0.03, -0.05, 0.4] }); if (o.fall >= 0) burst(b, ['leaf0', 'leaf1', 'leaf2'], o.fall, { n: 20, at: [X, f.d + 0.4 * u, 0.3], box: [w * 1.05, 0.8 * u, 0.1], v: [0.2, 1.2], size: [0.06, 0.13], mat: 'leaf', c: (i) => (i % 2 ? [0.3, 0.66, 0.1] : [0.42, 0.8, 0.14]), grav: 1.1, drag: 2, life: 1.6, seed: 19, spin: 3 });
+  if (!big(V)) return; if (V.face) thicket(b, x, o, V); if (o.fall < 0) return; const f = V.f, [X, , w] = mid(f), u = V.u; burst(b, ['leaf0'], o.fall, { n: 20, at: [X, f.d + 0.4 * u, 0.3], box: [w * 1.05, 0.8 * u, 0.1], v: [0.2, 1.2], size: [0.06 * u, 0.13 * u], mat: 'leaf', c: (i) => (i % 2 ? [0.3, 0.66, 0.1] : [0.42, 0.8, 0.14]), grav: 1.1, drag: 2, life: 1.6, seed: 19, spin: 3 });
 };
 /** 黑剑：小卡牌的边上缺了一小块，那一块飘在旁边，过一会儿自己扣回去。大卡面：一左一右两个小虫洞，这边吸进去，那边吐出来 */
 const rift: Idle = (b, _x, o, V) => {

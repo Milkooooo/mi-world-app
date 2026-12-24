@@ -6,7 +6,6 @@ import { sigOf, type Sig } from '../sig';
 import { braid, coilAt, whip } from './act-bolt';
 import { dirt, faced, saw } from './act-earth';
 import { flower, levelled, wall } from './act-fire';
-import { leaf, vine } from './act-grass';
 import { cluster, rime } from './act-ice';
 import { hurl, twang, type Rope } from './lash';
 import { norm, point, run, rush, swish, upon, type Key, type Pose } from './move';
@@ -20,6 +19,7 @@ import type { Cast } from './direct';
 import { clamp, hump, seg, type Line, type Scene, type Solid, type V3 } from './scene';
 import { along, burst, go, gun, hero, lerp, shafts } from './stage';
 import { crown, drop, tube } from './water';
+import { thicket } from './vines';
 
 export type IdleIn = { k: number; /** 长出来几成 */ g: number; /** 被戳了一下，过了几秒（没有就是 -1） */ hit: number; /** 前头那张卡（像素）：中心、宽高 */ card?: number[]; /** 卡面里头那一层（不写就是卡后头、卡外头） */ face?: boolean; /** 手里的卡往右歪了多少（弧度）、拎起来多高、使劲晃过之后几秒（没有就是 -1） */ lean: number; up: number; fall: number };
 export type Idle = (b: Scene, x: Cast, o: IdleIn, V: View) => void;
@@ -157,15 +157,11 @@ const vacuum: Idle = (b, x, o, V) => {
 };
 /** 草：镰刀靠着，一根藤顺着边往上攀，每翻开 TA 一次就多一片叶子；叶子满了开花 */
 const overgrow: Idle = (b, x, o, V) => {
-  const { k, g, hit: h } = o, t = b.t, out_ = V.as === 'card', m = out_ ? -0.05 : 0.07, f = V.as === 'wide' ? { ...V.f, l: V.f.r - 3.4 } : V.f, W = f.r - f.l - 2 * m, H = f.t - f.d - 2 * m, th = by(V, 0.055, 0.04, 0.045, 0.042 * V.u); b.A = [0.4, 0.85, 0.3]; b.W = [0.92, 1, 0.76]; b.key = [1.1, 1.12, 0.92]; b.edge = [0.5, 0.9, 0.4]; b.sun = [-0.5, 0.85, 0.7];
+  const { k, hit: h } = o, { q } = V, u = V.as === 'card' ? V.u : 1; b.A = [0.4, 0.85, 0.3]; b.W = [0.92, 1, 0.76]; b.key = [1.24, 1.20, 1.0]; b.edge = [0.5, 0.9, 0.4]; b.sun = [-0.5, 0.72, 0.8];
   hold(b, x, 'scythe', V, o, { lean: by(V, 0.34, 0.42, 0.40, 0.36), back: by(V, 0.10, 0.12, 0.16, 0.25) });
-  // 两根藤：一根从左下角往上、再顺着顶边走；一根从右下角往上
-  const step = by(V, 0.24, 0.2, 0.2, 0.17 * V.u), P = (id: number, s: number): V3 => { const w = 0.045 * Math.sin(s * 5.5 + id * 2) + 0.012 * Math.sin(t * 0.9 + s * 2), R = 0.16; let X: number, Y: number; if (V.as === 'wide') { X = f.r + 0.1 - s; Y = (id ? f.t - m : f.d + m) + (id ? -1 : 1) * w; return [X, Y, 0.05]; } if (s < H - R) { X = m + w; Y = f.d + m + s; } else { const u = s - (H - R); if (u < R * 1.57) { const a = u / R; X = m + R - Math.cos(a) * R + w * 0.6; Y = f.t - m - R + Math.sin(a) * R; } else { X = m + R + (u - R * 1.57); Y = f.t - m + w; } } return [id ? f.r - X : f.l + X, Y, 0.05]; };
-  const many = 6 + (x.leaf || 0), S: Solid[] = [], shake = h >= 0 ? Math.sin(h * 16) * Math.exp(-h * 3.5) : 0; for (let id = 0; id < 2; id++) { const far = V.as === 'wide' ? 3.1 : id ? H * 0.72 : H + W * 0.72, max = Math.floor(far / step), n = Math.min(max, Math.ceil(many * (id ? 0.6 : 1))), len = Math.min(far, (n + 1.6) * step) * out(g); if (len < 0.1) continue; const M = Math.max(10, Math.round(len * 11)), Q = Array.from({ length: M + 1 }, (_, i) => P(id, (i / M) * len)); vine(b, Q, (u) => th * (1 - 0.72 * u), { k, seed: id, young: 0.35, lit: 1.05 }); vine(b, Q.map((p, i): V3 => { const a = i * 0.95 + id; return [p[0] + Math.cos(a) * th * 1.1, p[1] + Math.sin(a) * th * 0.7, p[2] + 0.04]; }), (u) => th * 0.34 * (1 - u ** 4), { k, seed: id + 5, young: 0.9 });
-    for (let i = 0; i < n; i++) { const s = 0.1 + i * step; if (s > len) break; const a = P(id, s), c = P(id, s + 0.05), d = Math.atan2(c[1] - a[1], c[0] - a[0]), sd = i % 2 ? 1 : -1, e = back(clamp((len - s) * 4)); S.push(leaf(b, i + id * 30, a, d + sd * (0.95 + 0.14 * Math.sin(t * 1.3 + i) + 0.3 * shake), step * (0.72 + 0.35 * b.r(i + id * 30, 107)), e, { k })); }
-    const more = Math.min(4, Math.floor(Math.max(0, many * (id ? 0.6 : 1) - max) / 2) + (id ? 0 : 1)); for (let i = 0; i < more; i++) { const p = P(id, len * (0.94 - 0.24 * i)), e = back(clamp(g * 1.6 - 0.6)); S.push({ id: 'flower', at: [p[0], p[1], 0.12], size: step * (0.62 + 0.1 * Math.sin(t + i)) * e, rot: [0.25 * Math.sin(t * 0.9 + i), 0.25 * Math.cos(t * 0.8 + i), i * 1.7], mat: 'petal', c: i % 2 ? [1, 0.74, 0.84] : [1, 0.96, 0.86], k, seed: i }); } }
-  b.solids(S, { shadow: [0.03, -0.05, 0.4], spin: 0.3 * Math.sin(t * 0.4) }); if (h >= 0) burst(b, ['leaf0', 'leaf1', 'leaf2'], h, { n: N(b, 16), at: [V.at[0], V.at[1] + 0.2, 0.3], box: [0.5, 0.5, 0.1], v: [0.4, 2], size: [0.05, 0.13], mat: 'leaf', c: (i) => (i % 2 ? [0.3, 0.66, 0.1] : [0.42, 0.8, 0.14]), grav: 1.2, drag: 2, life: 1.3, seed: 9, spin: 3 });
-  b.bits({ n: N(b, 26), way: 'fall', at: [(V.q.l + V.q.r) / 2, 0, 0.2], box: [(V.q.r - V.q.l) / 2, (V.q.t - V.q.d) / 2, 0.3], dir: [0.1, 1, 0], v: [0.03, 0.12], size: [0.007, 0.02], br: 1.0 * k, tw: 0.9, c: [[0.95, 1, 0.7], [0.6, 0.95, 0.4], [0.4, 0.8, 0.3]] });
+  if (!V.face) thicket(b, x, o, V);
+  if (h >= 0) burst(b, ['leaf0'], h, { n: N(b, 14), at: [V.at[0], V.at[1] + 0.2, 0.3], box: [0.5, 0.5, 0.1], v: [0.4, 2], size: [0.05 * u, 0.13 * u], mat: 'leaf', c: (i) => (i % 2 ? [0.3, 0.66, 0.1] : [0.42, 0.8, 0.14]), grav: 1.2, drag: 2, life: 1.3, seed: 9, spin: 3 });
+  b.bits({ n: N(b, 20), way: 'fall', at: [(q.l + q.r) / 2, 0, 0.2], box: [(q.r - q.l) / 2, (q.t - q.d) / 2, 0.3], dir: [0.1, 1, 0], v: [0.03, 0.12], size: [0.006, 0.016], br: 0.8 * k, tw: 0.9, c: [[0.95, 1, 0.7], [0.6, 0.95, 0.4], [0.4, 0.8, 0.3]] });
 };
 /** 黑剑：剑悬着，身边隔一会儿被划开一道小口，里头是黑的，两边一线冷光，又慢慢合上 */
 const rift: Idle = (b, x, o, V) => {

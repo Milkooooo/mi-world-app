@@ -3,13 +3,16 @@ import { io, TAU } from '../kit';
 import type { ModelOpt, Part } from './lab';
 import { clamp, mixC, mulM, seg, turn, type PropOpt, type Scene, type Solid, type V3 } from './scene';
 import { LINK, MUZZLE } from './smith';
+import { Grove, type GroveOpt } from './flora';
+import { twine } from './vines';
 
 /** 照参考图打好的那几件（见 smith.ts）。比原先放大多少：杆子、身子加长了的，尖还留在原来的地方，多出来的往柄那头长 */
 const FORGED: Record<string, number> = { mace: 1.3, sword: 1, trident: 1.26, kunai: 1, disc: 1, bow: 1, scythe: 1.06 };
-export type HeroOpt = { at?: V3; m?: Float32Array; /** 半高 */ size?: number; ghosts?: { m: Float32Array; at?: V3; k: number; size?: number }[]; out?: number; layer?: PropOpt['layer']; floor?: boolean; /** 跟它挂在一起的零件（链子），前后遮挡才对得上 */ also?: Part[] } & Omit<ModelOpt, 'ghosts'>;
+export type HeroOpt = { at?: V3; m?: Float32Array; /** 半高 */ size?: number; ghosts?: { m: Float32Array; at?: V3; k: number; size?: number }[]; out?: number; layer?: PropOpt['layer']; floor?: boolean; /** 跟它挂在一起的零件（链子），前后遮挡才对得上 */ also?: Part[]; /** 缠在它身上的藤 */ grove?: Grove; bush?: GroveOpt } & Omit<ModelOpt, 'ghosts'>;
 /** 主角登场：真的有棱有刃、转得过去的那把兵器 */
 export function hero(b: Scene, _x: unknown, kind: string, o: HeroOpt = {}) {
   const g = FORGED[kind] ?? 1, { at = [0, 0, 0], m = turn(0, 0, 0), size = 1.6, ghosts, out: showing, also = [], ...rest } = o, put = (M: Float32Array, p: V3, z: number): Part => ({ id: kind, m: M, at: along(M, p, -(g - 1) * z), size: z * g, out: showing });
+  if (kind === 'scythe') rest.grove = twine(rest.grove || new Grove(), b, m, along(m, at, -(g - 1) * size), size * g);
   return b.model([put(m, at, size), ...also], { ...rest, halo: (rest.halo ?? 0) * 0.6, ghosts: ghosts?.map((q) => ({ parts: [put(q.m, q.at || at, q.size ?? size)], k: q.k })) });
 }
 /** 顺着一条路挂一串链子：一环横、一环竖地扣着。z 是一环的大小（跟着兵器走），太长就把环放大一点，免得挂太多 */

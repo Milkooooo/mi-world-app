@@ -1,7 +1,8 @@
 // 草的余韵：藤蔓没退干净，顺着页面两边往上爬，搭到卡片上，绕着框角长。手指拨过去叶子会抖；点花苞，它就开；
 // 划得够快就把藤割断，断下来的掉下去，过一会儿自己再长。按住一处不动，那儿会冒出一棵小苗来。每翻开一次档案，叶子多一片。
 import { back, io, out, seg, TAU } from '../kit';
-import { leaf, vine } from './act-grass';
+import { leaf } from './act-grass';
+import { Grove, scatter } from './flora';
 import { clamp, type Scene, type Solid, type V3 } from './scene';
 import { cross, len, props, type Hot, type Toy, type World } from './stay';
 import type { Box } from './page';
@@ -63,16 +64,16 @@ export function grassToy(): Toy {
       for (const f of F) f.t += dt; F = F.filter((f) => f.t < 1.5); for (const q of puff) q.t += dt; puff = puff.filter((q) => q.t < 1);
     },
     draw(b, w) {
-      b.key = [1.15, 1.12, 0.9]; b.edge = [0.5, 1, 0.36]; b.sun = [-0.5, 0.95, 0.55]; b.A = [0.42, 1, 0.3]; const S: Solid[] = [], U: Solid[] = [], sway = (l: Leaf) => l.bend + 0.05 * Math.sin(b.t * 1.4 + l.i);
-      const one = (l: Leaf, x: number, y: number, an: number, e: number, ro = 0) => { const s = leaf(b, l.i, b.on(x, y, 0.04), an + l.side * l.an + sway(l) + ro, len(b, l.z), e); s.rot![0] += l.bend * 0.4; S.push(s); };
+      b.key = [1.15, 1.12, 0.9]; b.edge = [0.5, 1, 0.36]; b.sun = [-0.5, 0.95, 0.55]; b.A = [0.42, 1, 0.3]; const G = new Grove(), S: Solid[] = [], sway = (l: Leaf) => l.bend + 0.05 * Math.sin(b.t * 1.4 + l.i);
+      const one = (l: Leaf, x: number, y: number, an: number, e: number, ro = 0, big = 1) => { const s = leaf(b, l.i, b.on(x, y, 0.05), an + l.side * l.an + sway(l) + ro, len(b, l.z) * big, e); s.bend = (s.bend ?? 0.5) + l.bend * 0.5; s.rot![0] += l.bend * 0.4; S.push(s); };
       for (const v of V) {
         if (w.age < v.born || v.g < 0.01) continue; const m = v.g * (v.P.length - 1), n = Math.floor(m), Q = v.P.slice(0, n + 1), [ex, ey] = on(v.P, v.g); if (m - n > 0.05) Q.push([ex, ey]); if (Q.length < 2) continue;
-        const wide = len(b, v.w) * (0.62 + 0.38 * io(seg(v.g, 0.3, 1))); vine(b, Q.map((p) => b.on(p[0], p[1], 0.03)), (f) => wide * (1 - 0.62 * f * v.g) * Math.min(1, (1 - f) * 9 + 0.18), { seed: v.seed, young: v.young, lit: 1.1 });
-        for (const l of v.L) { const e = back(seg(v.g * v.long, l.f * v.long, l.f * v.long + 34)); if (e > 0.02 && v.g >= l.f) { const [x, y, an] = on(v.P, l.f); one(l, x, y, an, Math.min(1.15, e)); } }
-        for (const u of v.B) if (u.f <= v.g) { const [x, y] = head(v, u), e = out(seg(v.g * v.long, u.f * v.long, u.f * v.long + 40)) || +(v.g >= 1), o = back(seg(u.open, 0, 0.55)), z = len(b, u.z) * e * (0.42 + 0.72 * o), warm: V3 = u.hue > 0.5 ? [1, 0.93, 0.8] : [1, 0.72, 0.78]; U.push({ id: 'flower', at: b.on(x, y, 0.07), size: z, rot: [-0.9 + 0.75 * o, 0.25 * Math.sin(b.t + u.id), u.id + 0.1 * Math.sin(b.t * 0.7)], mat: 'petal', c: warm, p: 0.9 }); if (!u.open) S.push(leaf(b, u.id, b.on(x, y + 3, 0.09), Math.PI / 2 + 0.35, len(b, 7), e), leaf(b, u.id + 1, b.on(x, y + 3, 0.09), Math.PI / 2 - 0.4, len(b, 7), e)); }
+        const wide = len(b, v.w) * (0.62 + 0.38 * io(seg(v.g, 0.3, 1))); G.vine(Q.map((p, i) => b.on(p[0], p[1], 0.035 + 0.018 * Math.sin(i * 0.55 + v.seed))), (f) => wide * 0.78 * (1 - 0.72 * f * v.g) * Math.min(1, (1 - f) * 9 + 0.18), { seed: v.seed, young: [v.young * 0.5, 0.35 + 0.6 * v.g], sides: 7 });
+        for (const l of v.L) { const e = back(seg(v.g * v.long, l.f * v.long, l.f * v.long + 34)); if (e > 0.02 && v.g >= l.f) { const [x, y, an] = on(v.P, l.f); one(l, x, y, an, Math.min(1.15, e), 0, 1.5 - 0.8 * l.f); } }
+        for (const u of v.B) if (u.f <= v.g) { const [x, y] = head(v, u), e = out(seg(v.g * v.long, u.f * v.long, u.f * v.long + 40)) || +(v.g >= 1), o = back(seg(u.open, 0, 0.55)), z = len(b, u.z) * e * (0.66 + 0.48 * o), warm: V3 = u.hue > 0.5 ? [0.96, 0.90, 0.78] : [0.95, 0.62, 0.70]; G.flower(b.on(x, y, 0.08), [0.25 * Math.sin(b.t + u.id), 0.75 - 0.5 * o, 0.45 + 0.5 * o], z * 1.15, clamp(o) * 0.94, warm, u.id + 0.1 * Math.sin(b.t * 0.7), u.id); if (!u.open) S.push(leaf(b, u.id, b.on(x, y + 3, 0.09), Math.PI / 2 + 0.35, len(b, 7), e), leaf(b, u.id + 1, b.on(x, y + 3, 0.09), Math.PI / 2 - 0.4, len(b, 7), e)); }
       }
-      for (const f of F) { const m = f.P[f.P.length >> 1], c = Math.cos(f.vr * f.t), s = Math.sin(f.vr * f.t), dy = 60 * f.t + 760 * f.t * f.t, mv = (p: Pt): Pt => [m[0] + (p[0] - m[0]) * c - (p[1] - m[1]) * s + f.vx * f.t, m[1] + (p[0] - m[0]) * s + (p[1] - m[1]) * c + dy], Q = f.P.map(mv); vine(b, Q.map((p) => b.on(p[0], p[1], 0.1)), () => len(b, f.w) * 0.6, { seed: f.seed, young: f.young, k: 1 - seg(f.t, 1.1, 1.5) }); for (const l of f.L) { const g = (l.f * f.n - f.f0) / Math.max(1, f.P.length - 1); if (g < 0 || g > 1) continue; const [x, y, an] = on(Q, g); one(l, x, y, an, 1, Math.sin(f.t * 9 + l.i) * 0.5); } }
-      b.solids(S, { shadow: [0.018, -0.03, 0.42] }).solids(U, { shadow: [0.018, -0.03, 0.4], key: [1.4, 1.3, 1.2] });
+      for (const f of F) { const m = f.P[f.P.length >> 1], c = Math.cos(f.vr * f.t), s = Math.sin(f.vr * f.t), dy = 60 * f.t + 760 * f.t * f.t, mv = (p: Pt): Pt => [m[0] + (p[0] - m[0]) * c - (p[1] - m[1]) * s + f.vx * f.t, m[1] + (p[0] - m[0]) * s + (p[1] - m[1]) * c + dy], Q = f.P.map(mv); G.vine(Q.map((p) => b.on(p[0], p[1], 0.12)), () => len(b, f.w) * 0.46 * (1 - seg(f.t, 1.1, 1.5)), { seed: f.seed, young: [f.young, 0.9], sides: 6 }); for (const l of f.L) { const g = (l.f * f.n - f.f0) / Math.max(1, f.P.length - 1); if (g < 0 || g > 1) continue; const [x, y, an] = on(Q, g); one(l, x, y, an, 1, Math.sin(f.t * 9 + l.i) * 0.5); } }
+      b.grove(scatter(G, S), { wall: 0, dark: 0.55 });
       for (const q of puff) b.bits({ n: 34, fixed: true, age: q.t, life: 1, at: b.on(q.x, q.y, 0.15), dir: [0, 1, 0.2], cone: 1.2, v: [0.2, 1.3], drag: 2.6, grav: 0.9, size: [0.006, 0.018], br: 1.7, c: [[0.95, 1, 0.75], [0.6, 1, 0.3], [1, 0.8, 0.6]], seed: q.x }); void TAU;
     },
     wet: () => V.flatMap((v) => v.P.filter((_, i) => i % 9 === 4 && i < v.g * v.P.length).map((q): [number, number, number] => [q[0], q[1], 26])),

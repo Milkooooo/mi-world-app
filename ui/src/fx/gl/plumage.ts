@@ -19,7 +19,7 @@ const SHUT: V3[] = [[0.06, -0.02, -0.06], [0.17, 0.20, -0.20], [0.21, 0.52, -0.1
 /** 过四个关节的弯骨头 */
 const bone = (J: V3[], u: number): V3 => { const x = clamp(u) * 3, i = Math.min(2, Math.floor(x)), f = x - i, P = (n: number) => J[clamp(n, 0, 3) | 0], a = P(i - 1), b = P(i), c = P(i + 1), d = P(i + 2); return [0, 1, 2].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * f + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * f * f + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * f * f * f)) as V3; };
 export function wings(b: Scene, o: WingOpt) {
-  if (o.open <= 0.01 || (o.k ?? 1) <= 0.01) return; const { t } = b, z = o.size, lift = o.lift ?? 0, curl = o.curl ?? 0.35, lit = o.lit ?? 1, W = DRESS[o.who || 'light'], L: Solid[][] = [[], [], [], []], wide = (o.who || 'light') === 'light', /* 一身羽是宽的、圆头的，根数少；另一身窄而尖，根数多 */ N = wide ? [13, 12, 11, 9] : [17, 15, 13, 11], long = wide ? [0.66, 0.27, 0.20, 0.13] : [0.62, 0.30, 0.19, 0.12];
+  if (o.open <= 0.01 || (o.k ?? 1) <= 0.01) return; const { t } = b, z = o.size, lift = o.lift ?? 0, curl = o.curl ?? 0.35, lit = o.lit ?? 1, W = DRESS[o.who || 'light'], L: Solid[] = [], wide = (o.who || 'light') === 'light', /* 一身羽是宽的、圆头的，根数少；另一身窄而尖，根数多 */ N = wide ? [13, 12, 11, 9] : [17, 15, 13, 11], long = wide ? [0.66, 0.27, 0.20, 0.13] : [0.62, 0.30, 0.19, 0.12];
   for (const sg of o.side ? [o.side] : [-1, 1]) {
     // 骨头：先从收着到张开，再整个绕着肩膀往上举、往前拢；越往外拢得越多，像真的翅膀一样是弯过来的
     const J = WIDE.map((w, i): V3 => { const e = back(clamp(o.open * 1.35 - 0.12 * i)), v = SHUT[i].map((s, k) => lerp(s, w[k], e)) as V3, a = lift * (0.42 + 0.10 * i) + 0.03 * Math.sin(t * 1.7 - i * 0.8), c = Math.cos(a), s = Math.sin(a), x = v[0] * c - v[1] * s * 0.35, y = v[1] * c + v[0] * s, r = curl * (0.12 + 0.44 * i) * clamp(o.open * 1.2), cr = Math.cos(r), sr = Math.sin(r); return [x * cr - v[2] * sr * 0.3, y, v[2] + x * sr]; });
@@ -28,10 +28,11 @@ export function wings(b: Scene, o: WingOpt) {
       // 每根朝哪儿：贴着身子的朝下，越往外越往旁边、往上扇开；拢的时候跟着往前
       const an = lerp(2.95, lerp(2.86, 0.86, u ** 1.15) - lift * (0.30 + 0.45 * u), q) + breath * 1.6 + r * 0.05, fwd = curl * (0.10 + 0.95 * u) * q + 0.10 * (1 - q), d = norm([sg * Math.sin(an), Math.cos(an), fwd]), s = z * long[l] * (l === 0 ? 0.52 + 0.60 * Math.sin((0.10 + 0.74 * u) * Math.PI) : 0.80 + 0.34 * Math.sin(u * 3)) * (0.40 + 0.60 * q) * 0.62, up = 0.035 * l + 0.012;
       const at: V3 = [o.at[0] + sg * P[0] * z + d[0] * s * 0.90, o.at[1] + (P[1] + up * 0.5) * z + d[1] * s * 0.90, o.at[2] + (P[2] + 0.022 * l + 0.10 * (Q[2] - P[2])) * z + d[2] * s * 0.90], g = (0.70 + 0.24 * u + 0.12 * r) * lit;
-      const far = near(b, at[2] + d[2] * s * 0.5, 0.60); L[l].push({ id: 'feather', at, size: s, q: quatOf(point(d, sg * ((wide ? 0.26 : 0.42) + 0.3 * r) * (1 - 0.4 * q) + r * 0.12)), mat: wide ? 'quill' : 'feather', c: mul(l ? W.cover : W.root, l ? 0.94 * lit + 0.10 * l : g), tip: l ? undefined : W.tip && mul(W.tip, g), /* 根上被覆羽盖住了，从盖不住的地方算起 */ p: (wide ? 0.20 : 0.26) + 0.05 * r, k: o.k, seed: i * 0.7 + l, dis: o.dis, blur: Math.min(7, (o.blur || 0) + 0.45 * far), flip: sg < 0 });
+      const far = near(b, at[2] + d[2] * s * 0.5, 0.60); L.push({ id: 'feather', blade: l === 0 ? 'quill' : l === 1 || (l === 2 && i % 2) ? 'vane' : 'covert', bend: (l ? 0.42 : 0.30) + 0.16 * r + 0.10 * curl, fold: -0.16 + 0.10 * r, at, size: s, q: quatOf(point(d, sg * ((wide ? 0.26 : 0.42) + 0.3 * r) * (1 - 0.4 * q) + r * 0.12)), mat: wide ? 'quill' : 'feather', c: mul(l ? W.cover : W.root, l ? 0.94 * lit + 0.10 * l : g), tip: l ? undefined : W.tip && mul(W.tip, g), /* 根上被覆羽盖住了，从盖不住的地方算起 */ p: (wide ? 0.20 : 0.26) + 0.05 * r, k: o.k, seed: i * 0.7 + l, dis: o.dis, blur: Math.min(7, (o.blur || 0) + 0.45 * far), flip: sg < 0 });
     }
   }
-  L.forEach((q, l) => b.solids(q.sort((m, n) => b.E(m.at)[2] - b.E(n.at)[2]), { sun: [0, 1.6, 2.6], shadow: o.shadow ?? [0.0, -0.035, l ? 0.5 : 0.25], edge: W.edge, key: W.key, layer: o.layer }));
+  // 一身羽毛一起画：长的在底下，短的一层层压上来，谁的影子落在谁身上都是真的
+  b.solids(L, { sun: [-0.7, 1.7, 2.3], shadow: o.shadow, edge: W.edge, key: W.key, layer: o.layer });
 }
 /** 往下飘的羽毛。深浅真的拉得开：近处的大、虚，远处的小 */
 export function plumes(b: Scene, n: number, s: number, o: { from: V3; wide: number; size: [number, number]; v?: number; k?: number; shadow?: V3; seed?: number; tone?: number; who?: Dress; /** 前后拉多开 */ deep?: number }) {

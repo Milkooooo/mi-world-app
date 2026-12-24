@@ -47,7 +47,7 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
 };
 const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
   const { World, toyFor, Lab, Scene, castScene, idleScene, castMs, CATALOG, SIGS, sigFor, blankPics, blankPlan } = window.fx, lab = new Lab(new OffscreenCanvas(8, 8), false), { gl } = lab, s = new Scene(), bad = new Map();
-  for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell']) lab.art(id); await lab.settle(); // 素材齐了再画
+  for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell', 'shop', 'leaf']) lab.art(id); await lab.settle(); // 素材齐了再画
   const H = lab.buf('main', 60, 132), a = new Float32Array(H.w * H.h * 4);
   let layers = 0, lit = 0; const pages = new Set();
   const read = (B, tag, was) => { gl.bindFramebuffer(gl.FRAMEBUFFER, B.fb); gl.readPixels(0, 0, H.w, H.h, gl.RGBA, gl.FLOAT, a); let n = 0; for (let i = 0; i < a.length; i++) { if (!(Math.abs(a[i]) < 1e4)) n++; else if (a[i] > 0.01) lit++; } layers++; if (n) { const k = `${tag}（${was}）`; bad.set(k, Math.max(bad.get(k) || 0, n)); } };
@@ -117,7 +117,7 @@ const draw = async ({ from, step, few, pairs = [], RUB = 0 }) => {
 };
 /** 最后那一道：特效叠到卡面上、铺到整屏上，带封面图、带卡边、带挖空，每种让字的方式都来一遍 */
 const last = async ({ pairs }) => {
-  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = []; for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell']) lab.art(id); await lab.settle();
+  const { SIGS, sigFor, blankPics, blankPlan, Lab, Scene, castScene, idleScene, castMs, matte } = window.fx, cv = new OffscreenCanvas(420, 420), lab = new Lab(cv, false), { gl } = lab, s = new Scene(), bad = []; for (const id of ['boom', 'fire', 'muzzle', 'slam', 'crown', 'carve', 'grain', 'studio', 'sky', 'swell', 'shop', 'leaf']) lab.art(id); await lab.settle();
   const g = new OffscreenCanvas(112, 160).getContext('2d'); g.fillStyle = '#7a86c8'; g.fillRect(0, 0, 112, 160); g.fillStyle = '#e8c9b0'; g.beginPath(); g.arc(56, 60, 26, 0, 7); g.fill(); g.fillStyle = '#33304a'; g.fillRect(20, 96, 72, 64);
   lab.givePic('p', matte(g.getImageData(0, 0, 112, 160)));
   let shots = 0, lit = 0;

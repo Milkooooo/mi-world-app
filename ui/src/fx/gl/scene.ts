@@ -11,6 +11,7 @@ import type { Buf, Lab, ModelOpt, Part, Real } from './lab';
 import { packPuffs, packSolids, PUFF_N, quat, SOLID_N, type Puff, type Solid } from './real';
 import { reel, type Reel } from './art';
 import { basin, Body, type Basin, type PoolIn } from './water';
+import { Grove, isSoft, scatter, type GroveOpt, type Sown } from './flora';
 import { packSlabs, packTufts, SLAB_N, TUFT_N, type Box, type Plan, type Slab, type Tuft } from './page';
 
 export type { Box, Plan, Puff, Slab, Solid, Tuft, V3 };
@@ -209,6 +210,8 @@ export class Scene {
   }
   /** 雕好的立体件。shadow：影子往哪儿偏、多深 */
   solids(L: Solid[], o: { k?: number; key?: V3; edge?: V3; sun?: V3; spin?: number; shadow?: V3; layer?: Layer; a?: V3 } = {}) {
+    // 叶子、花、羽毛是真的薄片，另外一套画法：虚实差不多的归成一堆，一堆画一回
+    if (L.some((s) => isSoft(s.mat))) { const F = L.filter((s) => isSoft(s.mat) && s.size > 0.001), B = (s: Solid) => ((s.blur ?? 0) < 0.8 ? 0 : (s.blur ?? 0) < 2.6 ? 1 : 2); for (const n of [2, 0, 1]) { const Q = F.filter((s) => B(s) === n); if (!Q.length) continue; const lo = Math.min(...Q.map((s) => s.at[2])); this.grove((G) => scatter(G, Q), { k: o.k, key: o.key, edge: o.edge, sun: o.sun && [o.sun[0], o.sun[1], o.sun[2]], layer: o.layer, wall: o.shadow && !n ? Math.min(0, lo - 0.05) : undefined, dark: o.shadow?.[2], blur: n ? Q.reduce((a, s) => a + s.blur!, 0) / Q.length : 0 }); } L = L.filter((s) => !isSoft(s.mat)); if (!L.length) return this; }
     const k = (o.k ?? 1) * this.k; L = L.filter((s) => (s.k ?? 1) > 0.004 && s.size > 0.001 && this.fro(s.at[2]) > 0.5); if (!L.length || k <= 0.004) return this;
     this.need.add('solid').add('art:carve'); const d = this.swing(packSolids(L), SOLID_N, 0, 'quat', 4) as Float32Array<ArrayBuffer>, { cam, cx, cy, h, R, t, A, W, key, edge, sun, amb } = this;
     this[o.layer || 'main'].push((lab, s, b) => {
@@ -294,12 +297,18 @@ export class Scene {
     });
     return this;
   }
+  /** 真的藤、叶子、花、羽毛：f 往里添。at：兵器在多深，比它远的先画、比它近的后画（不写就一回画完）。z：只要这一段深浅 */
+  grove(f: Grove | ((G: Grove) => void), o: GroveOpt & { k?: number; at?: number; z?: [number, number]; layer?: Layer; back?: Layer } = {}) {
+    const k = (o.k ?? 1) * this.k; if (k <= 0.01) return this; let G: Grove; if (typeof f === 'function') f((G = new Grove())); else G = f; if (G.empty) return this; const sc = this.sown(), near = this.slab ?? -60, z = o.z || [-60, 60];
+    const go = (a: number, c: number, l: Layer, wall?: number) => { if (a < c) this[l].push((lab, s, b) => lab.grove(sc, G, { ...o, wall, k, near, z: [a, c] }, s, b)); }; if (o.at === undefined) go(z[0], z[1], o.layer || 'main', o.wall); else { go(z[0], Math.min(z[1], o.at), o.back || 'back', o.wall); go(Math.max(z[0], o.at), z[1], o.layer || 'over'); } return this;
+  }
+  private sown(): Sown { this.need.add('leaf').add('stem').add('wall').add('meld').add('art:leaf').add('art:sky'); this.furry = true; const { cam, cx, cy, h, R, t, A, W, key, edge, amb, sun, eye, full } = this; return { cam, cx, cy, h, R, t, A, W, key, edge, amb, sun, eye, full }; }
   /** 立体的兵器：几件一起画，自己分前后 */
-  model(L: Part[], o0: ModelOpt & { layer?: Layer; /** 扎进页面里：页面后头的那截不画 */ floor?: boolean } = {}) {
+  model(L: Part[], o0: ModelOpt & { layer?: Layer; /** 扎进页面里：页面后头的那截不画 */ floor?: boolean; /** 缠在兵器上的藤和叶子：跟它一起画，谁挡谁都是真的 */ grove?: Grove; bush?: GroveOpt } = {}) {
     let o = o0; if (o0.floor || this.slab !== null) { const m = this.M(), n: V3 = [m[6], m[7], m[8]], q = this.E([0, 0, o0.floor ? Math.max(0, this.slab ?? 0) : this.slab!]); o = { ...o0, ...(this.slab !== null ? { halo: 0 } : {}), ground: [...n, n[0] * q[0] + n[1] * q[1] + n[2] * q[2]] }; }
     const k = (o.k ?? 1) * this.k; if (!L.length || k <= 0.01) return this;
     this.need.add('steel').add('meld').add('art:shop'); for (const p of L) this.need.add('mesh:' + p.id);
-    const { cam, cx, cy, h, R, t, A, W, key, edge, amb } = this, via = (P: Part[]) => (this.eye ? P.map((q) => ({ ...q, m: this.M(q.m), at: this.E(q.at) })) : P), P = via(L), O = this.eye && o.ghosts ? { ...o, ghosts: o.ghosts.map((g) => ({ ...g, parts: via(g.parts) })) } : o; this[o.layer || 'main'].push((lab, s, b) => lab.steel({ cam, cx, cy, h, R, t, A, W, key, edge, amb }, P, O, k, s, b)); return this;
+    const { cam, cx, cy, h, R, t, A, W, key, edge, amb } = this, via = (P: Part[]) => (this.eye ? P.map((q) => ({ ...q, m: this.M(q.m), at: this.E(q.at) })) : P), P = via(L), bush = o0.grove && !o0.grove.empty ? { sc: this.sown(), G: o0.grove, o: { dis: o0.dis, key: o0.key, edge: o0.edge, ...o0.bush, k, near: this.slab ?? -60, z: [-60, 60] as [number, number] } } : undefined, O = this.eye && o.ghosts ? { ...o, ghosts: o.ghosts.map((g) => ({ ...g, parts: via(g.parts) })) } : o; this[o.layer || 'main'].push((lab, s, b) => lab.steel({ cam, cx, cy, h, R, t, A, W, key, edge, amb }, P, O, k, s, b, bush)); return this;
   }
   /** 一只手。返回关节的位置，好让牌跟着指尖走 */
   hand(o: HandOpt) {
