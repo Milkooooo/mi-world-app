@@ -31,7 +31,7 @@ export class Grove {
   L: Spray[] = []; v = new Float32Array(4096 * STEM_N); nv = 0; ix = new Uint32Array(16384); ni = 0; lo: V3 = [1e9, 1e9, 1e9]; hi: V3 = [-1e9, -1e9, -1e9];
   get empty() { return !this.L.length && !this.ni; }
   private grow(p: V3, r: number) { for (let i = 0; i < 3; i++) { if (p[i] - r < this.lo[i]) this.lo[i] = p[i] - r; if (p[i] + r > this.hi[i]) this.hi[i] = p[i] + r; } }
-  leaf(s: Spray) { if (s.size > 0.002) { this.L.push(s); this.grow([s.at[0] + s.d[0] * s.size * 0.5, s.at[1] + s.d[1] * s.size * 0.5, s.at[2] + s.d[2] * s.size * 0.5], s.size * 0.72); } return this; }
+  leaf(s: Spray) { if (s.size > 0.002) { if (s.seed === undefined) s.seed = this.L.length * 0.37; /* 后面会按远近重排，花纹得先认好人 */ this.L.push(s); this.grow([s.at[0] + s.d[0] * s.size * 0.5, s.at[1] + s.d[1] * s.size * 0.5, s.at[2] + s.d[2] * s.size * 0.5], s.size * 0.72); } return this; }
   /** 一根茎。r：从头到尾多粗 */
   stem(P: V3[], r: (f: number) => number, o: StemOpt = {}) {
     const n = P.length, m = o.sides ?? 7; if (n < 2) return this; const base = this.nv, need = (this.nv + n * (m + 1)) * STEM_N; if (need > this.v.length) { const b = new Float32Array(Math.max(need, this.v.length * 2)); b.set(this.v); this.v = b; } const more = this.ni + (n - 1) * m * 6; if (more > this.ix.length) { const b = new Uint32Array(Math.max(more, this.ix.length * 2)); b.set(this.ix); this.ix = b; }
