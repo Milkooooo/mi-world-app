@@ -29,7 +29,7 @@
 .egg { flex: none; overflow: visible; }
 .egg-in { fill: none; stroke: var(--m); stroke-width: 1.4; stroke-dasharray: 2.6 2.4; opacity: .62; }
 .egg[data-on] .egg-in { fill: hsl(var(--h) var(--s) 74%); stroke: hsl(var(--h) var(--s) 58%); stroke-dasharray: none; opacity: 1; }
-:root[data-theme="light"] .egg[data-on] .egg-in { fill: hsl(var(--h) var(--s) 70%); stroke: hsl(var(--h) var(--s) 42%); }
+:root:not([data-mi-theme="night"]) .egg[data-on] .egg-in { fill: hsl(var(--h) var(--s) 70%); stroke: hsl(var(--h) var(--s) 42%); }
 .egg-crack { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 :root[data-mi-motion="full"] .eggs-row:active .egg { animation: egg-wob .5s ease calc(var(--i) * 50ms); }
 @keyframes egg-wob { 25% { rotate: -14deg; } 60% { rotate: 11deg; } 100% { rotate: 0deg; } }
@@ -43,3 +43,15 @@
 .egg-again { flex: none; display: flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 12px; border: 1px solid var(--l); border-radius: 999px; background: none; color: inherit; font: inherit; font-size: 12.5px; }
 :root[data-mi-motion="full"] .eggs li { animation: egg-in .36s cubic-bezier(.2, 1.2, .4, 1) calc(var(--i) * 55ms) both; }
 @keyframes egg-in { from { opacity: 0; transform: translateY(-8px) scale(.97); } }
+
+/* ---------- 各人的脾气 ---------- */
+.mn { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; pointer-events: none; }
+.mn.on-glass { position: sticky; left: auto; }
+.mn.on-glass > * { translate: calc(-1 * var(--pl)) calc(-1 * var(--pt)); }
+dialog.record[data-manner] { overscroll-behavior-y: none; }
+dialog.record[data-pulling] .record-body { will-change: translate; }
+/* 阅读进度那根细线、小标题，都换成这个人的颜色 */
+dialog.record[data-manner] { --mn: hsl(var(--mn-h) var(--mn-s) 42%); }
+:root[data-mi-theme="night"] dialog.record[data-manner] { --mn: hsl(var(--mn-h) var(--mn-s) 76%); }
+dialog.record[data-manner] .grab::after { background: linear-gradient(90deg, color-mix(in srgb, var(--mn) 40%, transparent), var(--mn)); }
+.mn-frost { position: absolute; inset: 0; background: radial-gradient(120% 60% at 0 0, #f3fbffd9, transparent 62%), radial-gradient(110% 70% at 100% 100%, #e2f4ffe0, transparent 64%), linear-gradient(165deg, #bfe3f8a6, #eaf7ffcc 46%, #9fcfec99); backdrop-filter: blur(2.5px) saturate(.6); -webkit-backdrop-filter: blur(2.5px) saturate(.6); box-shadow: inset 0 0 0 1.5px #ffffffb8, inset 0 0 60px #ffffffa8; }

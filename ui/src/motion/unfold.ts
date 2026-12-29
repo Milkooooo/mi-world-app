@@ -3,6 +3,7 @@
 // 会动的只有 transform 和透明度（显卡自己转，主线程正忙着排版也不会卡），外加档案面板上的一道裁边。
 import { flushSync } from 'react-dom';
 import { burst } from './burst';
+import { leaveBy } from '../fx/manner';
 import { markBusy } from './busy';
 import { finalRect, layer } from './flight';
 import { buzz } from './haptic';
@@ -194,7 +195,7 @@ export function turnPage(d: HTMLDialogElement, dir: Side, go: () => void, from =
   // 屏幕外面的不用抄，轻一点
   const src = d.querySelector('.record-body')?.children, dst = copy.querySelector('.record-body')?.children;
   if (src && dst) for (let i = src.length - 1; i >= 0; i--) if (src[i].getBoundingClientRect().top > innerHeight) dst[i]?.remove();
-  copy.querySelectorAll('.toast, input[type="file"]').forEach((x) => x.remove());
+  copy.querySelectorAll('.toast, .mn, input[type="file"]').forEach((x) => x.remove());
   copy.querySelectorAll('img').forEach((x) => { x.decoding = 'sync'; });
   copy.removeAttribute('data-enter');
   copy.removeAttribute('aria-label');
@@ -203,14 +204,14 @@ export function turnPage(d: HTMLDialogElement, dir: Side, go: () => void, from =
   page.style.transformOrigin = dir > 0 ? '0 50%' : '100% 50%';
   box.append(dim, page);
   copy.scrollTop = d.scrollTop;
-  const turn = (a: number) => `rotateY(${-dir * a}deg)`;
-  page.animate([{ transform: turn(from), easing: 'cubic-bezier(.45, 0, .7, .5)' }, { transform: turn(Math.max(from, 20)), offset: 0.22, easing: 'cubic-bezier(.3, .4, .35, 1)' }, { transform: turn(104) }], { duration: TURN, fill: 'both' });
-  shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TURN * 0.8, fill: 'both' });
-  dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: TURN, easing: 'ease-in', fill: 'both' });
+  const turn = (a: number) => `rotateY(${-dir * a}deg)`, own = leaveBy(d, box, page, R, dir, from), ms = own || TURN;
+  if (!own) page.animate([{ transform: turn(from), easing: 'cubic-bezier(.45, 0, .7, .5)' }, { transform: turn(Math.max(from, 20)), offset: 0.22, easing: 'cubic-bezier(.3, .4, .35, 1)' }, { transform: turn(104) }], { duration: TURN, fill: 'both' });
+  if (!own) shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TURN * 0.8, fill: 'both' });
+  dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'both' });
   // 先让这一页动起来，再去排新的一页
   frames(2, () => { d.dataset.enter = 'turn'; flushSync(go); d.scrollTop = 0; });
   const over = () => box.remove();
-  setTimeout(over, TURN + 60);
+  setTimeout(over, ms + 60);
 }
 
 /** 左右两边冒出来的小牌子：上一份 / 下一份是谁 */

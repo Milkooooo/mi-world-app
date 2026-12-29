@@ -27,7 +27,9 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
+import { closeBy } from '../fx/manner';
 import { Eggs } from './Eggs';
+import { Manner } from './Manner';
 import { Entrance, PosterTouch, Skills } from './Skills';
 
 export function RecordHost() {
@@ -67,7 +69,7 @@ export function RecordHost() {
     if (d && to && t) turnPage(d, dir, () => turnRecord(t, to.id), from);
   }, [turnRecord]);
   const onReady = useCallback((d: HTMLDialogElement, calm: () => void) => pageable(d, () => ({ calm, turn, near: (dir): Page | null => (dir > 0 ? pages.current?.next : pages.current?.prev) || null })), [turn]);
-  const exit = useCallback((d: HTMLDialogElement, dragged: boolean) => foldBack(d, seen.current[0], dragged), []);
+  const exit = useCallback((d: HTMLDialogElement, dragged: boolean) => foldBack(d, seen.current[0], dragged) || closeBy(d, dragged), []);
   const opened = records.length === 1;
   useEffect(() => { const d = body.current?.closest('dialog'); return opened && d ? peek(d, pages.current?.next || null) : undefined; }, [opened]);
 
@@ -112,6 +114,7 @@ export function RecordHost() {
       <div ref={body} className="record-body" key={top ? top.table + top.id : 'none'}>
         {top && !row && <p className="muted">这条档案在本机找不到了，可能已被删除或还没同步。</p>}
         {top && row && postered(top.table) && <Skills table={top.table as 'characters' | 'worlds'} id={top.id} />}
+        {top && row && postered(top.table) && <Manner key={'mn' + top.id} table={top.table} id={top.id} />}
         {top && row && postered(top.table) && <Eggs key={'egg' + top.id} table={top.table} id={top.id} />}
         {waiting.length > 0 && (
           <button className="waiting-note" onClick={() => go('archive', { section: 'changes' })}>
