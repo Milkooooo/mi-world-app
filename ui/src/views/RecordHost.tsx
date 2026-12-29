@@ -111,6 +111,7 @@ export function RecordHost() {
   return (
     <Dialog open={!!live} onClose={() => closeRecord(false)} title={title} wide className={look} head={head} exit={exit} onGone={() => setGhost(undefined)} onReady={onReady}
       closeText={deep ? '‹' : '×'} closeLabel={deep ? '返回上一层' : '关闭'}>
+      <div className="record-page">
       <div ref={body} className="record-body" key={top ? top.table + top.id : 'none'}>
         {top && !row && <p className="muted">这条档案在本机找不到了，可能已被删除或还没同步。</p>}
         {top && row && postered(top.table) && <Skills table={top.table as 'characters' | 'worlds'} id={top.id} />}
@@ -145,6 +146,7 @@ export function RecordHost() {
         </nav>
       )}
       {deep && <button className="textbtn close-all" onClick={() => closeRecord(true)}>全部收起</button>}
+      </div>
     </Dialog>
   );
 }

@@ -1,6 +1,6 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|leaf|pack|fx|big|shelf|space|unfold|gl|sig|egg|stay|kin]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|leaf|pack|fx|big|shelf|space|unfold|gl|sig|egg|stay|kin|ways]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { bundleText } from './textzoom.mjs';
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
 const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'egg', 'stay', 'kin'], GPU = ['gl', 'sig', 'egg', 'stay'].includes(PART);
-const NEWER = ['touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'kin'].includes(PART); // 这几段共用一套假数据
+const NEWER = ['ways', 'touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -23,7 +23,7 @@ if (!PART) {
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
   // 打包机上拆成三台同时跑（SHARD=light / gpu / deck），本机不写就全跑
-  const LIGHT = ['shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
+  const LIGHT = ['ways', 'shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
   if (process.env.SHARD && !SHARDS[process.env.SHARD]) throw new Error('没有这一组：' + process.env.SHARD);
   const [L, H] = SHARDS[process.env.SHARD] || [LIGHT, [...HEAVY]];
   await all([...L], 4);
@@ -76,6 +76,9 @@ if (PART === 'cards' || PART === 'things' || NEWER) {
 if (PART === 'kin') { // 同一个人在另外两个故事里也有卡：一张一模一样的名字，一张名字后面带着“（某某世界）”
   DB.characters.push({ ...DB.characters[0], id: 'k1', project_id: 'p2', role_label: '联动客人' }, { ...DB.characters[0], id: 'k2', project_id: 'p3', canonical_name: '角色01（长夜）', display_name: '角色01（长夜）', role_label: '另一个世界' });
 }
+const WAYS = [['bolt', '雷系术士', '操控雷电。', '长鞭'], ['light', '光系术士', '操控光。', '光锏'], ['water', '水系术士', '操控水流。', '三叉戟'], ['ice', '冰系术士', '操控冰霜。', '飞刀·苦无'], ['fire', '火系术士', '操控火焰。', '双枪'], ['metal', '金系术士', '操控金属。', '合金爪'], ['earth', '土系术士', '操控大地。', '锁链刀盘'], ['wind', '风系术士', '操控风。', '长弓'], ['grass', '草系术士', '操控植物藤蔓。', '镰刀'], ['void', '暗系术士', '操控黑暗，切割空间，打开虫洞。', '黑色长剑']];
+if (PART === 'ways') DB.character_world_presence = WAYS.map((_, i) => { const id = 'c' + String(i + 1).padStart(2, '0'); return { id: 'pr' + id, character_id: id, world_id: 'w1', project_id: 'p1', presence_status: '在场', state_summary: '守着灯塔，等对岸的回信。', current_location: '灯塔二楼' }; });
+if (PART === 'ways') WAYS.forEach(([, role_label, abilities, 专属武器], i) => Object.assign(DB.characters[i], { role_label, abilities, personality_core: '安静，不爱说话，可是谁有事都会先去找 TA。', appearance: '灰眼睛，个子很高，总穿同一件深色外套。', base_profile: '在灯塔值夜的人，左手有一道旧伤，说话很轻。喜欢把旧信按潮汐排好，从不解释为什么。\n第二段：灯灭的那天晚上，对岸也有一盏灯灭了。', hard_rules: '不能离开灯塔太久。', profile_facets: { 专属武器, 小档案: { 口头禅: '再等一下', 喜欢: '旧信、潮汐表、热汤', 讨厌: '断电' }, 经历: { 第一年: '学会看潮汐', 第二年: '修好了楼梯', 第三年: '收到第一封回信' }, 习惯: '睡前会把窗户擦一遍，再写半页日记。' } }));
 if (PART === 'fx' || GPU) { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
   Object.assign(DB.characters[0], { role_label: '天蝎座守门人', abilities: '绝技：赤潮一击（Red Tide）、霜环（Frost Ring）。用毒针刺中要害。' });
   if (PART === 'sig' || PART === 'egg') Object.assign(DB.characters[3], { role_label: '雷系术士', abilities: '操控雷电。绝招：落雷（Thunderfall）。', profile_facets: { ...DB.characters[3].profile_facets, 专属武器: '长鞭' } }); // 元素和兵器都对得上：有专属大招
@@ -1875,10 +1878,52 @@ await calm(); await settle(500); await back(); check('档案收起来，这一�
 await calm();
 };
 
+/* ---------- 各人的脾气：按、展开、往下读、翻到头还往外拽、翻页、关上 ---------- */
+PARTS.ways = async () => {
+await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelector('.page.active [data-char="c01"]'));
+const only = (process.env.WAY || '').split(',').filter(Boolean), list = WAYS.map((w, i) => [...w, 'c' + String(i + 1).padStart(2, '0')]).filter((w) => !only.length || only.includes(w[0]));
+const rec = (f, a) => page.evaluate(([f, a]) => new Function('d', 'a', 'return ' + f)(document.querySelector('dialog.record[open]'), a), [f, a]), panes = (k) => rec(`d.querySelectorAll('.mn.on-${k} > canvas').length`), gone = () => until(() => !document.querySelector('.mn > canvas'), null, 6000);
+const open = async (id) => { await page.evaluate((id) => document.querySelector(`.page.active [data-char="${id}"]`).scrollIntoView({ block: 'center' }), id); await page.click(`.page.active [data-char="${id}"]`); await page.waitForSelector('dialog.record[open][data-manner]'); await until(() => !document.querySelector('.entrance[data-on]') && !document.querySelector('.flight'), null, 9000); await settle(250); };
+const pullBy = async (far, hold = 0) => { const y0 = 640, s = -1; await touch('touchStart', 210, y0); for (let i = 1; i <= 14; i++) { await touch('touchMove', 210, y0 + (s * far * i) / 14); await settle(14); } await settle(hold); };
+const got = () => page.evaluate(() => JSON.parse(localStorage.getItem('mi_eggs') || '{}')), wide = [], press = [], rails = [], fins = [], pulls = [], short = [], turns = [], closes = [], who = [];
+for (const [flair, , , , id] of list) {
+  await open(id); if ((await rec('d.dataset.manner')) !== flair) who.push(flair + '→' + (await rec('d.dataset.manner')));
+  await until(() => document.querySelector('dialog.record .turns') && document.querySelector('dialog.record .fold'));
+  // 往下读
+  await rec('d.scrollTo(0, 0)'); await settle(120); const all = await rec('d.scrollHeight - d.clientHeight'); for (let i = 1; i <= 8; i++) { await rec(`d.scrollTo(0, ${Math.round((all * i) / 14)})`); await settle(24); }
+  if (!(await until(() => document.querySelector('.mn.on-glass > canvas'), null, 1500))) rails.push(flair); await settle(140); await shot(`ways-${flair}-3-rail`);
+  await rec('d.scrollTo(0, 1e6)'); if (!(await until(() => document.querySelectorAll('.mn.on-glass > canvas').length >= 2, null, 2000))) fins.push(flair); await settle(330); await shot(`ways-${flair}-4-bottom`); if (!(await gone())) fins.push(flair + ':没收');
+  // 点一下：收着的那一栏真的开了，这一下也画了
+  await rec("d.querySelector('.fold').scrollIntoView({ block: 'center' })"); if (await rec("d.querySelector('.fold').open")) { await page.click('dialog.record .fold > summary'); await until(() => !document.querySelector('dialog.record .fold').open); } await settle(420); await gone(); await page.click('dialog.record .fold > summary');
+  if (!(await until(() => document.querySelector('.mn.on-page > canvas') && document.querySelector('.fold[data-mn-open][open]'), null, 1500))) press.push(flair + ':没反应'); await settle(170); await shot(`ways-${flair}-1-press`); if (!(await gone())) press.push(flair + ':没收');
+  if (await rec('d.scrollWidth > d.clientWidth + 1')) wide.push(flair);
+  // 翻到头还往外拽：拽一点点弹回去；拽够了露馅
+  await rec('d.scrollTo(0, 1e6)'); await gone(); await settle(80); const was = JSON.stringify(await got());
+  await pullBy(60); await shot(`ways-${flair}-5-tug`); await touch('touchEnd'); await settle(620); if (JSON.stringify(await got()) !== was || (await rec("getComputedStyle(d.querySelector('.record-page')).translate")) !== 'none') short.push(flair); await gone();
+  if (flair === 'metal') { await pullBy(330, 60); await touch('touchEnd'); await gone(); } // 头一回只到 99%，得再拽一把
+  await pullBy(330, flair === 'metal' || flair === 'bolt' ? 1100 : 60); await shot(`ways-${flair}-6-pull`); await touch('touchEnd'); await settle(260); await shot(`ways-${flair}-7-go`);
+  if (!(await until(() => document.querySelector('.egg-say'), null, 5000)) || JSON.stringify(await got()) === was) pulls.push(flair + ':没露馅'); await settle(500); await shot(`ways-${flair}-8-say`);
+  if (!(await until(() => !document.querySelector('.mn > canvas') && !document.querySelector('dialog.record[data-pulling]') && getComputedStyle(document.querySelector('dialog.record .record-page')).translate === 'none', null, 6000))) pulls.push(flair + ':没收');
+  // 翻到下一份，再翻回来
+  const n = await nameNow(); await rec("d.scrollTo(0, 0)"); await gone(); await flick(-190); await settle(150); await shot(`ways-${flair}-9-turn`); await settle(140); await shot(`ways-${flair}-9-turn2`); const went = await turned(n); await flat();
+  const m = await nameNow(); await until(() => !document.querySelector('.entrance[data-on]'), null, 9000); await flick(190); const home = await turned(m); await flat(); if (!went || !home || (await nameNow()) !== n) turns.push(flair + ':' + [went, home, await nameNow()]);
+  await until(() => !document.querySelector('.entrance[data-on]'), null, 9000); await settle(300);
+  // 关上：前几步是点进来的卡，走它自己的收法；翻过页的就按 TA 的脾气走
+  await back(); await settle(210); await shot(`ways-${flair}-10-close`); await settle(170); await shot(`ways-${flair}-10-close2`); if (!(await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.mn'), null, 5000))) closes.push(flair); await calm();
+}
+check('十种元素各认各的脾气', !who.length, who.join()); check('点一下有反应，点的东西照样好使', !press.length, press.join()); check('往下读，右边那根跟着走', !rails.length, rails.join()); check('读到底有个小收尾，演完收走', !fins.length, fins.join()); check('哪一样都没把档案撑宽', !wide.length, wide.join());
+check('拽一点点：弹回去，什么也不发生', !short.length, short.join()); check('拽够了：各露各的馅，记进彩蛋册', !pulls.length, pulls.join()); check('翻过去、翻回来都正常', !turns.length, turns.join()); check('关得干净', !closes.length, closes.join());
+// 动效调轻：老老实实的一张纸，点了、滚了都不冒东西
+await page.evaluate(() => { localStorage.setItem('mi_motion', 'soft'); }); await page.reload(); await page.waitForSelector('.bottom .nav'); await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .fold');
+await page.evaluate(() => { window.__mn = 0; new MutationObserver((L) => { for (const m of L) for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches('.mn') || n.closest('.mn'))) window.__mn++; }).observe(document.body, { childList: true, subtree: true }); });
+await page.click('dialog.record .fold > summary'); await rec('d.scrollTo(0, 1e6)'); await settle(300); await pullBy(330); await touch('touchEnd'); await settle(200); check('动效调轻以后，就是老老实实的一张纸', !(await page.evaluate(() => window.__mn)) && (await rec("getComputedStyle(d.querySelector('.record-page')).translate")) === 'none', String(await page.evaluate(() => window.__mn)));
+};
+
 try { await PARTS[PART](); } catch (e) { check('跑完整段', false, String(e.message).split('\n').slice(0, 14).join(' ') + ' ｜当时：' + await page.evaluate(async () => JSON.stringify({ 画面: await Promise.race([new Promise((ok) => requestAnimationFrame(() => ok('还在动'))), new Promise((ok) => setTimeout(() => ok('三秒没有新的一帧'), 3000))]), 后台: (window.__said || []).slice(-6).map((m) => m.k), 弹层: [...document.querySelectorAll('dialog')].map((d) => `${d.className}${d.open ? '开' : '关'}`), 页: document.querySelector('.page.active')?.id, 招: document.querySelector('.cast-all')?.className, 特效: document.documentElement.dataset.miFx, 提示: [...document.querySelectorAll('.toast .toast-in')].map((t) => t.textContent), 开了: Math.round(performance.now()) })).catch(() => '页面没了')); await Promise.resolve(shot('m4-crash-' + PART)).catch(() => console.log('（挂了以后连照片也没拍成）')); }
 check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '));
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', ways: '各人的手感', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

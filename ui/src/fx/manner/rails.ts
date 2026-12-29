@@ -45,8 +45,8 @@ export const RAILS: Record<Flair, Rail> = {
   },
   /* 一道裂缝往下蹿，边上硌出石头 */
   earth(c, w, h, p, _t, v, I) {
-    const x = w - 11, y = 6 + (h - 12) * p, at = (q: number) => x + 7 * (dice(Math.round(q / 13), 3) - 0.5), L: P2[] = []; for (let q = 0; q < y; q += 13) L.push([at(q), q]); L.push([x, y]); line(c, L.map((q) => [q[0] + 1.4, q[1]]), 4.6, I.dark ? 'rgb(190 164 132 / .5)' : 'rgb(150 116 80 / .5)'); line(c, L, 3, I.dark ? '#120c07' : '#4a321c');
-    for (let i = 1; i < L.length - 1; i += 3) { const s = i % 2 ? 1 : -1, q = L[i]; line(c, [q, [q[0] + s * 6, q[1] + 5], [q[0] + s * 9, q[1] + 12]], 1.3, I.dark ? '#120c07' : '#4a321c'); } for (let i = 0; i < 9; i++) { const q = ((i + 0.5) / 9) * h; if (q < y) pebble(c, x + (i % 2 ? 9 : -10), q, (2.6 + 2.4 * dice(i, 1)) * pop((y - q) / 40), i * 1.3, i); }
+    const x = w - 11, y = 6 + (h - 12) * p, at = (q: number) => x + 7 * (dice(Math.round(q / 13), 3) - 0.5), L: P2[] = []; for (let q = 0; q < y; q += 13) L.push([at(q), q]); L.push([x, y]); line(c, L.map((q) => [q[0] + 1.4, q[1]]), 4.8, I.dark ? 'rgb(214 184 146 / .82)' : 'rgb(150 116 80 / .5)'); line(c, L, 3, I.dark ? '#120c07' : '#4a321c');
+    for (let i = 1; i < L.length - 1; i += 3) { const s = i % 2 ? 1 : -1, q = L[i], B: P2[] = [q, [q[0] + s * 6, q[1] + 5], [q[0] + s * 9, q[1] + 12]]; if (I.dark) line(c, B.map((v) => [v[0] + 1, v[1] + 1]), 1.8, 'rgb(214 184 146 / .55)'); line(c, B, 1.3, I.dark ? '#120c07' : '#4a321c'); } for (let i = 0; i < 9; i++) { const q = ((i + 0.5) / 9) * h; if (q < y) pebble(c, x + (i % 2 ? 9 : -10), q, (2.6 + 2.4 * dice(i, 1)) * pop((y - q) / 40), i * 1.3, i); }
     puff(c, x, y, 13 + 15 * Math.abs(v), 0.3 + 0.3 * Math.abs(v));
   },
   /* 一支箭往下飞 */

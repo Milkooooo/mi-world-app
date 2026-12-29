@@ -9,7 +9,7 @@ import type { Aura } from '../catalog';
 import { crack } from '../prank';
 import { sigFor, SIGS } from '../sig';
 import { clamp, inkOf, paleInk, Pane, type Ink } from './brush';
-import { film, PULLS, type Tug } from './pulls';
+import { PULLS, type Tug } from './pulls';
 import { FINALES, RAILS } from './rails';
 import { TAPS, type Flair } from './taps';
 import { leave, shutBy, type Shut } from './turns';
@@ -53,7 +53,7 @@ export function attach(d: HTMLElement, aura: Aura): () => void {
     const M = 44, x0 = R.left - D.left - d.clientLeft - M, y0 = R.top - D.top - d.clientTop + d.scrollTop - M, q = { b: { x: M, y: M, w: R.width, h: R.height, r: parseFloat(getComputedStyle(t).borderTopLeftRadius) || 8 }, x: 0, y: 0, I: inkIn(d), n: ++seq }; q.b.r = Math.min(q.b.r, R.height / 2); const keyed = !e.clientX && !e.clientY; q.x = keyed ? M + R.width / 2 : e.clientX - R.left + M; q.y = keyed ? M + R.height / 2 : e.clientY - R.top + M;
     // 框出了边的部分不画，免得把面板撑宽
     const W = Math.min(R.width + 2 * M, d.clientWidth - Math.max(0, x0)), cut = Math.max(0, -x0); q.b.x -= cut; q.x -= cut; const top = Math.max(0, -y0); q.b.y -= top; q.y -= top; put(page, x0 + cut, y0 + top, W, Math.min(R.height + 2 * M - top, d.scrollHeight - y0 - top), (c, T) => { const f = (T * 1000) / tap.ms; if (f >= 1) return false; tap.draw(c, f, T, q); return undefined; });
-    if (tap.move && t.tagName !== 'SUMMARY') t.animate(tap.move, { duration: tap.for || 240, easing: 'ease-out' });
+    if (t.tagName === 'SUMMARY') t.parentElement!.dataset.mnOpen = ''; else if (tap.move) t.animate(tap.move, { duration: tap.for || 240, easing: 'ease-out' });
   }, { capture: true, passive: true });
 
   /* ---------- 读到哪儿了 ---------- */
@@ -65,24 +65,24 @@ export function attach(d: HTMLElement, aura: Aura): () => void {
     if (rail || !mine()) return; at = want; const b = bar(), I = inkIn(d); alpha = 0; rail = put(glass, b.x, b.y, b.w, b.h, (c, T, dt) => { const idle = performance.now() - seen; at += (want - at) * Math.min(1, dt * 13); vel *= Math.exp(-dt * 7); alpha += ((idle < 750 ? 1 : 0) - alpha) * Math.min(1, dt * (idle < 750 ? 11 : 4.5)); if (idle > 750 && alpha < 0.02) return false; c.globalAlpha = alpha; if (alpha < 0.99) rail!.cv.style.opacity = alpha.toFixed(3); else rail!.cv.style.opacity = ''; c.globalAlpha = 1; RAILS[flair](c, b.w, b.h, at, T, clamp(vel, -1, 1), I); return undefined; }, () => { rail = null; });
   });
 
-  /* ---------- 翻到头还往外拽 ---------- */
-  const P = PULLS[flair], pull = { k: 0 }, K = 128, FULL = 74, body = () => d.querySelector<HTMLElement>('.record-body'); let g: { id: number; y: number; over: number; side: 'top' | 'bottom'; on: boolean; x: number; got: number; said: boolean } | null = null, strip: Pane | null = null, count = 0, freed = 0;
+  /* ---------- 翻到底还往上拽 ---------- */
+  const P = PULLS[flair], pull = { k: 0 }, K = 128, FULL = 74, body = () => d.querySelector<HTMLElement>('.record-page'); let g: { id: number; y: number; over: number; on: boolean; x: number; got: number; said: boolean } | null = null, strip: Pane | null = null, count = 0, freed = 0;
   const say = (ms = 0) => { if (sig) setTimeout(() => { if (d.isConnected && mine()) crack(d, sig, 'pull'); }, ms); };
   const reach = (over: number) => K * (1 - Math.exp(-Math.max(0, over - 14) / 150));
-  function show(side: 'top' | 'bottom', q: { x: number }) {
-    strip?.end(); const b = body(); if (!b) return; const H = 240, W = d.clientWidth, I = inkIn(d), own = P.end === side, y = side === 'top' ? b.getBoundingClientRect().top - d.getBoundingClientRect().top - pull.k : d.clientHeight - H, n = own ? count : 0; let gone = -1, won = false, held = 0;
-    strip = put(glass, 0, y, W, H, (c, T, dt) => { if (g?.on) { held = pull.k >= FULL ? held + dt : 0; if (pull.k >= FULL && !g.got) { g.got = performance.now(); buzz('tick'); } if (pull.k < FULL - 10) g.got = 0; if (own && P.hold && held > P.hold && !g.said) { g.said = true; say(); buzz('tap'); b.animate([0, 1, -1, 1, -1, 0].map((v) => ({ rotate: `${v * 0.5}deg` })), { duration: 380, iterations: 3 }); } } else if (gone < 0) { gone = T; won = freed >= FULL; }
-      const rel = gone < 0 ? -1 : T - gone, k = rel < 0 ? pull.k : freed * (1 - Math.min(1, rel / 0.3)) ** 3; if (rel > (won && own ? (P.stay || 0) / 1000 : 0.3) && rel >= 0.3) return false; const tug: Tug = { k, x: q.x, t: T, I, held, rel, won, n }; if (own) P.draw(c, W, H, tug); else film(c, W, H, tug, side === 'top'); return undefined; }, () => { strip = null; });
+  function show(q: { x: number }) {
+    strip?.end(); const b = body(); if (!b) return; const H = 240, W = d.clientWidth, I = inkIn(d), y = d.clientHeight - H, n = count; let gone = -1, won = false, held = 0;
+    strip = put(glass, 0, y, W, H, (c, T, dt) => { if (g?.on) { held = pull.k >= FULL ? held + dt : 0; if (pull.k >= FULL && !g.got) { g.got = performance.now(); buzz('tick'); } if (pull.k < FULL - 10) g.got = 0; if (P.hold && held > P.hold && !g.said) { g.said = true; say(); buzz('tap'); b.animate([0, 1, -1, 1, -1, 0].map((v) => ({ rotate: `${v * 0.5}deg` })), { duration: 380, iterations: 3 }); } } else if (gone < 0) { gone = T; won = freed >= FULL; }
+      const rel = gone < 0 ? -1 : T - gone, k = rel < 0 ? pull.k : freed * (1 - Math.min(1, rel / 0.3)) ** 3; if (rel > (won ? (P.stay || 0) / 1000 : 0.3) && rel >= 0.3) return false; const tug: Tug = { k, x: q.x, t: T, I, held, rel, won, n }; P.draw(c, W, H, tug); return undefined; }, () => { strip = null; });
   }
   const pullOff = () => {
-    if (!g) return; const me = g; g = null; const b = body(); if (!me.on || !b) return; freed = pull.k; pull.k = 0; b.style.translate = ''; delete d.dataset.pulling; const own = P.end === me.side, sgn = me.side === 'top' ? 1 : -1, back = () => b.animate([{ translate: `0 ${sgn * freed}px` }, { translate: '0 0' }], { duration: 460, easing: 'cubic-bezier(.2, 1.25, .35, 1)' }); if (!own || freed < FULL) return void back();
+    if (!g) return; const me = g; g = null; const b = body(); if (!me.on || !b) return; freed = pull.k; pull.k = 0; b.style.translate = ''; delete d.dataset.pulling; const back = () => b.animate([{ translate: `0 ${-freed}px` }, { translate: '0 0' }], { duration: 460, easing: 'cubic-bezier(.2, 1.25, .35, 1)' }); if (freed < FULL) return void back();
     const n = count++; P.go({ body: b, d, k: freed, x: me.x, I: inkIn(d), H: d.clientHeight, W: d.clientWidth, n, sky: (ms, f) => void put(glass, 0, 0, d.clientWidth, d.clientHeight, (c, T) => { const v = (T * 1000) / ms; if (v >= 1) return false; f(c, d.clientWidth, d.clientHeight, v, T); return undefined; }), feel: (how, ms = 0) => void setTimeout(() => buzz(how), ms), say: (ms = 0) => { if (!P.hold) say(ms); }, top: () => d.scrollTo({ top: 0, behavior: 'smooth' }) });
   };
-  on<TouchEvent>('touchstart', (e) => { if (g?.on) return pullOff(); g = null; const t = e.touches[0], el = e.target as HTMLElement; if (e.touches.length > 1 || !mine() || el.closest('.grab, .dhead, input, textarea, select, .hot, [data-sort-handle]')) return; g = { id: t.identifier, y: t.clientY, over: 0, side: 'bottom', on: false, x: t.clientX - d.getBoundingClientRect().left, got: 0, said: false }; });
+  on<TouchEvent>('touchstart', (e) => { if (g?.on) return pullOff(); g = null; const t = e.touches[0], el = e.target as HTMLElement; if (e.touches.length > 1 || !mine() || el.closest('.grab, .dhead, input, textarea, select, .hot, [data-sort-handle]')) return; g = { id: t.identifier, y: t.clientY, over: 0, on: false, x: t.clientX - d.getBoundingClientRect().left, got: 0, said: false }; });
   on<TouchEvent>('touchmove', (e) => {
-    if (!g) return; const t = [...e.touches].find((q) => q.identifier === g!.id); if (!t || e.touches.length > 1 || d.dataset.paging !== undefined || d.dataset.play !== undefined) return pullOff(); const dy = t.clientY - g.y; g.y = t.clientY; g.x = t.clientX - d.getBoundingClientRect().left; const y = d.scrollTop, all = d.scrollHeight - d.clientHeight, top = y <= 0.5, low = y >= all - 1;
-    if (g.over <= 0) { if (top && dy > 0) g.side = 'top'; else if (low && dy < 0) g.side = 'bottom'; else return; } g.over += g.side === 'top' ? dy : -dy; if ((g.side === 'top' && !top) || (g.side === 'bottom' && !low && !g.on)) g.over = 0; const b = body(); if (!b) return; pull.k = reach(g.over); if (!g.on) { if (pull.k < 3) return; g.on = true; d.dataset.pulling = ''; show(g.side, g); }
-    b.style.translate = `0 ${(g.side === 'top' ? 1 : -1) * pull.k}px`;
+    if (!g) return; const t = [...e.touches].find((q) => q.identifier === g!.id); if (!t || e.touches.length > 1 || d.dataset.paging !== undefined || d.dataset.play !== undefined) return pullOff(); const dy = t.clientY - g.y; g.y = t.clientY; g.x = t.clientX - d.getBoundingClientRect().left; const low = d.scrollTop >= d.scrollHeight - d.clientHeight - 1;
+    if (g.over <= 0 && !(low && dy < 0)) return; g.over -= dy; if (!low && !g.on) g.over = 0; const b = body(); if (!b) return; pull.k = reach(g.over); if (!g.on) { if (pull.k < 3) return; g.on = true; d.dataset.pulling = ''; show(g); }
+    b.style.translate = `0 ${-pull.k}px`;
   });
   on('touchend', pullOff); on('touchcancel', pullOff); offs.push(() => { const b = body(); if (b) b.style.translate = ''; delete d.dataset.pulling; });
   return () => { offs.forEach((f) => f()); };

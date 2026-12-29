@@ -11,16 +11,16 @@ export type Clue = { /** 第几句：0 是露馅那一下，1 是后话 */ n?: n
 const AFTER: Partial<Record<Sig, Partial<Record<EggSlot, string>>>> = { tide: { two: '……好吧，原谅你了。' } };
 
 let bubble: HTMLElement | null = null, gone: ReturnType<typeof setTimeout> | undefined;
-/** 冒一句话。fresh：头一回找到，附上找到了几个 */
-export function murmur(d: HTMLElement, sig: Sig, text: string, fresh = false) {
-  bubble?.remove(); clearTimeout(gone); const box = layer(), b = document.createElement('div'), s = getComputedStyle(d); box.classList.add('egg-layer'); b.className = 'egg-say'; b.dataset.sig = sig;
+/** 冒一句话。fresh：头一回找到，附上找到了几个；high：底下正演着，往上让一让 */
+export function murmur(d: HTMLElement, sig: Sig, text: string, fresh = false, high = false) {
+  bubble?.remove(); clearTimeout(gone); const box = layer(), b = document.createElement('div'), s = getComputedStyle(d); box.classList.add('egg-layer'); b.className = high ? 'egg-say high' : 'egg-say'; b.dataset.sig = sig;
   for (const v of ['--h', '--s']) { const q = s.getPropertyValue('--mn' + v.slice(1)); if (q) b.style.setProperty(v, q); }
   if (fresh) { const n = countEggs(useEggs.getState().got, sig), t = document.createElement('small'); t.innerHTML = '<i class="egg-shell" aria-hidden="true"></i>'; t.append(`找到一颗彩蛋 ${n}/${SLOTS.length}`); b.append(t); }
   const p = document.createElement('p'); [...text].forEach((c, i) => { const e = document.createElement('span'); e.textContent = c; e.style.setProperty('--i', String(i)); p.append(e); }); b.append(p);
   box.append(b); bubble = box; const ms = 2300 + text.length * 90 + (fresh ? 500 : 0); b.style.setProperty('--ms', ms + 'ms'); gone = setTimeout(() => { box.remove(); if (bubble === box) bubble = null; }, ms + 80);
 }
 /** 找到一颗：记下来，冒话 */
-export function crack(d: HTMLElement, sig: Sig, slot: EggSlot, n = 0) { const fresh = !n && hatch(sig, slot); murmur(d, sig, (n && AFTER[sig]?.[slot]) || eggOf(sig, slot).say, fresh); }
+export function crack(d: HTMLElement, sig: Sig, slot: EggSlot, n = 0) { const fresh = !n && hatch(sig, slot); murmur(d, sig, (n && AFTER[sig]?.[slot]) || eggOf(sig, slot).say, fresh, slot === 'pull'); }
 
 const shake = (d: HTMLElement, v: number, ms: number) => { d.animate(Array.from({ length: 13 }, (_, i) => { const k = v * (1 - i / 12); return { translate: `${(i % 2 ? 1 : -1) * k}px ${((i * 7) % 5 - 2) * k * 0.4}px` }; }), { duration: ms, easing: 'linear' }); };
 

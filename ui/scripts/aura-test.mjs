@@ -180,8 +180,8 @@ const watch = (run) => {
   try { const b = new Scene(); run(b); } finally { Object.assign(S, was); }
   return log;
 };
-/** 有专属大招的九种搭配：什么元素、手里拿什么 */
-const PAIRS = [['bolt', 'whip'], ['light', 'mace'], ['water', 'trident'], ['ice', 'kunai'], ['fire', 'guns'], ['metal', 'claw'], ['earth', 'disc'], ['wind', 'bow'], ['grass', 'scythe']];
+/** 有专属大招的十种搭配：什么元素、手里拿什么 */
+const PAIRS = [['bolt', 'whip'], ['light', 'mace'], ['water', 'trident'], ['ice', 'kunai'], ['fire', 'guns'], ['metal', 'claw'], ['earth', 'disc'], ['wind', 'bow'], ['grass', 'scythe'], ['void', 'sword']];
 await test('专属大招：元素和兵器都对上才有，只认本事不认名字', () => {
   const own = (x) => ({ profile_facets: { 专属武器: x } });
   const x = read('雷系术士', '操控雷电。', own('长鞭')); assert.equal(sigFor(x), 'circuit'); assert.match(x.skills[0].name, /·雷影$/);
@@ -192,7 +192,7 @@ await test('专属大招：元素和兵器都对上才有，只认本事不认�
   const two = { ...x, skills: [...x.skills, { name: '放电', move: 'bolt' }] };
   assert.equal(sigOf(asNamed(two, x.skills[0].name)), 'circuit'); assert.equal(sigOf(asNamed(two, '放电')), null, '同一种元素的另一招，还是原来的放法'); assert.equal(sigOf(asNamed(two)), 'circuit');
   const z = dress(y, 'sea'); assert.equal(z.sat, undefined, '换了封面特效，颜色也跟着换'); assert.equal(sigFor(z), null);
-  for (const [k, v] of Object.entries(SIGS)) { assert.ok(v.ms >= 3000 && v.ms <= 6000 && v.pose > 0 && v.pose < 1, k); v.beats.forEach(([t], i) => assert.ok(t > 0 && t < 1 && (!i || t > v.beats[i - 1][0]), k + ' 的震动要一下接一下')); }
+  for (const [k, v] of Object.entries(SIGS)) { assert.ok(v.ms >= 6000 && v.ms <= 10000 /* 第五版设计稿：一招是一段七到九秒半的戏 */ && v.pose > 0 && v.pose < 1, k); v.beats.forEach(([t], i) => assert.ok(t > 0 && t < 1 && (!i || t > v.beats[i - 1][0]), k + ' 的震动要一下接一下')); }
 });
 await test('招式的名字：兵器打头的颜色不念，库里的名字不撞车', () => {
   const own = (x) => ({ profile_facets: { 专属武器: x } }), name = (x) => read('水系术士', '操控水。', own(x)).skills[0].name;
@@ -224,7 +224,7 @@ await test('专属大招从头放到尾：有页面、没页面、连着放、�
       for (const [w, h] of [[412, 915], [360, 640], [915, 412]]) for (const [combo, page] of [[1, true], [4, true], [1, false]]) for (let p = 0; p <= 1.0001; p += 0.04) {
         const s = new Scene(); s.begin(w, h, 5 + p * 4, 0.37); s.plan = page ? { ...blankPlan(w, h), hero: combo > 1 ? [0, 40, w, 240, 0] : null } : null; s.combo = combo; s.beat = combo > 1 ? [0, 0.2, 0.7, 1] : undefined; s.touch = page ? [{ x: 0.1, y: 0, s: 0.1 }, { x: 0.3, y: 0.2, s: 0.6 }] : []; s.knock = combo > 1 ? [{ x: -0.3, y: 0.7, s: (p * 5) % 1.3, i: 3 }, { x: 0.4, y: -0.8, s: (p * 9) % 1.3, i: 4 }] : [];
         tag = `${SIGS[sig].title} ${w}×${h} 第${combo}次 ${p.toFixed(2)}`; count = 0;
-        castScene(s, x, main, Math.min(1, p), { ms: SIGS[sig].ms }); if (p > 0.05 && p < 0.9) assert.ok(count, tag + ' 什么都没画');
+        castScene(s, x, main, Math.min(1, p), { ms: SIGS[sig].ms }); const all = ['soft', 'back', 'main', 'wet', 'over', 'dry'].flatMap((k) => s[k]); if (p > 0.05 && p < 0.9) assert.ok(all.length || s.paper || s.tiles, tag + ' 什么都没画'); for (const q of all) if (sick(q)) bad.add(`${tag} 有一层里混进了坏数字`);
       }
       for (const [w, h] of [[412, 260], [180, 260], [390, 118]]) for (const t of [0, 3.3, 5.9, 61]) { const s = new Scene(); s.begin(w, h, t, 0.37); s.touch = [{ x: 0, y: 0, s: 0.2 }]; tag = SIGS[sig].title + ' 平时'; count = 0; idleScene(s, x, { k: 1, figure: true, grown: 1, side: null, charge: 0, poke: 0.3 }); }
     }
@@ -233,7 +233,7 @@ await test('专属大招从头放到尾：有页面、没页面、连着放、�
 });
 await test('app 开了一整天，平时的特效也不会越转越快、越绕越密', () => {
   const day = 86400, dt = 1 / 60, bad = [];
-  const arms = (id) => [undefined, ...PAIRS.filter((q) => q[0] === id).map((q) => q[1]), ...(id === 'void' || id === 'bolt' ? ['sword'] : [])];
+  const arms = (id) => [undefined, ...PAIRS.filter((q) => q[0] === id).map((q) => q[1]), ...(id === 'bolt' ? ['sword'] : [])];
   for (const id of Object.keys(CATALOG)) for (const kind of arms(id)) {
     const x = { main: id, sub: [], skills: [], hue: 0, ...(kind && { weapon: kind, arm: { kind } }) };
     for (const T of [day + 0.21, day + 3.4]) {
