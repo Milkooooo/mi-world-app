@@ -10,6 +10,7 @@ import './styles/unfold.css';
 import './styles/pack.css';
 import './styles/touches.css';
 import './styles/fx.css';
+import './styles/manner.css';
 
 function mount() {
   let el = document.getElementById('miApp');

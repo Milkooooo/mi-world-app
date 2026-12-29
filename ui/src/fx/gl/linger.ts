@@ -9,7 +9,7 @@ import { World, type Act, type Buzz, type Hot, type Toy } from './stay';
 import { toyFor } from './toys';
 
 export type Stay = { w: number; h: number; dpr: number; aura: Aura; arm?: Arm; seed: number; opened: number; day: boolean; /** 刚放完整套大招 */ strong: boolean; /** 先把时间往前拨几秒（截图、自查用） */ skip?: number };
-export type Heard = { k: 'live' } | { k: 'hot'; L: Hot[]; wet: [number, number, number][] } | { k: 'act'; L: Act[] } | { k: 'hum'; how: Buzz } | { k: 'nap'; on: boolean };
+export type Heard = { k: 'live' } | { k: 'hot'; L: Hot[]; wet: [number, number, number][] } | { k: 'act'; L: Act[] } | { k: 'hum'; how: Buzz } | { k: 'egg'; slot: 'one' | 'two'; n: number; x: number; y: number } | { k: 'nap'; on: boolean };
 /** 手指的一下：down 按下 move 划 up 抬起 off 被打断（开始滚动了）；g：抓着几号 */
 export type Poke = { how: 'down' | 'move' | 'up' | 'off'; x: number; y: number; g?: number; at: number };
 
@@ -24,7 +24,7 @@ export class Linger {
   /** 换上新拓的一页。soft：只是滑了一小截，东西都还在原来的地方，别重来 */
   page(p: Rub, o: { soft?: boolean; strong?: boolean }) {
     const { w } = this; this.b.lab.givePage(p.pic as TexImageSource, p.map as TexImageSource); p.pic.close(); p.map.close(); w.plan = p.plan; if (o.soft && w.roll) this.toy?.shift?.(w.roll); w.slid = w.roll; w.roll = w.rolled = 0;
-    if (!o.soft) { w.strong = !!o.strong; w.age = 0; w.mark.fill(0); w.marked = true; this.toy?.fresh(w); if (this.o.skip) { for (let i = 0; i < this.o.skip * 24; i++) this.step(1 / 24); w.acts = []; w.hum = null; } }
+    if (!o.soft) { w.strong = !!o.strong; w.age = 0; w.mark.fill(0); w.marked = true; this.toy?.fresh(w); if (this.o.skip) { for (let i = 0; i < this.o.skip * 24; i++) this.step(1 / 24); w.acts = []; w.eggs = []; w.hum = null; } }
     this.hold = false; this.wake();
   }
   /** 台子让给别人了（正放大招） */
@@ -52,7 +52,7 @@ export class Linger {
   private frame = () => {
     if (this.off || this.hold || !this.toy) return; const { b, w, toy } = this, now = performance.now(); if (b.lab.lost) return;
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60; this.last = now; this.step(dt);
-    if (w.acts.length) { this.say({ k: 'act', L: w.acts }); w.acts = []; } if (w.hum) { this.say({ k: 'hum', how: w.hum }); w.hum = null; }
+    if (w.acts.length) { this.say({ k: 'act', L: w.acts }); w.acts = []; } if (w.hum) { this.say({ k: 'hum', how: w.hum }); w.hum = null; } for (const [slot, n] of w.eggs) this.say({ k: 'egg', slot, n, x: w.hand.x, y: w.hand.y }); w.eggs = [];
     if (now - this.hotAt > 90 && !w.hand.on) { const L = (toy.hot?.(w) || []).map((q) => q.map((v) => Math.round(v)) as Hot), wet = (toy.wet?.(w) || []).slice(0, 60).map((q) => q.map(Math.round) as [number, number, number]), s = L.map((q) => [q[0], q[1] >> 1, q[2] >> 1, q[3]].join()).join(';') + '|' + wet.map((q) => [q[0] >> 3, q[1] >> 3].join()).join(';'); if (s !== this.hots) { this.hots = s; this.hotAt = now; this.say({ k: 'hot', L, wet }); } }
     if (this.flying < this.b.lane) this.draw();
     const p = toy.pace(w), busy = p === 2 || w.hand.on || w.quiet < 0.6;

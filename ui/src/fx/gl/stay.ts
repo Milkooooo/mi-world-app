@@ -7,7 +7,7 @@ import { clamp, type Scene, type V3 } from './scene';
 /** 能抓的一处：第几号、在哪儿、多大 */
 export type Hot = [id: number, x: number, y: number, r: number];
 /** 让页面上真的那块框动一下：第几块、怎么动、多大劲、等多久（秒）、往哪边 */
-export type Act = { i: number; how: 'hop' | 'crook' | 'fix' | 'sway' | 'bow'; v: number; wait?: number; dir?: number };
+export type Act = { i: number; how: 'hop' | 'crook' | 'fix' | 'sway' | 'bow' | 'hang'; v: number; wait?: number; dir?: number };
 export type Buzz = 'tick' | 'tap' | 'thud' | 'done';
 export type Toy = {
   /** 过了一小会儿 */ step(w: World): void;
@@ -16,6 +16,7 @@ export type Toy = {
   /** 手指落在这几圈里头横着划，是在玩（擦水珠、拨藤蔓），不是要翻页 */ wet?(w: World): [x: number, y: number, r: number][];
   /** 0 没动静，可以睡了；1 慢慢动着；2 正热闹 */ pace(w: World): 0 | 1 | 2;
   /** 换了一页（划到别处了，或者刚又放完一招） */ fresh(w: World): void;
+  /** 自查用：还烧着的框角都在哪儿 */ coals?(): [number, number][];
   /** 玻璃上的那种：页面往上滑了 d 像素，钉在框上的东西跟着挪 */ shift?(d: number): void;
 };
 export class World {
@@ -30,9 +31,12 @@ export class World {
   /** 多久没人碰了 */ quiet = 0;
   /** 手指擦过哪儿：每格 0～255 */ mark: Uint8Array; marked = false;
   acts: Act[] = []; hum: Buzz | null = null;
+  /** 这一步里露馅的彩蛋：哪一个、说第几句 */ eggs: ['one' | 'two', number][] = [];
+  /** 彩蛋露馅了；n：同一个彩蛋的后话 */ egg(s: 'one' | 'two', n = 0) { this.eggs.push([s, n]); this.buzz(n ? 'tap' : 'done'); }
   constructor(readonly mw: number, readonly mh: number) { this.mark = new Uint8Array(mw * mh); }
   buzz(k: Buzz) { const v = { tick: 0, tap: 1, thud: 2, done: 3 }; if (!this.hum || v[k] > v[this.hum]) this.hum = k; }
   act(a: Act) { this.acts.push(a); }
+  /** 所有露在外面的框一起动 */ all(f: (p: Prop, n: number) => Omit<Act, 'i'> | null) { props(this, 34, 24, 16).forEach((p, n) => { const a = f(p, n); if (a) this.act({ i: p.i, ...a }); }); }
   private n = 1;
   /** 一个接一个的随机数，每个人每次都不一样 */
   rnd(a = 1, b?: number) { this.n = (Math.imul(this.n, 1664525) + 1013904223) >>> 0; const r = ((this.n ^ (this.n >>> 15)) >>> 0) / 4294967296; return b === undefined ? r * a : a + (b - a) * r; }

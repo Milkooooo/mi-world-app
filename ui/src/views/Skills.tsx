@@ -15,6 +15,7 @@ import { rubbed, type Backdrop } from '../fx/rub';
 import { haunt } from '../fx/stay';
 import { asNamed, SIDE, sigFor, sigOf, SIGS, staged } from '../fx/sig';
 import { splitPage } from '../motion/split';
+import { hatch } from '../fx/eggs';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
 import { rowBy } from '../lib/lookup';
@@ -175,7 +176,7 @@ function Cast({ x }: { x: Casting }) {
     const foot = art ? art.getBoundingClientRect().bottom : 0;
     const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: x.egg ? EGG : 1, beat, pic: art ? litOnScreen(art, mine, [foot - 70, foot]) : hand ? litAs(hand.img, mine, hand.at) : undefined }, still, (m) => {
       if (m === 'end') return won ? undefined : shut();
-      setGo(true); t0 = performance.now();
+      setGo(true); t0 = performance.now(); if (x.egg && sig) hatch(sig, 'big');
       // 起头和收尾都跟底下的真页面叠着淡一下，接得上
       if (own && !still) c.animate([{ opacity: 0 }, { opacity: 1, offset: 110 / ms }, { opacity: 1, offset: 1 - 320 / ms }, { opacity: 0 }], { duration: ms, fill: 'both' });
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }

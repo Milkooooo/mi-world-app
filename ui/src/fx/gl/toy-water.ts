@@ -10,7 +10,7 @@ type Fly = { x: number; y: number; vx: number; vy: number; r: number; end: numbe
 const MOST = 34, BEADS = 190, vol = (r: number) => r * r * r, radius = (v: number) => Math.cbrt(v);
 
 export function waterToy(): Toy {
-  let D: Drop[] = [], B: Bead[] = [], F: Fly[] = [], n = 0, level = 0, lv = 0, want = 0, slope = 0, sv = 0, wave = 0, carry = 0, side = 1, rings: { x: number; y: number; t: number; k: number }[] = [];
+  let D: Drop[] = [], B: Bead[] = [], F: Fly[] = [], n = 0, level = 0, lv = 0, want = 0, slope = 0, sv = 0, wave = 0, carry = 0, side = 1, rings: { x: number; y: number; t: number; k: number }[] = [], peak = 0, smile = -1, shy = 0, pokes: number[] = [], mad = -1, pet = 0;
   const add = (w: World, x: number, y: number, r: number, born = 0) => { if (D.length < MOST) D.push({ id: n++, x, y, r, vx: 0, vy: 0, stick: w.rnd(0.2, 2.6), run: 0, gap: w.rnd(12, 40), born: -born, wob: w.rnd(6.3) }); };
   const bead = (x: number, y: number, r: number, born = 0) => { if (B.length < BEADS) B.push({ x, y, r, born: -born, dry: 0 }); };
   /** 水面在 x 这儿有多高（离底几个像素） */
@@ -19,7 +19,7 @@ export function waterToy(): Toy {
   const splash = (w: World, x: number, y: number, m: number, v: number) => { for (let i = 0; i < m && F.length < 40; i++) { const a = -Math.PI / 2 + w.rnd(-1, 1) * 0.95, s = v * w.rnd(0.45, 1); F.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, r: w.rnd(1.8, 6.2), end: w.rnd(0.25, 0.75), t: 0 }); } };
   return {
     fresh(w) {
-      D = []; B = []; F = []; rings = []; carry = 0; level = 0; lv = 0; wave = 1.3; slope = 0; sv = 90; want = w.strong ? 66 : 44;
+      D = []; B = []; F = []; rings = []; carry = 0; peak = 0; smile = mad = -1; shy = 0; pokes = []; level = 0; lv = 0; wave = 1.3; slope = 0; sv = 90; want = w.strong ? 66 : 44;
       const big = Math.round((w.strong ? 26 : 19) * clamp((w.w * w.h) / 340000, 0.6, 1.4)), small = Math.min(BEADS - 30, big * 7);
       // 别全糊在字上：有字的地方少放
       const spot = (): [number, number] => { for (let i = 0; i < 6; i++) { const x = w.rnd(8, w.w - 8), y = w.h * w.rnd() ** 1.15 * 0.88 + 8; if (!w.inky(x, y, 3) || w.rnd() < 0.22) return [x, y]; } return [w.rnd() < 0.5 ? w.rnd(6, 20) : w.w - w.rnd(6, 20), w.rnd(w.h * 0.85)]; };
@@ -27,8 +27,13 @@ export function waterToy(): Toy {
     },
     step(w) {
       const { dt } = w, [gx, gy] = w.tilt, R = 23;
+      // 擦干净了：剩下的水珠自己凑成一张笑脸，待一会儿再淌下去
+      const dry_ = w.h * 0.8, wet_ = D.reduce((m, d) => m + +(d.y < dry_) * 4, 0) + B.reduce((m, q) => m + +(q.y < dry_ && !q.dry), 0); peak = Math.max(peak, wet_); shy = Math.max(0, shy - dt); if (smile < 0 && !shy && w.age > 1.4 && peak > 60 && wet_ < peak * 0.45 && (w.hand.on || w.quiet < 1)) { smile = 0; shy = 25; w.egg('one'); const z = Math.min(w.w * 0.23, 96), cx = w.w / 2, cy = w.h * 0.42, P: [number, number, number][] = [[-0.55, -0.62, 13], [0.55, -0.62, 13], ...Array.from({ length: 9 }, (_, i): [number, number, number] => { const a = Math.PI * (0.12 + (0.76 * i) / 8); return [Math.cos(a) * 1.05, Math.sin(a) * 0.92, i === 0 || i === 8 ? 8.5 : 7.4]; })]; D = D.filter((d) => Math.hypot(d.x - cx, d.y - cy) > z * 1.7); B = B.filter((q) => Math.hypot(q.x - cx, q.y - cy) > z * 1.7); for (const [x, y, r] of P) D.push({ id: n++, x: cx + x * z, y: cy + y * z, r, vx: 0, vy: 0, stick: 60, run: 0, gap: 40, born: -w.rnd(0.1, 0.7), wob: w.rnd(6.3) }); }
+      if (smile >= 0) { smile += dt; if (smile > 4.2) { smile = -1; for (const d of D) if (d.stick > 20) d.stick = w.rnd(0.6); } }
+      // 一直戳水面：戳到第七下，它不理你了——平得像镜子。顺着水面慢慢摸一摸才哄得好
+      if (mad >= 0) { mad += dt; wave = Math.min(wave, 0.05); lv *= 0.8; slope *= Math.exp(-dt * 6); sv *= Math.exp(-dt * 9); for (const [ax, ay, bx, by] of w.segs) if (by > w.h - top(w, bx) - 34 && ay > w.h - top(w, ax) - 34) pet += Math.abs(bx - ax); if (pet > w.w * 0.9 || mad > 16) { const ok = pet > w.w * 0.9; mad = -1; wave = 1.6; if (ok) { w.egg('two', 1); for (const x of [0.2, 0.5, 0.8]) { splash(w, w.w * x, w.h - top(w, w.w * x) - 2, 12, 980); rings.push({ x: w.w * x, y: w.h - level, t: 0, k: 1 }); } } } }
       // 水面：往平里找，手机一歪、页面一滑就晃
-      [level, lv] = spring(level, lv, want, 26, 5, dt); [slope, sv] = spring(slope, sv + clamp(w.gust, -2600, 2600) * dt * 0.42 * side, clamp(-gx * w.w * 0.9, -150, 150), 30, 2.1, dt); wave = Math.max(0.22, Math.min(2.6, wave * Math.exp(-dt * 0.9) + Math.abs(w.gust) * dt * 0.0011)); if (!w.gust && w.rnd() < dt) side = w.rnd() < 0.5 ? -1 : 1;
+      [level, lv] = spring(level, lv, want, 26, 5, dt); [slope, sv] = spring(slope, sv + clamp(w.gust, -2600, 2600) * dt * 0.42 * side, clamp(-gx * w.w * 0.9, -150, 150), 30, 2.1, dt); wave = Math.max(mad >= 0 ? 0.02 : 0.22, Math.min(2.6, wave * Math.exp(-dt * 0.9) + Math.abs(w.gust) * dt * 0.0011)); if (!w.gust && w.rnd() < dt) side = w.rnd() < 0.5 ? -1 : 1;
       // 手指抹过去：碰到的都推着走
       for (const [ax, ay, bx, by] of w.segs) {
         w.wipe(ax, ay, bx, by, 25); const before = carry; for (const d of D) if (gapTo(d.x, d.y, ax, ay, bx, by) < R + d.r * 0.6) { carry += vol(d.r); d.r = 0; } for (const q of B) if (!q.dry && gapTo(q.x, q.y, ax, ay, bx, by) < R) { carry += vol(q.r); q.dry = 0.001; }
@@ -37,7 +42,7 @@ export function waterToy(): Toy {
       }
       if (!w.hand.on && carry > 0) { const r = Math.min(13.5, radius(carry)); if (r > 2.6) { add(w, w.hand.x, w.hand.y + 20, r); const d = D.at(-1); if (d) d.stick = 0.12; } carry = 0; }
       for (const [x, y] of w.taps) {
-        if (y > w.h - top(w, x) - 14) { wave = Math.min(2.6, wave + 1.5); sv += (w.w / 2 - x) * 1.5; rings.push({ x, y: w.h - top(w, x), t: 0, k: 1 }); splash(w, x, w.h - top(w, x) - 2, 15, 900); want = Math.max(20, want - 5); w.buzz('tap'); }
+        if (y > w.h - top(w, x) - 14 && mad >= 0) w.buzz('tick'); else if (y > w.h - top(w, x) - 14) { pokes = [...pokes.filter((t) => w.t - t < 9), w.t]; if (pokes.length >= 7) { pokes = []; mad = 0; pet = 0; F = []; rings = []; w.egg('two'); continue; } wave = Math.min(2.6, wave + 1.5); sv += (w.w / 2 - x) * 1.5; rings.push({ x, y: w.h - top(w, x), t: 0, k: 1 }); splash(w, x, w.h - top(w, x) - 2, 15, 900); want = Math.max(20, want - 5); w.buzz('tap'); }
         else { const d = D.find((q) => Math.hypot(q.x - x, q.y - y) < q.r + 13); if (d) { const m = Math.min(9, 3 + Math.round(d.r / 1.6)); for (let i = 0; i < m; i++) { const a = (i / m) * 6.28 + w.rnd(0.5), s = d.r + w.rnd(5, 17); bead(d.x + Math.cos(a) * s, d.y + Math.sin(a) * s, d.r * w.rnd(0.16, 0.34)); } d.r = 0; w.buzz('tick'); } else for (let i = 0; i < 5; i++) { const a = w.rnd(6.28), s = w.rnd(4, 20); bead(x + Math.cos(a) * s, y + Math.sin(a) * s, w.rnd(1, 2.7)); } }
       }
       // 抓着一颗大的拖：它跟着手指走，一路把小的都收进来
@@ -76,6 +81,6 @@ export function waterToy(): Toy {
     },
     hot: (w): Hot[] => D.filter((d) => d.r > 6 && d.born > 0.3 && d.y > 20 && w.clear(d.x, d.y, 4)).sort((a, c) => c.r - a.r).slice(0, 12).map((d) => [d.id, d.x, d.y, Math.max(17, d.r + 9)]),
     wet: () => D.filter((d) => d.r > 3.6 && d.born > 0).map((d) => [d.x, d.y, d.r + 24]),
-    pace: (w) => (F.length || rings.length || wave > 0.6 || Math.abs(sv) > 14 || w.age < 1.6 || w.grab >= 0 ? 2 : D.some((d) => d.r > 6.4 || d.stick <= 0) ? 1 : w.quiet < 12 ? 1 : 0),
+    pace: (w) => (F.length || smile >= 0 || rings.length || wave > 0.6 || Math.abs(sv) > 14 || w.age < 1.6 || w.grab >= 0 ? 2 : D.some((d) => d.r > 6.4 || d.stick <= 0) ? 1 : w.quiet < 12 ? 1 : 0),
   };
 }

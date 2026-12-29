@@ -27,6 +27,7 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
+import { Eggs } from './Eggs';
 import { Entrance, PosterTouch, Skills } from './Skills';
 
 export function RecordHost() {
@@ -111,6 +112,7 @@ export function RecordHost() {
       <div ref={body} className="record-body" key={top ? top.table + top.id : 'none'}>
         {top && !row && <p className="muted">这条档案在本机找不到了，可能已被删除或还没同步。</p>}
         {top && row && postered(top.table) && <Skills table={top.table as 'characters' | 'worlds'} id={top.id} />}
+        {top && row && postered(top.table) && <Eggs key={'egg' + top.id} table={top.table} id={top.id} />}
         {waiting.length > 0 && (
           <button className="waiting-note" onClick={() => go('archive', { section: 'changes' })}>
             <Icon name="clock" size={16} />

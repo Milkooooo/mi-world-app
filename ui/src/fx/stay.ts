@@ -10,6 +10,7 @@ import type { Aura } from './catalog';
 import type { Hot, Act } from './gl/stay';
 import { casting, onGpu, stayOn, type StayLine } from './live';
 import { rubbedIn } from './rub';
+import { prank } from './prank';
 import { playful, sigFor } from './sig';
 
 const SOFT = 'cubic-bezier(.3,.1,.3,1)';
@@ -22,6 +23,8 @@ function stage() {
       if (how === 'crook') { was?.cancel(); e.style.transformOrigin = dir > 0 ? '4px 6px' : 'calc(100% - 4px) 6px'; bent.set(e, e.animate([{ rotate: '0deg' }, { rotate: `${dir * v * 1.35}deg`, offset: 0.45, easing: SOFT }, { rotate: `${dir * v * 0.86}deg`, offset: 0.7, easing: SOFT }, { rotate: `${dir * v}deg` }], { duration: 620, delay, fill: 'both', easing: 'cubic-bezier(.5,0,.9,.5)' })); return; }
       if (how === 'fix') { const now = getComputedStyle(e).rotate; was?.cancel(); bent.delete(e); const a = parseFloat(now) || 0; e.animate([{ rotate: `${a}deg`, translate: '0 0' }, { rotate: `${-a * 0.22}deg`, translate: '0 3px', offset: 0.3 }, { rotate: `${a * 0.08}deg`, translate: '0 -2px', offset: 0.55 }, { rotate: '0deg', translate: '0 0' }], { duration: 420, easing: 'ease-out' }).finished.then(() => { if (!bent.has(e)) e.style.transformOrigin = ''; }, () => undefined); return; }
       if (how === 'sway') { const k = v * dir, big = Math.min(1, 220 / Math.max(80, e.offsetWidth)); e.animate([0, 1, -0.55, 0.3, -0.14, 0].map((q) => ({ translate: `${k * q * 7}px ${-Math.abs(k * q) * 1.5}px`, rotate: `${k * q * 1.5 * (0.4 + 0.6 * big)}deg` })), { duration: 1250, delay, easing: 'ease-in-out' }); return; }
+      /* 螺丝全松了：挂着一个角荡两下，再自己装回去 */
+      if (how === 'hang') { was?.cancel(); const o = e.style.transformOrigin; e.style.transformOrigin = '10px 10px'; const a = Math.min(26, 5200 / Math.max(180, e.offsetWidth)); e.animate([0, 1.35, 0.72, 1.16, 0.9, 1.05, 1, 1].map((q, i) => ({ rotate: `${a * q * v}deg`, offset: [0, 0.09, 0.19, 0.29, 0.39, 0.49, 0.6, 0.9][i], easing: i === 0 ? 'cubic-bezier(.5,0,.9,.5)' : i === 7 ? 'cubic-bezier(.3,1.5,.5,1)' : SOFT })).concat({ rotate: '0deg', offset: 1, easing: 'linear' }), { duration: 4300, delay }).finished.then(() => (e.style.transformOrigin = o), () => undefined); return; }
       const y = -v * 8.5; e.animate([{ translate: '0 0', easing: 'cubic-bezier(.2,.7,.4,1)' }, { translate: `0 ${y}px`, offset: 0.26, easing: 'cubic-bezier(.6,0,.9,.4)' }, { translate: '0 0', offset: 0.55, easing: 'cubic-bezier(.2,.7,.4,1)' }, { translate: `0 ${y * 0.26}px`, offset: 0.74, easing: 'cubic-bezier(.6,0,.9,.4)' }, { translate: '0 0' }], { duration: 430, delay });
     },
     clear() { for (const [e, a] of bent) { a.cancel(); e.style.transformOrigin = ''; } bent.clear(); },
@@ -49,7 +52,7 @@ export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): ((
     if (w() < 200 || h() < 260) return; box = document.createElement('div'); box.className = 'stay ' + (glass ? 'on-glass' : 'on-page'); box.setAttribute('aria-hidden', 'true'); cv = document.createElement('canvas'); box.style.setProperty('--w', w() + 'px'); box.style.setProperty('--h', h() + 'px'); if (glass) { const p = getComputedStyle(d); box.style.setProperty('--pt', p.paddingTop); box.style.setProperty('--pl', p.paddingLeft); } box.append(cv);
     line = stayOn(cv, [table, id], aura, { w: w(), h: h(), strong: false }, (m) => {
       if (gone) return;
-      if (m.k === 'live') { shown = true; box!.classList.add('up'); } else if (m.k === 'hot') { spots(m.L); wet = m.wet; } else if (m.k === 'hum') { buzz(m.how); if (performance.now() - tapped < 500) fun(); } else if (m.k === 'act') for (const a of m.L) { const e = els[a.i]; if (e) act.play(e, a); } else { napping = m.on; box!.dataset.nap = m.on ? '1' : ''; if (m.on) calmDown(); guard(); }
+      if (m.k === 'live') { shown = true; box!.classList.add('up'); } else if (m.k === 'hot') { spots(m.L); wet = m.wet; } else if (m.k === 'hum') { buzz(m.how); if (performance.now() - tapped < 500) fun(); } else if (m.k === 'egg') prank(d, sigFor(aura)!, m.slot, { n: m.n, at: [m.x, m.y], halt: (on) => { if (!resting) line?.rest(on); } }); else if (m.k === 'act') for (const a of m.L) { const e = els[a.i]; if (e) act.play(e, a); } else { napping = m.on; box!.dataset.nap = m.on ? '1' : ''; if (m.on) calmDown(); guard(); }
     });
     if (!line) return void (box = null); d.prepend(box); listen(); guard(); if (!press(false)) leave();
   }
@@ -102,8 +105,8 @@ export function haunt(d: HTMLElement, table: string, id: string, aura: Aura): ((
     /* 上头又开了一层、切到后台、正在放招：歇着 */
     const look = () => { const no = !free(); if (no === resting) return; resting = no; line?.rest(no); box!.classList.toggle('away', no); if (no) calmDown(); guard(); if (!no && strong) { later(60, () => { if (free()) press(false); }); } }; const watch = setInterval(look, 200); offs.push(() => clearInterval(watch)); on(document, 'visibilitychange', look);
     offs.push(useMi.subscribe((s, was) => { if (s.casting && !was.casting) { strong = true; act.clear(); look(); } if (s.theme !== was.theme || s.motion !== was.motion || s.fxLevel !== was.fxLevel) { if (motionLevel() !== 'full' || s.fxLevel !== 'full') leave(); else { dirty = true; settle(700); } } }));
-    /* 水往低处流：手机歪一点，水面就跟着找平 */
-    if (sigFor(aura) === 'tide') { let sent = 0; on(window, 'deviceorientation', (e: DeviceOrientationEvent) => { if (e.beta === null || e.gamma === null || e.timeStamp - sent < 60 || resting) return; sent = e.timeStamp; const q = Math.PI / 180, x = Math.sin(e.gamma * q) * Math.cos(e.beta * q * 0.5), y = Math.max(0.3, Math.sin(Math.min(90, Math.max(0, e.beta)) * q)), l = Math.hypot(x, y); line?.tilt(x / l, y / l); }); }
+    /* 水往低处流：手机歪一点，水面就跟着找平；藤蔓那边是歪过去就浇水 */
+    if (sigFor(aura) === 'tide' || sigFor(aura) === 'overgrow') { let sent = 0; on(window, 'deviceorientation', (e: DeviceOrientationEvent) => { if (e.beta === null || e.gamma === null || e.timeStamp - sent < 60 || resting) return; sent = e.timeStamp; const q = Math.PI / 180, x = Math.sin(e.gamma * q) * Math.cos(e.beta * q * 0.5), y = Math.max(0.3, Math.sin(Math.min(90, Math.max(0, e.beta)) * q)), l = Math.hypot(x, y); line?.tilt(x / l, y / l); }); }
   }
   function leave() { if (gone) return; gone = true; timers.forEach(clearTimeout); offs.forEach((f) => f()); act.clear(); line?.leave(); const b = box; box = null; if (b) { b.classList.remove('up'); setTimeout(() => b.remove(), 200); } }
   later(700, wait);
