@@ -6,8 +6,8 @@ import { cutOf } from '../cut';
 import { blankPlan } from './page';
 import { crackle } from './arcs';
 import { flick, slice } from './blade';
-import { sigFor, sigOf, SIGS } from '../sig';
-import { SIGPLAY } from './sigs';
+import { SIDE, sigFor, sigOf, SIGS, type Sig } from '../sig';
+import { ENCORE, LITE, roll } from './sigs';
 import { idleOf } from './sig-idle';
 import { beast, sky } from './figure';
 import { PLAYS } from './plays';
@@ -73,15 +73,16 @@ function shoot(b: Scene, p: number, cam: Cam, side: number, lite?: boolean) {
   L.x = x * k; L.y = y * k; L.roll = roll * k; L.zoom = zoom * k + 0.02 + 2 * Math.max(Math.abs(L.x), Math.abs(L.y)) + Math.abs(L.roll) * 0.9; L.blur = blur * k;
 }
 /** 专属大招：从头到尾自己排，不走“蓄力、放出去”那一套 */
-function signature(b: Scene, x: Cast, id: ReturnType<typeof sigOf> & string, p: number, o: { lite?: boolean; ms?: number }) {
-  const ms = o.ms || SIGS[id].ms, S = SIGPLAY[id];
+function signature(b: Scene, x: Cast, id: Sig, p: number, o: { lite?: boolean; ms?: number }) {
+  const side = !o.lite && b.combo >= 3 ? ENCORE[id] : undefined, ms = o.ms || (side && SIDE[id]?.ms) || SIGS[id].ms;
   b.t = (p * ms) / 1000 + b.seed * 3; b.full = true; b.live = x.main === 'bolt'; b.whip = x.arm?.kind === 'whip'; b.dur = ms / 1000; b.core = 0.6;
   paintInk(b, x.main, x);
-  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.post.bloom = 0.62; b.ahead(() => S.lite(b, p, x)); return; }
+  if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.post.bloom = 0.62; b.ahead(() => LITE[id](b, p, x)); return; }
   if (!b.plan) { b.plan = blankPlan(b.w, b.h); b.fake = true; }
+  if (!side) return roll(b, id, p);
   // 开头结尾和真页面一模一样，换过来看不出来
   b.k = 1 - io(seg(p, 0.93, 0.995)); b.lit = b.k; b.sheet('plain');
-  S.cast(b, p, x);
+  side(b, p, x);
   const e = 1 - b.k; b.amb += (1 - b.amb) * e;
 }
 export function castScene(b: Scene, x: Cast, id: MoveId, p0: number, o: { lite?: boolean; ms?: number } = {}) { play(b, x, id, p0, o); if (b.knock.length) { paintInk(b, id, x); knocks(b, id, b.knock, 1 - seg(p0, 0.92, 0.995)); } }

@@ -13,7 +13,7 @@ import { cutOf } from '../fx/cut';
 import { castOn, dragOn, knockOn, litAs, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
 import { rubbed, type Backdrop } from '../fx/rub';
 import { haunt } from '../fx/stay';
-import { asNamed, sigFor, sigOf, SIGS, staged } from '../fx/sig';
+import { asNamed, SIDE, sigFor, sigOf, SIGS, staged } from '../fx/sig';
 import { splitPage } from '../motion/split';
 import { auraOf, auraOfWorld, dress, readPick, ringOf, wornBy, writePick, type Worn } from '../lib/aura';
 import { splitName, titleOf } from '../lib/format';
@@ -126,7 +126,7 @@ type Casting = NonNullable<ReturnType<typeof useMi.getState>['casting']>;
 /** 彩蛋里插的一句话：从几成演到几成 */
 const ASIDE: Record<string, [number, number, string]> = {
   circuit: [0.70, 0.93, '跳闸了……等两秒。'], gaze: [0.52, 0.86, '一颗星的一辈子。'], tide: [0.765, 0.94, '嘘，水面平了。'], lattice: [0.47, 0.72, '卡带花屏了，吹一吹。'], chainfire: [0.49, 0.70, '抓稳，要俯冲了！'],
-  forge: [0.27, 0.94, '99%……工作永远做不完的。'], stomp: [0.40, 0.80, '照着你敲的拍子来。'], vacuum: [0.78, 0.97, '····'], overgrow: [0.645, 0.84, '渴了，先喝口水。'], rift: [0.60, 0.88, '背后也开着一扇门。'],
+  forge: [0.27, 0.94, '99%……工作永远做不完的。'], stomp: [0.40, 0.80, '照着你敲的拍子来。'], vacuum: [0.78, 0.97, '····'], overgrow: [0.645, 0.84, '渴了，先喝口水。'], rift: [0.75, 0.93, '哎，整页装反了。'],
 };
 /** 连点几下出彩蛋；两下之间最多隔多久 */
 const EGG = 3, GAP = 1600, HINT = 'mi_fx_egg';
@@ -146,7 +146,7 @@ function Cast({ x }: { x: Casting }) {
   // 自己选了“不要特效”也还能在挑特效的面板里试放
   const aura = useMemo<Aura>(() => asNamed(wornBy(a, x.table, x.id, picks) || { main: x.move, sub: [], skills: [], hue: info.hue }, x.name), []); // eslint-disable-line react-hooks/exhaustive-deps
   /** 专属大招：冲着眼前这一页来，手指划过去还能搭把手 */
-  const sig = onGpu() ? sigOf(aura, x.move) : null, own = sig && SIGS[sig];
+  const sig = onGpu() ? sigOf(aura, x.move) : null, own = sig && (x.egg && SIDE[sig] ? { ...SIGS[sig], ...SIDE[sig] } : SIGS[sig]);
   /** 有彩蛋可看（正放着的就是彩蛋，那就没有了） */
   const rift = !sig && onGpu() && cutOf(aura, x.move)?.gap === 0.1, more = (!!own || rift) && !x.egg && moving(), [plainly] = useState(() => eggs() < 2);
   const ms = own ? own.ms : castMs(x.move), [name, also] = splitName(row ? titleOf(row) : ''), kind = labelOf(names, x.move);
@@ -176,6 +176,8 @@ function Cast({ x }: { x: Casting }) {
     const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: x.egg ? EGG : 1, beat, pic: art ? litOnScreen(art, mine, [foot - 70, foot]) : hand ? litAs(hand.img, mine, hand.at) : undefined }, still, (m) => {
       if (m === 'end') return won ? undefined : shut();
       setGo(true); t0 = performance.now();
+      // 起头和收尾都跟底下的真页面叠着淡一下，接得上
+      if (own && !still) c.animate([{ opacity: 0 }, { opacity: 1, offset: 110 / ms }, { opacity: 1, offset: 1 - 320 / ms }, { opacity: 0 }], { duration: ms, fill: 'both' });
       if (still) { buzz('thud'); later(shut, motionLevel() === 'off' ? 1100 : 1500); return; }
       if (own) { for (const [t, how] of beat ? [...own.beats.filter(([t]) => t < 0.6 || t > 0.86), ...beat.slice(0, 8).map((v) => [0.635 + 0.205 * v, 'tap'] as const)] : own.beats) later(() => buzz(how), ms * t); return; } // 每一下都有出处，画面自己会晃
       if (slit) { later(() => { mend = splitPage(slit, slit.at - 0.004, ms); }, ms * (slit.at - 0.004)); later(() => buzz('thud'), ms * slit.end); }

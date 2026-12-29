@@ -11,6 +11,9 @@ import type { Rub } from '../rub';
 import { sigOf, SIGS } from '../sig';
 import { castScene, idleScene, paintInk, type Cast } from './direct';
 import { Scene } from './scene';
+import { claim, spare } from './film/brew';
+import { needsOf } from './film';
+import { ENCORE } from './sigs';
 import { KNOCK_S } from './knock';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
 
@@ -40,7 +43,11 @@ export class Bench {
   get real() { const { gl } = this.lab, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
   arm(id: string, im: ImageData | null, kind: string) { if (im) this.lab.giveArm(id, im, kind); else this.lab.noArm(id); }
   /** 趁闲着把颜料调好；还有没调的就返回 true */
-  warm(n = 1) { while (n-- > 0) { const k = COMMON.shift(); if (!k) return false; this.lab.prog(k); } return COMMON.length > 0; }
+  warm(n = 1) { while (n-- > 0) { const k = this.soon.shift() || COMMON.shift(); if (!k) return false; this.lab.ready([k]); } return this.soon.length + COMMON.length > 0; }
+  /** 多半马上要用的：一样一样慢慢调，不跟别的抢 */
+  private soon: string[] = [];
+  /** 大招画多细：照这台手机的快慢挑一档 */
+  private get rank() { return this.fixed || this.cq >= 0.7 ? 0 : this.cq >= 0.52 ? 1 : 2; }
 
   who(L: Pick<Look, 'aura' | 'arm'>): Cast {
     let arm: Arm | undefined = L.arm;
@@ -137,7 +144,7 @@ export class Bench {
     castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
   }
   /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
-  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); for (const lite of sigOf(l.aura) ? [true, false] : [false]) for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5, lite }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); }
+  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); const sig = sigOf(l.aura); for (const lite of sig ? [true] : [false]) for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5, lite }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); if (sig) this.soon = needsOf(sig, this.rank); }
   /** on：go 开演、end 散场。返回的函数用来叫停 */
   cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void, page?: Rub): () => void {
     const g = cv.getContext('bitmaprenderer')!, { lab, s } = this, x = this.who(o as unknown as Look), need = new Set<string>(AFTER);
@@ -147,8 +154,11 @@ export class Bench {
     this.trail = []; this.taps = []; this.nth = 0; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
     if (!o.lite && (sigOf(o.aura, o.move) || page)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
     page?.pic.close(); page?.map.close();
+    const sig = o.lite ? null : sigOf(o.aura, o.move), film = !!sig && !!this.plan && ((o.combo || 0) < 3 || !ENCORE[sig]); let tier = this.rank; claim(lab.gl); spare(tier);
     s.need.clear();
-    for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);
+    // 大招用的颜料有现成的单子；别的先空演一遍，看看要用哪些
+    if (film) for (const k of needsOf(sig!, tier)) need.add(k);
+    else for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);
     if (!o.lite) { this.knock(o.w / 2, o.h / 2); this.now = 0.12; this.stage(o, x, 0.5, 2); this.now = 0.9; this.stage(o, x, 0.5, 2); this.taps = []; this.nth = 0; this.now = 0; } // 点一下要用的颜料也先备着
     for (const k of s.need) need.add(k);
     const show = (p: number, sec: number) => { this.now = sec; if (this.wet) { lab.giveRub(this.mark); this.wet = false; } this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
@@ -157,13 +167,15 @@ export class Bench {
       if (lab.lost) { off = true; return on('end'); }
       const now = performance.now();
       if (!t0) {
-        if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : o.lite ? 2600 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 实在等不到：入场招就算了
+        if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : film ? 6000 : o.lite ? 2600 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 实在等不到：入场招就算了
         t0 = now; on('go');
         if (still) { const g = !o.lite && sigOf(o.aura, o.move); show(g ? SIGS[g].pose : 0.46, 3); return; }
       } else {
         slow = slow * 0.72 + (now - last) * 0.28;
         // 掉帧了：放粗一档，粒子也少撒一点
         if (++seen > 8 && slow > 25 && this.cq > 0.4 && !this.fixed) { this.cq = Math.max(0.4, this.cq * 0.84); seen = 0; slow = 0; this.keep(this.q, this.cq); }
+        // 还是吃力：换省力的画法。先在旁边调好，调好了再换
+        if (film && this.rank > tier && lab.ready(needsOf(sig!, this.rank))) spare(tier = this.rank, true);
       }
       last = now;
       const p = (now - t0) / ms;

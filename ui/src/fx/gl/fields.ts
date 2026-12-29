@@ -51,6 +51,17 @@ float up=atan(u.y,u.x)-uT*.8;float lens=S(sh-.01,sh+.03,r)*exp(-(r-sh)*7.)*(.45+
 vec3 c=mix(cA,cB,S(.9,2.,d))*disk*1.7+cW*pow(min(disk,1.6),2.4)*.4+mix(cA,cW,.5)*lens*1.5+cW*ring*2.;
 float halo=exp(-r*1.5)*.32;c+=cA*halo;float dark=S(sh+.02,sh-.03,r)*(1.-front*min(disk*2.,1.));o=vec4(c*uG*uK*(1.-dark),dark*uK);}`,
 
+  /** 小小一道空间裂隙：折线撕开的口子，断口往里退两层，里头是另一片天，边上带几条支缝。uX：半长、半宽、朝哪边斜 */
+  tear: `float pl(float x,float s){float i=floor(x),f=x-i;return mix(h1(i+s*13.),h1(i+1.+s*13.),f);}
+float md(float x){return uX.x*(.20*(pl(x*2.6+20.,1.)-.5)+.07*(pl(x*8.+40.,2.)-.5));}
+float lp(float x,float s){float q=max(0.,1.-abs(x));return uX.y*pow(q,.72)*(.55+.9*pl(x*4.+30.+s*50.,3.)+.4*(pl(x*13.+60.+s*50.,4.)-.5));}
+void main(){vec2 e=rot(uX.z)*p;float L=max(uX.x,.001),x=e.x/L,aa=fwidth(e.y)*1.2+1e-5,y=e.y-md(x),s=step(0.,y),d=abs(y)-lp(x,s);if(abs(x)>=1.)d=max(d,(abs(x)-1.)*L);
+if(abs(x)>1.5||abs(e.y)>L*.75){o=vec4(0.);return;}float in_=S(aa,-aa,d);vec3 c=vec3(0.);
+if(in_>0.){vec2 q=e/L;float n=fbm(q*1.7+vec2(uT*.10,uSd)),m=fb3(q*3.6-vec2(uSd,uT*.16)+n*2.);c=mix(cB*.6,vec3(.80,.18,.72),m)*pow(n*1.42,4.)*.55+cW*pow(n*m*2.3,5.)*.35;vec2 g=q*9.+vec2(uT*.35,0.),id=floor(g),h=h2(id);c+=cW*step(.72,h.y)*exp(-length(fract(g)-.2-h*.6)*16.)*(.6+.4*sin(uT*3.+h.x*40.))*1.6;
+for(int k=2;k>=1;k--){float f=float(k)*.5,d2=abs(y)-lp(x,s)*(1.-.42*f)-L*.02*(pl(x*7.+float(k)*17.,6.)-.5),o2=S(-aa,aa,d2);c=mix(c,mix(cB*.10,cB*.03,f)*(.6+.9*pl(x*15.+float(k)*5.,7.))*(s>.5?1.4:.6),o2);c+=mix(cA,cW,.25)*exp(-abs(d2)/aa)*(.55-.38*f);}}
+float al=0.;for(int j=0;j<5;j++){float f=float(j),h=h1(f*7.+51.),h_=h1(f*7.+61.),up=mod(f,2.)*2.-1.,sx=-.78+1.56*(f+.2+.6*h)/5.;vec2 b=e-vec2(sx*L,md(sx)+up*lp(sx,step(0.,up))*.85);float an=up*(.7+.9*h_),l=L*(.16+.24*h_);vec2 D=vec2(cos(an)*(h>.5?1.:-1.),sin(an));float u=dot(b,D)/l,v=b.x*-D.y+b.y*D.x-l*.22*(pl(u*4.+f*9.,8.)-pl(f*9.,8.));if(u<0.||u>1.)continue;float hw=uX.y*.10*(1.-u),de=abs(v)-hw;al=max(al,S(aa,-aa,de));c+=(mix(cA,cW,.45)*exp(-abs(de)/aa)*.6+cA*exp(-max(de,0.)/(L*.05))*.06)*(1.-u)*(1.-in_);}
+float ed=exp(-abs(d)/(aa*1.1))*step(abs(x),1.),hz=exp(-max(d,0.)/(uX.y*.55+.004))*S(1.25,.6,abs(x))*(1.-in_);c+=mix(cA,cW,.8)*ed*(.8+.7*s)+cA*hz*.20;o=vec4(c*uG*uK,clamp(in_+al*.9,0.,1.)*uK);}`,
+
   /** 旋涡星系 */
   spiral: `void main(){vec2 u=rot(uX.y)*p/uX.x;u.y/=uX.z;float r=length(u),a=atan(u.y,u.x),w=uT*uY.x;vec2 q=rot(-w-1.6*log(r+.12))*u;float n=fbm(q*3.4+uSd*9.),m=fb3(q*8.);
 float arm=pow(.5+.5*cos(a*2.+log(r+.08)*5.4-w*2.),2.2);float body=exp(-r*1.35);float d=arm*body*S(.02,.42,r)*(.18+2.4*n*n);float dust=S(.62,.3,n)*arm*S(.15,.5,r);

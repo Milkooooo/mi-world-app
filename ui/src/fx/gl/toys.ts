@@ -13,5 +13,5 @@ import { grassToy } from './toy-grass';
 import { metalToy } from './toy-metal';
 import { waterToy } from './toy-water';
 
-const TOYS: Partial<Record<Sig | 'rift', () => Toy>> = { tide: waterToy, overgrow: grassToy, forge: metalToy, lattice: iceToy, gaze: lightToy, circuit: boltToy, rift: voidToy, chainfire: fireToy, stomp: earthToy, vacuum: windToy };
-export const toyFor = (x: Cast): Toy | null => TOYS[sigFor(x) || (x.main === 'void' && x.weapon === 'sword' ? 'rift' : ('' as Sig))]?.() || null;
+const TOYS: Record<Sig, () => Toy> = { tide: waterToy, overgrow: grassToy, forge: metalToy, lattice: iceToy, gaze: lightToy, circuit: boltToy, rift: voidToy, chainfire: fireToy, stomp: earthToy, vacuum: windToy };
+export const toyFor = (x: Cast): Toy | null => { const s = sigFor(x); return s ? TOYS[s]() : null; };

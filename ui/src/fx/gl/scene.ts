@@ -85,11 +85,11 @@ export class Scene {
   /** 画没画毛（毛是白的，别被光的颜色染了） */ furry = false; /** 画在白天的浅底子上 */ day = false; /** 余韵铺在白天的页面上：光换成有颜色的墨 */ onPaper = false; /** 手指划过的点：在哪儿（以半径为 1）、过了几秒 */ touch: { x: number; y: number; s: number }[] = []; /** 放招时点过的地方：在哪儿、过了几秒、第几下 */ knock: { x: number; y: number; s: number; i: number }[] = []; /** 连着放第几次了 */ combo = 0; /** 你在屏幕上敲过的节奏，0 到 1 */ beat?: number[];
   need = new Set<string>(); /** 小卡片上光晕开多少：实打实的东西（水、金属）要留住明暗，少晕一点 */ halo = 1; /** 这一屏底下有一面水 */ pond = false;
   /** 这一帧底下有张照片，照片里认得出人 */ folk = false; /** 在人前面的那些（只记下哪儿挡住了人，见 ahead） */ fore: Scene['main'] = []; private slab: number | null = null;
-  post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, /** 冲到人物前面来几成 */ front: 0, waves: [] as [number, number, number, number][] };
+  post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0] as V3, /** 冲到人物前面来几成 */ front: 0, /** 拖影：上一帧留下几成，抽、甩、扎的那一下才用 */ trail: 0, waves: [] as [number, number, number, number][] };
   begin(w: number, h: number, t: number, seed: number) {
     this.w = w; this.h = h; this.t = t; this.seed = seed; this.k = 1; this.q = -1; this.s = 0; this.core = 0.5; this.full = this.live = this.whip = this.furry = false; this.flow = '';
     this.soft = []; this.back = []; this.main = []; this.over = []; this.wet = []; this.dry = []; this.sea = [0, 0, 0, 0]; this.key = [1, 0.98, 0.95]; this.edge = null; this.cut = null; this.paper = this.tiles = null; this.amb = this.lit = 1; this.pan = 0; this.sun = [-0.45, 0.75, 0.8]; this.lens = { zoom: 0, roll: 0, x: 0, y: 0, blur: 0 };
-    this.folk = false; this.halo = 1; this.pond = false; this.fore = []; this.slab = null; this.eye = null; this.cam = CAM; this.onPaper = false; this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, waves: [] };
+    this.folk = false; this.halo = 1; this.pond = false; this.fore = []; this.slab = null; this.eye = null; this.cam = CAM; this.onPaper = false; this.post = { bloom: 1, rays: 0, reach: 0.7, chroma: 0, heat: 0, light: 1, dim: 0, flash: 0, tint: [0, 0, 0], front: 0, trail: 0, waves: [] };
     if (w > h * 1.8) this.at(w - h * 0.66, h * 0.5, h * 0.42); else this.at(w / 2, h * 0.44, Math.min(w * 0.44, h * 0.3));
     return this;
   }

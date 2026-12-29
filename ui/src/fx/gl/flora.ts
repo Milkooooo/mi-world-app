@@ -87,7 +87,8 @@ export function scatter(G: Grove, L: Loose[]) {
 }
 /** 一片叶子横几格、竖几格 */
 export const LEAFX = 4, LEAFY = 7;
-export function leafGrid() { const v: number[] = [], ix: number[] = []; for (let j = 0; j <= LEAFY; j++) for (let i = 0; i <= LEAFX; i++) v.push((i / LEAFX) * 2 - 1, j / LEAFY); for (let j = 0; j < LEAFY; j++) for (let i = 0; i < LEAFX; i++) { const a = j * (LEAFX + 1) + i, b = a + LEAFX + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); } return { v: new Float32Array(v), ix: new Uint16Array(ix) }; }
+/** 一片叶子分几格。远处的小叶子（画出来还没指甲盖大）用粗的那张，看不出差别 */
+export function leafGrid(nx = LEAFX, ny = LEAFY) { const v: number[] = [], ix: number[] = []; for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) v.push((i / nx) * 2 - 1, j / ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + nx + 1; ix.push(a, a + 1, b, a + 1, b + 1, b); } return { v: new Float32Array(v), ix: new Uint16Array(ix) }; }
 
 /** 台上 → 镜头前。uEm uEa 是机位；uLm 是从灯那边看过去的；uDp 正在从灯那边画（只记远近） */
 const EYE = `uniform vec2 uO,uS;uniform float uR,uCam,uDp;uniform mat3 uEm,uLm;uniform vec3 uEa;uniform vec4 uLb;uniform vec2 uLz;
@@ -98,7 +99,7 @@ ${EYE}out vec3 P,N,T,W;out vec2 q,uv;flat out vec4 vc,ve,vg;
 vec3 ro(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
 /* 一片薄片：x 是左右，y 从柄到尖。先对折，再起伏，再整片弯下去，最后拧 */
 vec3 sh(vec2 p){float x=p.x*s.x*.5,y=p.y,ax=abs(x),f=s.z*(1.-.45*y)*smoothstep(-.05,.25,y),z=ax*sin(f)*(1.-ax*.35/max(s.x,.1));x=x*cos(f);z+=s.w*sin(y*8.+g.x*6.28+sign(p.x)*1.4)*p.x*p.x*smoothstep(.05,.4,y);float w=g.z*y,cw=cos(w),sw=sin(w);vec2 k=vec2(x*cw-z*sw,x*sw+z*cw);float m=s.y*y,b=abs(s.y)<.02?.02:s.y;m=b*y;float Y=sin(m)/b,Z=-(1.-cos(m))/b;return vec3(k.x,Y+k.y*sin(m),Z+k.y*cos(m));}
-void main(){vec3 o0=sh(a),ox=sh(a+vec2(.06,0.))-sh(a-vec2(.06,0.)),oy=sh(a+vec2(0.,.03))-sh(a-vec2(0.,.03));vec3 w=ro(r,o0*b.w)+b.xyz;W=w;T=uEm*ro(r,normalize(ox));N=uEm*ro(r,normalize(cross(ox,oy)));q=vec2(a.x,a.y);uv=vec2(t.x+(a.x*.5+.5)*t.z,t.y+(1.-a.y)*t.w);vc=c;ve=e;vg=vec4(g.xyz,(t.z<0.?-1.:1.)*max(g.w,.001));gl_Position=put(w,P);}`;
+void main(){float dx=a.x>0.?-.08:.08,dy=a.y>.5?-.04:.04;vec3 o0=sh(a),ox=(sh(a+vec2(dx,0.))-o0)*sign(dx),oy=(sh(a+vec2(0.,dy))-o0)*sign(dy);vec3 w=ro(r,o0*b.w)+b.xyz;W=w;T=uEm*ro(r,normalize(ox));N=uEm*ro(r,normalize(cross(ox,oy)));q=vec2(a.x,a.y);uv=vec2(t.x+(a.x*.5+.5)*t.z,t.y+(1.-a.y)*t.w);vc=c;ve=e;vg=vec4(g.xyz,(t.z<0.?-1.:1.)*max(g.w,.001));gl_Position=put(w,P);}`;
 export const STEM_VS = `layout(location=0) in vec3 a;layout(location=1) in vec3 b;layout(location=2) in vec2 c;layout(location=3) in vec3 d;
 ${EYE}out vec3 P,N,W;out vec2 q;out vec3 k;void main(){W=a;N=uEm*b;q=c;k=d;gl_Position=put(a,P);}`;
 
@@ -107,7 +108,7 @@ float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i
 vec3 sky(vec3 r,float l){r=normalize(r);return (exp2(textureLod(uSky,vec2(atan(r.x,-r.z+1e-6)*.1591549+.5,asin(clamp(r.y,-1.,1.))*.3183099+.5),l).rgb*8.4959)-1.)/15.;}
 /* 从灯那边看，这一点前头有没有东西挡着。挡它的离得越远，影子越虚 */
 const vec2 PO[8]=vec2[8](vec2(-.33,.17),vec2(.41,-.29),vec2(.10,.62),vec2(-.62,-.33),vec2(.71,.38),vec2(-.24,-.80),vec2(-.86,.42),vec2(.36,-.92));
-float shade(vec3 w,float bias,float wide){if(uSo<=0.)return 1.;bias/=uLz.y;vec3 q=uLm*w;vec2 u=(q.xy-uLb.xy)/uLb.zw*.5+.5;if(u.x<.0||u.y<.0||u.x>1.||u.y>1.)return 1.;float z=min((uLz.x-q.z)/uLz.y,1.);vec2 px=.5/uLb.zw;float j=fract(52.98292*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))*6.2832,cj=cos(j),sj=sin(j);mat2 M=mat2(cj,sj,-sj,cj);
+float shade(vec3 w,float bias,float wide){if(uSo<=0.)return 1.;bias/=uLz.y;vec3 q=uLm*w;vec2 u=(q.xy-uLb.xy)/uLb.zw*.5+.5;if(u.x<.0||u.y<.0||u.x>1.||u.y>1.)return 1.;float z=min((uLz.x-q.z)/uLz.y,1.);vec2 px=.5/uLb.zw;float j=fract(52.98292*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))*6.2832,cj=cos(j),sj=sin(j);mat2 M=mat2(cj,sj,-sj,cj);if(uSo>1.5){/* 小叶子：四个点就够 */float s=0.;for(int i=0;i<4;i++)s+=step(textureLod(uSh,u+M*PO[i*2]*px*wide*.35,0.).r,z-bias*1.4);return 1.-s*.25;}
 float bl=0.,nb=0.;for(int i=0;i<4;i++){float d=textureLod(uSh,u+M*PO[i*2]*px*wide,0.).r;if(d<z-bias){bl+=d;nb+=1.;}}if(nb<.5)return 1.;float gap=(z-bl/nb)*uLz.y,rad=clamp(gap*.34,.004,wide);float s=0.;for(int i=0;i<8;i++)s+=step(textureLod(uSh,u+M*PO[i]*px*rad,0.).r,z-bias*(1.+rad*8.));return 1.-s*.125;}
 vec4 high(vec3 w){float h=step(uWall,w.z);return vec4(h,h*clamp((w.z-uWall)*.625,0.,1.),0.,1.);}
 /* 钻到卡片背后去的那截，卡片会替它挡光 */

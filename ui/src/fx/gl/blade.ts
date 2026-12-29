@@ -72,9 +72,9 @@ export function slice(b: Scene, arm: Arm | undefined, c: Cut, p: number, ms: num
   for (let i = 0; i < 16; i++) { const a = onLine(b, c, ((i + b.r(i, 9)) / 16 - 0.5) * L * 2.1, 0, 0.1), s = sec - 0.06 - b.r(i, 10) * 0.05; b.bits({ n: 46, way: 'burst', age: s, life: 0.8, at: a, dir: [-Math.sin(c.ang) * (i % 2 ? 1 : -1), Math.cos(c.ang) * (i % 2 ? 1 : -1), 0.2], cone: 0.75, v: [0.5, 5.2], drag: 3, size: [0.006, 0.02], long: 1.7, br: 2.1, seed: i }).bits({ n: 5, way: 'burst', age: s, life: 1.5, at: a, dir: [0, 0, 1], cone: 1, v: [0.4, 2.4], drag: 1.4, spr: 'shard', solid: true, size: [0.03, 0.1], spin: 6, flip: 5, br: 1.1, seed: i + 40 }); }
   for (let i = 0; i < 12; i++) { const e = (sec * (0.5 + b.r(i, 1) * 0.5) + b.r(i, 2)) % 1, m = i % 2 ? 1 : -1, a = onLine(b, c, (b.r(i, 3) - 0.5) * L * 1.9 + e * 0.25, m * (g + (1 - e) ** 1.5 * (0.5 + b.r(i, 4) * 1.2)), 0.4 * (1 - e)), k = hump(e, 0, 0.25, 1) * pull; if (k > 0.03) b.cube(a, (0.03 + b.r(i, 5) * 0.055) * (1 - e * 0.6), turn(t * 1.6 + i, t * 1.2 + i * 2, 0), { k, rim: 1.2, em: 0.1, tone: [0.5, 0.45, 0.7] }); }
   if (dark) {
-    // 缝的那一头：一个小黑洞在转，把两边的光往里拽
+    // 缝的那一头：里头还有一道更深的口子，把两边的光往里拽
     const a = onLine(b, c, 0), z = back(seg(p, c.at + 0.05, c.at + 0.2)) * (1 - inn(seg(p, c.shut - 0.02, c.end - 0.015)));
-    if (z > 0.02) { b.field('hole', { k: 1, x: [0.62 * z, c.ang * 0.7 - 0.2, 0.27], at: [a[0], a[1]], g: 1.1, over: true }); P.waves.push([c.x, 1 - c.y, 0.17 * z, -0.035 * z]); }
+    if (z > 0.02) { b.field('tear', { k: 1, x: [1.25 * z, 0.24 * z, -c.ang + 0.5], at: [a[0], a[1]], g: 1.1, over: true }); P.waves.push([c.x, 1 - c.y, 0.17 * z, -0.035 * z]); }
     b.bits({ n: 1100 * pull, way: 'gather', at: a, life: 1.1, r: [1.4, 3.4], w: 2.8, drag: 2.2, size: [0.006, 0.024], long: 2.1, br: 1.8, fin: 0.2, fout: 0.1 });
     // 剑在缝里又闪了几下：看不见人，只看见刀光
     for (let i = 0; i < 4; i++) { const d = ((p - c.at - 0.13 - i * 0.055) * ms) / 1000; if (d < 0 || d > 0.4) continue; const e = out(clamp(d * 12)), an = c.ang + (i % 2 ? 1.1 : -0.8) + i * 0.3, w = 1.9, x = a[0] + (b.r(i, 7) - 0.5) * 1.2, y = a[1] + (b.r(i, 8) - 0.5) * 1.2; b.band([0, 0.25, 0.5, 0.75, 1].map((h): V3 => [x + Math.cos(an) * w * (h * e * 2 - 1), y + Math.sin(an) * w * (h * e * 2 - 1), 0.3]), { wide: (h) => 0.055 * Math.sin(Math.min(1, h + 0.02) * 3.1), mat: 0, k: 2 * Math.exp(-d * 8), over: true }); }

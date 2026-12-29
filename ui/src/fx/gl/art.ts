@@ -9,6 +9,7 @@ import fire from '../art/fire.webp';
 import grain from '../art/grain.webp';
 import leaf from '../art/leaf.webp';
 import muzzle from '../art/muzzle.webp';
+import rime from '../art/rime.webp';
 import sky from '../art/sky.webp';
 import shop from '../art/shop.webp';
 import slam from '../art/slam.webp';
@@ -18,10 +19,10 @@ import swell from '../art/swell.webp';
 /** blaze 是一长条连着烧的火，左右接得上 */
 export type Reel = 'blaze' | 'boom' | 'fire' | 'muzzle' | 'slam' | 'crown';
 /** 环境的光（studio 摄影棚、shop 压暗了地板的那间棚，给金属用、sky 多云的海边）和能无缝平铺的波纹（swell），见 tools/bake/water.py */
-export type ArtId = Reel | 'carve' | 'grain' | 'leaf' | 'studio' | 'shop' | 'sky' | 'swell';
+export type ArtId = Reel | 'carve' | 'grain' | 'leaf' | 'studio' | 'shop' | 'sky' | 'swell' | /** 整屏的霜花：先后、厚薄、冰里的裂隙，见 tools/bake/rime.py */ 'rime';
 /** 要能一直铺下去的 */ export const LOOPS = new Set<ArtId>(['studio', 'shop', 'sky', 'swell']);
 type Sheet = { n: number; cols: number; w: number; h: number; p: number; e?: number };
-const URLS: Record<ArtId, string> = { blaze, boom, carve, crown, fire, grain, leaf, muzzle, slam, studio, shop, sky, swell };
+const URLS: Record<ArtId, string> = { blaze, boom, carve, crown, fire, grain, leaf, muzzle, rime, slam, studio, shop, sky, swell };
 export const reel = (id: Reel) => MAP[id] as Sheet;
 export type Piece = keyof (typeof MAP)['carve']['at'];
 /** 这一件在大图上的哪儿：左、上、宽、高 */

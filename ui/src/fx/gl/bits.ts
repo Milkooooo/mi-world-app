@@ -1,5 +1,6 @@
 // 粒子：几千上万颗，位置全由显卡按“第几颗、过了多久”直接算出来，不占处理器。
 // 有前后：离镜头近的大而虚，远的小而实；飞得快的拖成一道光；花瓣、羽毛、碎石会翻身，翻到正面才亮。
+import { CH } from './film/text';
 import type { Prog } from '../../scene/gl';
 
 /** 怎么动 */
@@ -103,11 +104,11 @@ export function drawSprites(): OffscreenCanvas {
   SPRITES.forEach((s, i) => { g.save(); g.beginPath(); g.rect((i % 8) * 128, (i >> 3) * 128, 128, 128); g.clip(); g.translate((i % 8) * 128 + 64, (i >> 3) * 128 + 64); g.scale(60, 60); DRAW[s](); g.restore(); });
   return c;
 }
-/** 代码雨、字谜里那些字：8×8 一张 */
+/** 代码雨、字谜里那些字：8×8 一张，全是写代码真用得上的（顺序跟 film/text.ts 的 CH 一一对上，一行行代码才拼得出来） */
 export function drawGlyphs(): OffscreenCanvas {
-  const c = new OffscreenCanvas(512, 512), g = c.getContext('2d') as G, T = [...'0123456789ABCDEFアイウエオカキクケコサシスセソタチツテトナニ<>{}[]=+*/&#%$@!?米世界星光風火水木金土雷空0101'];
+  const c = new OffscreenCanvas(512, 512), g = c.getContext('2d') as G;
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 46px monospace';
-  for (let i = 0; i < 64; i++) g.fillText(T[i % T.length], (i % 8) * 64 + 32, (i >> 3) * 64 + 34);
+  [...CH].forEach((t, i) => g.fillText(t, (i % 8) * 64 + 32, (i >> 3) * 64 + 34));
   return c;
 }
 /** 噪声：四个互不相干的通道，左右上下都接得上 */

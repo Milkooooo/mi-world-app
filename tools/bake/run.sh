@@ -9,3 +9,4 @@ $P carve.py 3 flesh bones claws scyth grip charm rock ice       # 手臂、骨�
 $P flora.py                                                     # 叶、花、羽毛、霜、水光、树皮
 $P pack.py                                                      # 打包
 $P leaf.py "${LEAF:?真叶子照片在哪儿：gltf-sample-assets/Models}"          # 真叶子、羽毛（照片来源见 docs/licenses.md），放在打包后头
+$P rime.py                                                      # 整屏的霜花（要有 gcc）

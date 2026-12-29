@@ -160,7 +160,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     pics.delete(m.id); pics.set(m.id, im); if (pics.size > 40) pics.delete(pics.keys().next().value!);
     const b = gpu(); b?.lab.givePic(m.id, im);
     if (b) { const wait = [...cells.values()].filter((c) => c.still && c.shown && c.look.pic?.id === m.id); if (wait.length) { draw(b, wait, 0, true); retry(); } }
-  } else if (m.k === 'warm') { const b = gpu(); if (b) for (const l of m.looks) b.foresee(l); }
+  } else if (m.k === 'warm') { const b = gpu(); if (b) { for (const l of m.looks) b.foresee(l); warm(); } }
   else if (m.k === 'cast') {
     linger?.it.yield();
     stop?.(); stop = null; show = m.n;

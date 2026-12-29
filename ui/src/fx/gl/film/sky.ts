@@ -1,0 +1,24 @@
+// 云海：真的有厚度，太阳从斜上方照，背光的肚子是青的。中间留一只风眼，云绕着它打旋
+import { brew, graded, thrift } from './brew';
+import type { Lab } from '../lab';
+import type { Scene, V3 } from '../scene';
+const FULL = `layout(location=0) in vec2 a;out vec2 uv;void main(){uv=a*.5+.5;gl_Position=vec4(a,0.,1.);}`;
+const FS = `in vec2 uv;uniform sampler2D uN;uniform vec2 uS,uO,uC;uniform float uR,uCam,uW,uTw,uHo,uK,uWis;uniform vec2 uZ,uSl;uniform vec3 uAx;uniform vec4 uPa[5],uPb[5];uniform int uPn;uniform mat3 uM;uniform vec3 uE,uSun,uSh,uLt;out vec4 o;
+float n2(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
+float n3(vec3 p){float z=floor(p.z),f=fract(p.z);f=f*f*(3.-2.*f);return mix(n2(p.xy+z*37.17),n2(p.xy+(z+1.)*37.17),f);}
+float den(vec3 p,int oc){vec2 q=p.xy-uC-uSl*p.z;float r=length(q),an=uTw/(r*.8+.55),c=cos(an),s=sin(an);q=mat2(c,-s,s,c)*q;vec3 w=vec3(q*1.75,p.z*1.7)+vec3(uW*.22,uW*.10,-uW*.05);float f=0.,a=.5;
+float hz=(p.z-uZ.x)/(uZ.y-uZ.x),pf=smoothstep(0.,.22,hz)*smoothstep(1.,.45,hz);/* 天高处、地低处、风眼里头本来就没云，还有头两层一看就凑不够的，后头都不用算了 */if(pf<.01||r<uHo*.16){if(uPn==0)return 0.;}else for(int i=0;i<oc;i++){f+=a*n3(w);w=w*2.07+vec3(9.1,3.7,5.3);a*=.5;if(i==1&&(f+a*2.)*2.1-.96+.20*pf<0.)break;}if(oc<4)f+=a*.9;
+float ho=smoothstep(uHo*.45,uHo*1.15,r+(f-.5)*1.1*uHo);float D=max(0.,f*2.1-.96+.20*pf)*pf*ho*(1.+.4*smoothstep(uHo*2.2,uHo,r));for(int i=0;i<uPn;i++){vec3 v=p-uPa[i].xyz;float al=dot(v,uAx),rr=length(v-uAx*al),w=uPb[i].x*(.6+.9*n3(p*7.+uPa[i].xyz*9.));if(uWis>.5){vec3 dr=(v-uAx*al)/max(rr,.04);float w2=uPb[i].x*(1.1+.9*n3(dr*2.3+uPa[i].x*3.+float(i)*7.)),e=(rr-uPa[i].w)/w2,k=1.-(e>0.?e*e*1.5:e*e*1.15)-al*al*1.4/(w2*w2);if(k>0.){vec3 z=vec3(dr.xy*3.6,rr*1.5-uPa[i].w*.9+float(i)*4.)+uAx*al*2.;float f=.50*n3(z*1.5)+.30*n3(z*3.6+3.)+.20*n3(z*8.1+7.);D+=uPb[i].y*k*smoothstep(.46,.92,f+.24*k);}continue;}float g=length(vec2(al*1.3,rr-uPa[i].w))/w;D+=uPb[i].y*max(0.,1.-g*g)*(.35+1.1*n3(p*13.+uPa[i].xyz*5.));}return D;}
+void main(){vec2 s=(uv*uS-uO)/uR;vec3 eo=vec3(0.,0.,uCam),ed=vec3(s/uCam,-1.);vec3 ro=(eo-uE)*uM,rd=ed*uM;if(abs(rd.z)<1e-3){o=vec4(0.);return;}
+float ta=(uZ.y-ro.z)/rd.z,tb=(uZ.x-ro.z)/rd.z,t0=max(min(ta,tb),.12),t1=max(ta,tb);if(t1<=t0){o=vec4(0.);return;}t1=min(t1,t0+7.);
+float jt=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));const int N=LV==0?30:LV==1?21:15;float dt=(t1-t0)/float(N),T=1.;vec3 c=vec3(0.);float len=length(rd);
+for(int i=0;i<N;i++){float t=t0+(float(i)+jt)*dt;vec3 p=ro+rd*t;float d=den(p,4);if(d>.004){float l1=den(p+uLt*.16,LV==0?3:2),l2=LV<2?den(p+uLt*.42,2):l1*.8,sh=exp(-(l1*3.6+l2*4.6)),near_=smoothstep(.10,.9,t);float ex=exp(-d*dt*len*17.*near_);vec3 e=mix(uSh*(.55+.75*smoothstep(uZ.x,uZ.y,p.z)),uSun,sh*(1.-.55*exp(-d*9.)));c+=T*(1.-ex)*e;T*=ex;if(T<.02)break;}}
+o=vec4(c,1.-T)*uK;}`;
+const UP = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;out vec4 o;void main(){vec4 c=vec4(0.);for(int i=-1;i<2;i++)for(int j=-1;j<2;j++)c+=texture(uH,uv+vec2(i,j)*uPx*.9)*(i==0&&j==0?.28:(i==0||j==0?.12:.06));o=c;}`;
+const PK = graded('clouds', FULL, FS), QK = brew('clouds2', FULL, UP);
+/** 返回一笔画：哪一段高度的云。wind：风吹到哪儿了；twist：拧几成；hole：风眼多大 */
+export function clouds(b: Scene, o: { z: [number, number]; at: [number, number]; wind: number; twist: number; hole: number; /** 风眼往哪边斜：每高 1 挪多少 */ lean?: [number, number]; /** 被捅穿的地方炸开的水汽圈：圆心、半径、多粗、多浓；axis 是捅过去的方向 */ puffs?: [V3, number, number, number][]; axis?: V3; /** 水汽圈拉成一丝一丝的 */ wisp?: boolean; k?: number; sun?: V3; shade?: V3 }) {
+  const e = b.eye, S = { cx: b.cx, cy: b.cy, h: b.h, R: b.R, cam: b.cam }, M = e ? e.m : new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), at: V3 = e ? e.at : [0, 0, 0], L = [-0.62, 0.48, 0.62], n = Math.hypot(...L);
+  return (lab: Lab, s: number, H: any) => { if ((o.k ?? 1) <= 0.01) return; const gl = lab.gl, X = lab as any; const P = lab.prog(PK()), Q = lab.prog(QK); const Z = [0.5, 0.42, 0.34][thrift.lv], B = X.buf('skyhalf', Math.max(8, Math.round(H.w * Z)), Math.max(8, Math.round(H.h * Z))); X.into(B); const f = B.w / H.w, p = P.use(); gl.disable(gl.BLEND); lab.noiseTo(p); p.v2('uS', B.w, B.h).v2('uO', S.cx * s * f, (S.h - S.cy) * s * f).f('uR', S.R * s * f).f('uCam', S.cam).v3('uE', at).v2('uC', ...o.at).v2('uZ', ...o.z).v2('uSl', ...(o.lean || [0, 0])).f('uW', o.wind).f('uWis', o.wisp ? 1 : 0).f('uTw', o.twist).f('uHo', o.hole).f('uK', o.k ?? 1).v3('uSun', o.sun || [1.36, 1.46, 1.44]).v3('uSh', o.shade || [0.028, 0.150, 0.172]).v3('uLt', [L[0] / n, L[1] / n, L[2] / n]); p.m3('uM', M); { const F = (o.puffs || []).slice(0, 5); p.i('uPn', F.length).v3('uAx', o.axis || [0, 0, 1]); F.forEach(([c, r, w, k], i) => p.v4(`uPa[${i}]`, c[0], c[1], c[2], r).v4(`uPb[${i}]`, w, k, 0, 0)); } gl.bindVertexArray(X.quad); lab.square();
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindFramebuffer(gl.FRAMEBUFFER, H.fb); gl.viewport(0, 0, H.w, H.h); const q = Q.use(); lab.bind(q, 'uH', 1, B.tex); q.v2('uPx', 1 / B.w, 1 / B.h); lab.square(); };
+}
