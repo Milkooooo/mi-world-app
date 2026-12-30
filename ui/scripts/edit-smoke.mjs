@@ -2001,7 +2001,7 @@ check('旁边写着下一份是谁，没被纸盖住', /角色04/.test(held.hint
 await page.evaluate(async () => { let was = localStorage.getItem('mi_leaf_lv'), at = performance.now(); const t0 = at; while (performance.now() - at < 900 && performance.now() - t0 < 9000) { await new Promise((f) => setTimeout(f, 60)); const v = localStorage.getItem('mi_leaf_lv'); if (v !== was) { was = v; at = performance.now(); } } });
 // 松手的同时，让页面这边整整卡死一阵：纸照样一帧接一帧地走。卡多久看机器：六百毫秒，画得慢的机器按八帧算（不然一帧都轮不上，等于没查）
 const when = () => page.evaluate(() => new Promise((ok) => { const f = ({ data: m }) => { if (m.k !== 'when') return; window.__leaf.removeEventListener('message', f); ok(m.at); }; window.__leaf.addEventListener('message', f); window.__leaf.postMessage({ k: 'when' }); }));
-const steps = (L) => L.slice(1).map((t, i) => t - L[i]), beat = steps((await when()).slice(-10)).sort((x, y) => x - y)[4] || 16, jam = Math.round(Math.min(2400, Math.max(600, 8 * beat)));
+const steps = (L) => L.slice(1).map((t, i) => t - L[i]), lately = steps((await when()).slice(-13)), beat = lately.reduce((x, y) => x + y, 0) / (lately.length || 1) || 16, jam = Math.round(Math.min(2400, Math.max(600, 8 * beat)));
 await page.evaluate((jam) => { addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < jam); window.__jam = [performance.timeOrigin + t, performance.timeOrigin + performance.now()]; }, { once: true }); }, jam);
 await touch('touchEnd'); const went = await turned(n0);
 check('松手就翻到下一份', went && (await nameNow()) === '角色04', await nameNow());

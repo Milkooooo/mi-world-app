@@ -37,6 +37,11 @@ function wake() {
     const off = cv.transferControlToOffscreen(); say({ k: 'cv', cv: off, force: force > 1, lv }, [off]);
   } catch (e) { console.warn('翻页用不了显卡', e); w = null; }
 }
+/** 还没点开谁的时候就趁闲叫醒：调颜料这份力气活，别跟翻开档案的动画、开场那一招撞在一块儿 */
+export function rouse(): () => void {
+  let t: ReturnType<typeof setTimeout>; const look = () => { if (w !== undefined) return; if (!moving() || document.hidden || isBusy() || topModal()) t = setTimeout(look, 900); else wake(); };
+  t = setTimeout(look, 2600); return () => clearTimeout(t);
+}
 function hear(m: Hear) {
   if (m.k === 'up') { ok = m.ok; document.documentElement.dataset.miLeaf = ok ? 'gl' : 'dom'; if (ok) for (const k of keepers.values()) k.soon(60); else { w?.terminate(); w = null; box?.remove(); box = null; } }
   else if (m.k === 'gone') { // 画布被收走了：整套重来，最多三回

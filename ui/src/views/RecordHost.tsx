@@ -27,7 +27,7 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
-import { shut, tend } from '../fx/leaf';
+import { rouse, shut, tend } from '../fx/leaf';
 import { closeBy } from '../fx/manner';
 import { Eggs } from './Eggs';
 import { Manner } from './Manner';
@@ -41,6 +41,7 @@ export function RecordHost() {
   const top = live || ghost;
   const row = top && archive ? rowBy(archive, top.table, top.id) : null;
   const body = useRef<HTMLDivElement>(null);
+  useEffect(rouse, []);
   useEffect(() => { body.current?.closest('dialog')?.scrollTo({ top: 0 }); }, [top?.table, top?.id]);
 
   // 往里走一层：头像、星球从点的地方飞过来；全部收起：原来那张卡亮一下

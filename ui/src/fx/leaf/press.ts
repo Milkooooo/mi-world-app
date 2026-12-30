@@ -1,5 +1,5 @@
 // 画纸的那台机器：自己一块画布、自己一块显卡，跟别的特效互不相干。页面那边再忙，纸照样顺着手指走。
-import { guard, makeProg, rng, type Prog, type V3 } from '../../scene/gl';
+import { brewed, guard, makeProg, rng, type Prog, type V3 } from '../../scene/gl';
 import { drawGlyphs, noiseBytes } from '../gl/bits';
 import { mix, moveOf, span, type Move, type Now, type Pose, type Run, type V2 } from './moves';
 import { BAND_FS_, BAND_VS_, BITS_FS_, BITS_VS_, DUST_FS, DUST_VS, MAT, SHEET_FS, SHEET_VS, UNDER_FS, UNDER_VS, type Mat } from './paper';
@@ -32,8 +32,9 @@ export class Press {
   get real() { const { gl } = this, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
   private tex(min: number, wrap: number) { const { gl } = this, t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, min], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
   private prog(k: 'sheet' | 'under' | 'bits' | 'dust' | 'band') { let p = this.progs.get(k); if (!p) { const [v, f] = { sheet: [SHEET_VS, SHEET_FS], under: [UNDER_VS, UNDER_FS], bits: [BITS_VS_, BITS_FS_], dust: [DUST_VS, DUST_FS], band: [BAND_VS_, BAND_FS_] }[k]; this.progs.set(k, p = makeProg(this.gl, v, guard(f))); } return p; }
-  /** 趁闲把颜料都调好，画第一笔的时候不用等。一次调一种，全好了返回 false */
-  warm(): boolean { for (const k of ['sheet', 'under', 'bits', 'dust', 'band'] as const) if (!this.progs.has(k)) { this.prog(k); return true; } return false; }
+  /** 趁闲把颜料都调好，画第一笔的时候不用等。一次只调一种，调好了才调下一种（一口气全塞过去，整个屏幕都要跟着等），全好了返回 false */
+  warm(): boolean { for (const k of ['sheet', 'under', 'bits', 'dust', 'band'] as const) { const p = this.progs.get(k); if (!p) { this.prog(k); this.since = performance.now(); return true; } if (!brewed(this.gl, p.p) && performance.now() - this.since < 12000) return true; } return false; }
+  private since = 0;
   /** 在一块指甲盖大的画布上把这种纸翻一下、合一下。之后真要翻哪一页，都会重新 use / size */
   prime(mat: Mat) {
     const w = 16, h = 24, R: Sheet['R'] = [1, 2, 14, 20], seat = new Map(this.seat); this.size(w, h, 1); this.load('~', new OffscreenCanvas(4, 4).getContext('2d')!.canvas, { w, h, top: 1, R, day: false, tint: [0.5, 0.5, 0.5], paper: [0.5, 0.5, 0.5] }); this.use('~'); this.seat = new Map([[1, '~'], [-1, '~']]);

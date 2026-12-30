@@ -37,13 +37,13 @@ const scale = () => Math.min(top, LEVELS[lv]);
 /** 画粗 k 档；比屏幕还细的那几档本来就等于没差，不算数 */
 function coarser(k: number) { const was = lv, end = LEVELS.length - 1; while (lv < end && LEVELS[lv + 1] >= top) lv++; lv = Math.min(end, lv + k); if (lv !== was) post({ k: 'lv', lv }); }
 const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] || 0;
-/** 正演着就明显跟不上（一秒画不到三十帧）：当场画粗一点，别等下一回。看中间那个数，偶尔顿一下不算。
+/** 正演着就明显跟不上（一秒画不到三十帧）：当场画粗一点，别等下一回。看中间那个数、也看去掉最久一次的平均，偶尔顿一下不算，一顿一顿的要算。
  * 正换人的那一小会儿不动：换画布大小要等页面那边点头，它正忙着，画面会跟着停 */
-function pace(p: Play, g: Press) { const a = p.raws; if (p.how === 'go' && !p.baring) return void (p.raws = []); if (a.length < 3 || (a.length < 8 && a.reduce((x, y) => x + y, 0) < 400)) return; const ms = mid(a); p.raws = []; if (ms > 34 && lv < LEVELS.length - 1) { coarser(ms > 100 ? 3 : ms > 55 ? 2 : 1); g.size(g.s!.w, g.s!.h, scale()); } }
+function pace(p: Play, g: Press) { const a = p.raws; if (p.how === 'go' && !p.baring) return void (p.raws = []); if (a.length < 3 || (a.length < 8 && a.reduce((x, y) => x + y, 0) < 400)) return; const ms = Math.max(mid(a), (a.reduce((x, y) => x + y, 0) - Math.max(...a)) / (a.length - 1)); p.raws = []; if (ms > 34 && lv < LEVELS.length - 1) { coarser(ms > 100 ? 3 : ms > 55 ? 2 : 1); g.size(g.s!.w, g.s!.h, scale()); } }
 const poseAt = (p: Play, x = p.x): Pose => { const [, , w, h] = press!.s!.R, q = liftBy(Math.max(0, x), p.dir, p.y, w, h, p.real); return { n: q.n, F: q.F, r: q.r, v: 0, at: [p.dir > 0 ? w / 2 - 34 : 34 - w / 2, p.y] }; };
-/** 交出去、显卡还没画完的那几帧。画得快的时候随它去；真慢了最多压两帧：再多就排成长队，手指都走远了它还在补前面的 */
-const queue: { s: WebGLSync; at: number }[] = [];
-function room({ gl }: Press) { while (queue.length && gl.clientWaitSync(queue[0].s, 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(queue.shift()!.s); return queue.length < (queue.length && now() - queue[0].at > 40 ? 2 : 4); }
+/** 交出去、显卡还没画完的那几帧。先压两帧看看；真画得快（一帧交出去两拍内就画完）才放宽，不然排成长队，手指都走远了它还在补前面的 */
+const queue: { s: WebGLSync; at: number }[] = []; let lag = 99;
+function room({ gl }: Press) { while (queue.length && gl.clientWaitSync(queue[0].s, 0, 0) !== gl.TIMEOUT_EXPIRED) { const q = queue.shift()!; gl.deleteSync(q.s); lag = now() - q.at; } return queue.length < (lag < 36 && !(queue.length && now() - queue[0].at > 36) ? 3 : 2); }
 function handed({ gl }: Press) { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) queue.push({ s, at: now() }); gl.flush(); }
 /** 硬要软件画的时候（测试）才记 */
 let diary: number[] | null = null;
@@ -85,7 +85,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
     if (PRIME.length) setTimeout(warm, run ? 400 : 40);
   }; return void setTimeout(warm, 0); }
   const g = press; if (!g) return;
-  if (m.k === 'page') { later = later.filter((q) => q.k !== 'drop' || q.id !== m.id); g.load(m.id, m.pic, m.s); m.pic.close(); return; }
+  if (m.k === 'page') { later = later.filter((q) => q.k !== 'drop' || q.id !== m.id); g.load(m.id, m.pic, m.s); m.pic.close(); g.gl.flush(); /* 现在就搬进显卡，别攒到掀起来那一下 */ return; }
   if (m.k === 'drop' || m.k === 'under') { if (run?.how === 'go') later.push(m); else seat(m); return; }
   if (m.k === 'hold') { if (!start({ n: m.n, how: 'hold', dir: m.dir, y: m.y, wy: m.y, real: m.real, slow: !!m.slow }, m.id)) post({ k: 'over', n: m.n, ms: 0 }); return; }
   if (m.k === 'to') { if (run?.how === 'hold') { run.want = m.x; run.wy = m.y; run.on = m.lit; } return; }
