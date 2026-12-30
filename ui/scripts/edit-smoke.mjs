@@ -1933,7 +1933,7 @@ for (let r = 0; r < 6 && (await cover()).length < 6; r++) {
   if (r) { await until(() => !document.querySelector('.cast-all'), null, 30000); await calm(); await page.evaluate(() => { if (document.querySelector('dialog.record').dataset.lock !== undefined) document.querySelector('.play-done').click(); }); await until(() => document.querySelector('dialog.record').dataset.lock === undefined, null, 3000); }
   await page.click(`dialog.record .skill >> nth=${Math.max(0, nth)}`);
   const sig = await until(() => document.querySelector('.cast-all.go')?.dataset.sig, null, 40000); if (!r) check('放的是专属大招', sig, (await texts('dialog.record .skill')).join()); if (!sig) break;
-  if (SHOT) for (let i = 1; await on() && i < 14; i++) { await shot(`fine-${r ? r + '-' : ''}${i}`); await settle(200); }
+  if (SHOT && !r) for (let i = 1; await on() && i < 14; i++) { await shot('fine-' + i); await settle(200); } // 截图只留第一招的：补放是为了量够，别跟画面抢力气
   await until(() => !document.querySelector('.cast-all.go'), null, 30000);
 }
 seen.push(...await cover()); await page.evaluate(() => clearInterval(window.__eye));
