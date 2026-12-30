@@ -76,7 +76,9 @@ void main(){vec2 p=(a-.5)*uR.zw;vec3 w=shape(p),x=shape(p+vec2(1.5,0.)),y=shape(
 /** 打光：平着的地方一点不变（就是页面本来的颜色），弯起来的地方才有明暗 */
 export const LIGHT = `
 const vec3 Ld=vec3(-.36,-.52,.775);
-vec3 lit(vec3 c,vec3 N,vec3 V,float k,vec3 sh){float d=max(dot(N,Ld),0.)/Ld.z;vec3 H=normalize(Ld+V);float s=pow(max(dot(N,H),0.),26.)-pow(max(normalize(Ld+vec3(0.,0.,1.)).z,0.),26.);return c*mix(1.,clamp(d,.16,1.22),k)+sh*max(s,0.);}
+/* 背光的一面最暗能暗到哪儿：白天的房间到处是散光，不会黑 */
+float dim=.16;
+vec3 lit(vec3 c,vec3 N,vec3 V,float k,vec3 sh){float d=max(dot(N,Ld),0.)/Ld.z;vec3 H=normalize(Ld+V);float s=pow(max(dot(N,H),0.),26.)-pow(max(normalize(Ld+vec3(0.,0.,1.)).z,0.),26.);return c*mix(1.,max(min(d,1.22),dim+(1.-dim)*.28*max(d,0.)),k)+sh*max(s,0.);}
 /* 页面的边：上面两个角是圆的 */
 float edge(vec2 P){vec2 b=uR.zw*.5;const float r=26.;vec2 q=vec2(abs(P.x)-b.x+r,-P.y-b.y+r);float d=q.x>0.&&q.y>0.?length(q)-r:-9.;return smoothstep(.6,-.6,d);}
 `;
@@ -98,7 +100,7 @@ float claw(float y,float i){float v=y/uR.w;return uCut.x+(i-1.)*62.*(1.+.35*v)-v
 vec3 pg(vec2 p){return texture(uPg,clamp(p/uR.zw+.5,.001,.999),-.6).rgb;}
 vec3 pgb(vec2 p,float l){return textureLod(uPg,clamp(p/uR.zw+.5,.001,.999),l).rgb;}
 void main(){
- vec2 P=vP;float t=uTm.x,u=uTm.y,k=uTm.z,a=edge(P),s=dot(P,uCurl.xy);vec3 V=normalize(eye()-vW),N=normalize(vN);bool bk=dot(N,V)<0.;if(bk)N=-N;
+ dim=mix(.20,uMat==7?.36:.52,uDay);vec2 P=vP;float t=uTm.x,u=uTm.y,k=uTm.z,a=edge(P),s=dot(P,uCurl.xy);vec3 V=normalize(eye()-vW),N=normalize(vN);bool bk=dot(N,V)<0.;if(bk)N=-N;
  vec3 T=uTi,hot=mix(vec3(1.),T,.18);
  /* 切成几块的：只画自己那块 */
  if(uMat==10){vec2 m=vec2(-sin(uCut.z),cos(uCut.z));float d=dot(P-uCut.xy,m);if((uAt.w<.5?-d:d)<0.)discard;}
@@ -179,7 +181,7 @@ void main(){vec2 p=a.xy;vec3 c0=curl(b),cx=curl(b+vec2(2.,0.))-c0,cy=curl(b+vec2
  w+=o_;w.xy+=uR.xy;vK=a.w;vE=e;vP=p;vB=far;if(uShade>.5){float z=max(w.z,0.);w=vec3(w.xy+vec2(.16,.30)*z+3.,-2.);}vW=w;gl_Position=proj(w);if(uShade>.5)gl_Position.z=.99*gl_Position.w;}`;
 export const BITS_FS_ = `in vec2 vP;in vec3 vW;flat in vec4 vE;in float vK,vB;${COMMON}${LIGHT}uniform sampler2D uPg;uniform vec3 uTi,uPa;uniform float uDay,uRig,uShade;out vec4 o;${SKIN}
 vec3 pg(vec2 p,float l){return textureLod(uPg,clamp(p/uR.zw+.5,.001,.999),l).rgb;}
-void main(){float t=uTm.x,a=edge(vP);if(uShade>.5){o=vec4(0.,0.,0.,uShade-1.)*a;return;}
+void main(){dim=mix(.20,uMat==4?.66:.36,uDay);float t=uTm.x,a=edge(vP);if(uShade>.5){o=vec4(0.,0.,0.,uShade-1.)*a;return;}
  vec3 N=normalize(cross(dFdx(vW),dFdy(vW))),V=normalize(eye()-vW);if(dot(N,V)<0.)N=-N;vec3 N0=mix(vec3(0.,0.,1.),N,clamp(uRig*1.4,0.,1.)),c,T=uTi;float top=step(vK,.5)+step(2.5,vK),bev=step(.5,vK)*step(vK,1.5),B=length(vP-uAt.xy);
  if(uMat==4){float fr=creep(vP,B,90.);vec3 ice=mix(vec3(.80,.92,1.),T,.24);vec2 q=vP+(N.xy*26.*uRig+(n4(vP*.06).rg-.5)*15.)*fr*(.35+uRig*.65);c=iced(vP,pg(q,fr*uRig*1.3),fr,B);
   if(vK>2.5)c=mix(c,ice*(.45+.55*c),.45*uRig);else if(top<.5){/* 断面：里头是透的，有气泡和白絮 */float n=n4(vP*.09+vW.xy*.02).r;c=mix(c,mix(T*.55,ice,.45)+ice*.4*n,(bev>.5?.55:.74)*uRig);}
