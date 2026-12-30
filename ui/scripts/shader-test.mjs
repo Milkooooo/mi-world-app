@@ -11,7 +11,7 @@ import { rolldown } from 'rolldown';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mi-shader-')), entry = '\0shader-test-entry';
 const src = (f) => JSON.stringify(path.join(root, 'src', f));
-const bundle = await rolldown({ input: entry, moduleTypes: { '.webp': 'dataurl' }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; import { World } from ${src('fx/gl/stay.ts')}; import { toyFor } from ${src('fx/gl/toys.ts')}; window.fx = { World, toyFor, SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
+const bundle = await rolldown({ input: entry, moduleTypes: { '.webp': 'dataurl' }, plugins: [{ name: 'entry', resolveId: (id) => (id === entry ? id : null), load: (id) => (id === entry ? `import { Press, liftBy } from ${src('fx/leaf/press.ts')}; import { shutPose } from ${src('fx/leaf/moves.ts')}; import { Lab } from ${src('fx/gl/lab.ts')}; import { Scene } from ${src('fx/gl/scene.ts')}; import { castScene, idleScene } from ${src('fx/gl/direct.ts')}; import { castMs, CATALOG } from ${src('fx/catalog.ts')}; import { matte } from ${src('fx/gl/relight.ts')}; import { blankPics, blankPlan } from ${src('fx/gl/page.ts')}; import { SIGS, sigFor } from ${src('fx/sig.ts')}; import { World } from ${src('fx/gl/stay.ts')}; import { toyFor } from ${src('fx/gl/toys.ts')}; window.fx = { Press, liftBy, shutPose, World, toyFor, SIGS, sigFor, blankPics, blankPlan, matte, Lab, Scene, castScene, idleScene, castMs, CATALOG };` : null) }] });
 const file = path.join(tmp, 'fx.js');
 await bundle.write({ file, format: 'iife' });
 
@@ -39,7 +39,7 @@ float zSmoothstep(float a,float b,float x){return a==b?zBad():smoothstep(a,b,x);
     // last：只查合成的最后一道（贴到卡上、铺满整屏），坏点涂成洋红好数；中途算坏、后来又被盖过去的也算
     if (mode === 'last') code = /uShade|uFl;|uFlC/.test(code) ? code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);') : code;
     // 改页面的那些写到八位的图上，坏点存不住：一样涂成洋红
-    else if (mode === 'strict' && /uniform sampler2D[^;]*\buTc\b/.test(code)) code = code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);');
+    else if (mode === 'strict' && (/uniform sampler2D[^;]*\buTc\b/.test(code) || /\buCurl;/.test(code))) code = code.replace('if(bad_(o))o=vec4(0.);', 'if(zHit||bad_(o))o=vec4(1.,0.,1.,1.);');
     else code = mode === 'broken' ? code.replace('main_();', 'main_();o=vec4(zBad());') : code.replace('if(bad_(o))o=vec4(0.);o=clamp(o,0.,64.);', '');
     const k = code.indexOf(at) + at.length;
     return set.call(this, s, code.slice(0, k) + head + code.slice(k));
@@ -147,6 +147,19 @@ const last = async ({ pairs }) => {
   }
   return { bad, shots, lit };
 };
+/** 会弯的那张纸：十种材质，翻页、关页，左右、日夜，一路走到头 */
+const leaves = async () => {
+  const { Press, liftBy, shutPose } = window.fx, W = 206, H = 420, R = [6, 40, 194, 380], cv = new OffscreenCanvas(W, H), P = new Press(cv), { gl } = P, bad = [], px = new Uint8Array(W * H * 4), pic = new OffscreenCanvas(194, 380), g = pic.getContext('2d'); let shots = 0; const dull = [];
+  g.fillStyle = '#e8e2f4'; g.fillRect(0, 0, 194, 380); for (let i = 0; i < 40; i++) { g.fillStyle = `hsl(${i * 9} 50% ${20 + i}%)`; g.fillRect(10 + (i % 3) * 8, i * 9, 60 + (i * 37) % 100, 5); }
+  const look = (tag) => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px); let n = 0, lit = 0; for (let i = 0; i < px.length; i += 4) { if (px[i] > 250 && px[i + 1] < 5 && px[i + 2] > 250 && px[i + 3] > 250) n++; else if (px[i + 3] > 9) lit++; } shots++; if (n) bad.push(`${tag} ${n} 个`); return lit; };
+  for (const day of [true, false]) for (const mat of ['paper', 'bolt', 'light', 'water', 'ice', 'fire', 'metal', 'earth', 'wind', 'grass', 'void']) {
+    P.load('a', pic, { w: W, h: H, top: 1, R, day, tint: [0.5, 0.7, 0.9], paper: day ? [1, 0.98, 0.97] : [0.13, 0.12, 0.17] }); P.use('a'); P.size(W, H, 1); P.under(1, pic); P.under(-1, null);
+    const run = (shut, dir) => { const from = shut ? shutPose(mat, R[2], R[3]) : { ...liftBy(70, dir, 60, R[2], R[3], true), v: -400, at: [dir * 70, 60] }, r = { mat, shut, w: R[2], h: R[3], from, seed: 0.37 }, m = P.plan(r); let lit = 0; for (const t of [0, 0.01, 0.12, 0.25, 0.4, 0.6, 0.8, 0.97, 1]) lit = Math.max(lit, look(`${mat}·${shut ? '关' : '翻'}${dir}·${t}`, P.play(m, r, t * m.T, shut ? 0 : dir, t))); if (lit < W * H * 0.2) dull.push(mat + (shut ? '关' : '翻')); };
+    run(false, 1); run(true, 1); if (day) run(false, -1);
+    if (mat === 'paper') for (const [k, y, real] of [[0, 0, true], [40, 190, true], [160, -190, true], [90, 0, false]]) look(`掀着${k}`, P.lift({ ...liftBy(k, 1, y, R[2], R[3], real), v: 0, at: [0, 0] }, 1, k > 64 ? 1 : 0));
+  }
+  return { bad, shots, dull };
+};
 const PAIRS = [['bolt', 'whip'], ['light', 'mace'], ['water', 'trident'], ['ice', 'kunai'], ['fire', 'guns'], ['metal', 'claw'], ['earth', 'disc'], ['wind', 'bow'], ['grass', 'scythe']];
 const RUB = 96 * 208, errors = [];
 const go = async (mode, arg, fn = draw) => {
@@ -157,12 +170,13 @@ const go = async (mode, arg, fn = draw) => {
   await page.close();
   return r;
 };
-const [end, ...parts] = await Promise.all([go('last', { pairs: PAIRS }, last), ...[0, 1, 2, 3].map((from) => go('strict', { from, step: 4, pairs: PAIRS, RUB }))]);
+const [leaf, end, ...parts] = await Promise.all([go('strict', null, leaves), go('last', { pairs: PAIRS }, last), ...[0, 1, 2, 3].map((from) => go('strict', { from, step: 4, pairs: PAIRS, RUB }))]);
 const bad = parts.flatMap((p) => p.bad), layers = parts.reduce((n, p) => n + p.layers, 0);
 check('每一种特效都画得出东西', parts.every((p) => p.lit > 1e5) && layers > parts[0].moves * 20, `${layers} 层`);
 check('照最较真的显卡来算，一个坏点也没有', !bad.length, [...new Set(bad.map((b) => b.replace(/^.*（(.*)）.*$/, '$1')))].join('、') + '：' + bad.slice(0, 12).join('；'));
 { const seen = new Set(parts.flatMap((p) => p.pages)), all = ['burn', 'rend', 'frost', 'quake', 'whirl', 'power', 'gaze', 'tide', 'forge', 'stomp', 'grow', 'mist', 'code', 'rime', 'lamp', 'singe'], miss = all.filter((k) => !seen.has(k)); check('页面的每一种变法都查到了', !miss.length, miss.join('、')); }
 check('叠到卡面、铺到整屏的最后一道，也没有坏点', !end.bad.length && end.shots > 150 && end.lit > 1e5, `${end.shots} 张 ${end.lit} ` + end.bad.slice(0, 12).join('；'));
+check('会弯的那张纸：每种材质都画得出来，也没有坏点', !leaf.bad.length && !leaf.dull.length && leaf.shots > 500, `${leaf.shots} 张 ${leaf.dull.join('、')} ` + leaf.bad.slice(0, 16).join('；'));
 const broken = await go('broken', { from: 0, step: 12, few: 6 });
 check('万一还是算坏了：当它没亮过，不会糊掉一大片', !broken.bad.length && !broken.lit, broken.bad.slice(0, 6).join('；'));
 check('着色器都编译得过', !errors.length, errors.slice(0, 3).join('；').slice(0, 900));

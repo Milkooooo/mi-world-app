@@ -15,9 +15,10 @@ import LeafWorker from './leaf.worker?worker&inline';
 
 export type Next = { id: string; name: string };
 type Who = { table: string; id: string };
-type Keeper = { d: HTMLDialogElement; /** 眼前这页是谁 */ who(): Who | null; near(dir: Side): Next | null; /** 手里这张拓片还作不作数 */ fresh(): boolean; /** 拓完它：没开始就从头拓，拓到一半就接着拓完 */ take(): boolean; /** 手指按下来了：抓紧拓 */ hurry(): void; key: string; soon(ms: number): void; stop(): void };
-type Job = { n: number; d: HTMLDialogElement; how: 'hold' | 'back' | 'turn' | 'shut'; shown: boolean; /** 新的一页已经排好 */ landed: boolean; on: (() => void)[]; cap: ReturnType<typeof setTimeout> };
+type Keeper = { d: HTMLDialogElement; /** 眼前这页是谁 */ who(): Who | null; near(dir: Side): Next | null; /** 手里这张拓片还作不作数 */ fresh(): boolean; /** 拓完它：没开始就从头拓，拓到一半就接着拓完 */ take(): boolean; /** 手指按下来了：抓紧拓 */ hurry(): void; /** 后台那边没存货了 */ forget(): void; key: string; soon(ms: number): void; stop(): void };
+type Job = { n: number; d: HTMLDialogElement; how: 'hold' | 'back' | 'turn' | 'shut'; shown: boolean; /** 新的一页已经排好 */ landed: boolean; /** 排好以后还有一件事 */ then?: () => void; on: (() => void)[]; cap: ReturnType<typeof setTimeout> };
 
+let tries = 0, idle: ReturnType<typeof setTimeout> | undefined;
 let w: Worker | null | undefined, ok = false, box: HTMLDivElement | null = null, seq = 0, job: Job | null = null, lv = -1;
 const keepers = new Map<HTMLDialogElement, Keeper>(), looks = new Map<string, Look>(), kept: string[] = [], waiters = new Set<() => void>(), LV = 'mi_leaf_lv';
 const say = (m: Say, give: Transferable[] = []) => w!.postMessage(m, give);
@@ -31,23 +32,29 @@ function wake() {
     const cv = document.createElement('canvas'); box = document.createElement('div'); box.className = 'leaf'; box.popover = 'manual'; box.setAttribute('aria-hidden', 'true'); box.append(cv); document.body.append(box);
     // 上回画粗了一档的，这回再从细一档的试起
     try { lv = Math.max(0, (Number(localStorage.getItem(LV)) || 0) - 1); } catch { lv = 0; }
-    w = new LeafWorker(); w.onmessage = ({ data: m }: MessageEvent<Hear>) => hear(m); w.onerror = (e) => { console.warn('翻页的后台没起来', e.message); ok = false; if (job) close(job); };
+    w = new LeafWorker(); w.onmessage = ({ data: m }: MessageEvent<Hear>) => hear(m); w.onerror = (e) => { console.warn('翻页的后台没起来', e.message); ok = false; document.documentElement.dataset.miLeaf = 'err'; if (job) close(job); };
     const off = cv.transferControlToOffscreen(); say({ k: 'cv', cv: off, force: force > 1, lv }, [off]);
   } catch (e) { console.warn('翻页用不了显卡', e); w = null; }
 }
 function hear(m: Hear) {
   if (m.k === 'up') { ok = m.ok; document.documentElement.dataset.miLeaf = ok ? 'gl' : 'dom'; if (ok) for (const k of keepers.values()) k.soon(60); else { w?.terminate(); w = null; box?.remove(); box = null; } }
-  else if (m.k === 'lv') { try { localStorage.setItem(LV, String(m.lv)); } catch { /* 记不住就下次再量 */ } }
+  else if (m.k === 'gone') { // 画布被收走了：整套重来，最多三回
+    ok = false; if (job) close(job); w?.terminate(); box?.remove(); box = null; kept.length = 0; whole.clear(); for (const k of keepers.values()) k.forget(); w = ++tries < 4 ? undefined : null; for (const k of keepers.values()) k.soon(1200);
+  } else if (m.k === 'lv') { try { localStorage.setItem(LV, String(m.lv)); } catch { /* 记不住就下次再量 */ } }
   else if (m.k === 'shown') { if (job?.n === m.n) { job.shown = true; for (const f of job.on.splice(0)) f(); } }
-  else if (m.k === 'over') { if (box) box.dataset.ms = m.ms.toFixed(1); if (job?.n === m.n) close(job); }
+  else if (m.k === 'over') { if (box && m.frames) { box.dataset.ms = m.ms.toFixed(1); box.dataset.gap = String(m.gap); box.dataset.frames = String(m.frames); } if (job?.n === m.n) close(job); }
 }
 /** 这一出演完了：画布收起来 */
 function close(j: Job) {
   if (job !== j) return; job = null; clearTimeout(j.cap); try { box?.hidePopover(); } catch { /* 本来就没开 */ } if (box) { delete box.dataset.how; }
   delete document.documentElement.dataset.miTurning; for (const f of j.on.splice(0)) f(); for (const f of [...waiters]) f(); waiters.clear(); keepers.get(j.d)?.soon(200);
+  // 关上档案好一会儿没再打开：把占着的显存还回去
+  if (j.how === 'shut') { clearTimeout(idle); idle = setTimeout(() => { if (job || [...keepers.values()].some((k) => k.d.open)) return; for (const id of kept.splice(0)) say({ k: 'drop', id }); whole.clear(); for (const s of [1, -1] as Side[]) say({ k: 'under', side: s, pic: null }); say({ k: 'rest' }); for (const k of keepers.values()) k.forget(); }, 20000); }
 }
 function open(d: HTMLDialogElement, how: Job['how'], mat: string): Job {
-  if (job) { say({ k: 'hush' }); close(job); }
+  // 上一页翻得差不多了：让它自己在上面走完；还没露底的就收掉
+  if (job?.how === 'turn' && job.landed) { clearTimeout(job.cap); for (const f of job.on.splice(0)) f(); } else if (job) { say({ k: 'hush' }); close(job); }
+  clearTimeout(idle);
   const j: Job = { n: ++seq, d, how, shown: false, landed: false, on: [], cap: setTimeout(() => close(j), 6000) }; job = j;
   if (box) { box.dataset.how = how; box.dataset.mat = mat; try { box.showPopover(); } catch { /* 已经开着 */ } } return j;
 }
@@ -96,16 +103,18 @@ export function tend(d: HTMLDialogElement, o: Pick<Keeper, 'who' | 'near'>): () 
     fresh: () => !dirty && !!at && at === now(),
     take() { if (!begin()) return false; while (doing) step(1e4); return K.fresh(); },
     hurry() { if (!ok || (job && !job.landed) || K.fresh() || !begin()) return; clearTimeout(timer); slice(14, 0); },
+    forget() { at = ''; pads = ''; dirty = true; doing = null; },
     soon(ms) { clearTimeout(timer); timer = setTimeout(work, ms); },
     stop() { dead = true; clearTimeout(timer); },
   };
   /** 上一份、下一份各垫什么 */
   async function lay() {
-    const q = o.who(); if (!q) return; const L = looks.get(q.table + (night() ? 1 : 0)), R = view(d), both = ([1, -1] as Side[]).map((s) => [s, o.near(s)] as const), key = (s: Next) => [q.table, s.id, night() ? 1 : 0].join(':'), is = both.map(([s, p]) => s + (p ? key(p) + (whole.has(key(p)) ? '*' : '') : '')).join() + '|' + !!L; if (is === pads) return; pads = is;
+    const q = o.who(); if (!q) return; const L = looks.get(q.table + (night() ? 1 : 0)), R = view(d), both = ([1, -1] as Side[]).map((s) => [s, o.near(s)] as const), key = (s: Next) => [q.table, s.id, night() ? 1 : 0].join(':'), is = both.map(([s, p]) => s + (p ? key(p) + (whole.has(key(p)) ? '*' : '') : '')).join() + '|' + !!L; const set = () => { if (box && K.fresh()) box.dataset.ready = q.id; }; if (is === pads) return set(); pads = is;
     for (const [side, p] of both) {
       if (!p) { say({ k: 'under', side, pic: null }); continue; } if (whole.get(key(p)) === R.w + 'x' + R.h) { say({ k: 'under', side, pic: null, id: key(p) }); continue; }
       const pic = L && L.w === R.w ? await padOf(L, useMi.getState().archive, q.table, p.id, p.name, Math.min(1.8, fine())) : null; if (dead || pads !== is) { pic?.close(); return; } say({ k: 'under', side, pic }, pic ? [pic] : []); await new Promise((go) => setTimeout(go, 40));
     }
+    set();
   }
   function work() {
     if (dead || !d.open) return; if (w === undefined) { wake(); return; } if (!ok) return;
@@ -113,7 +122,7 @@ export function tend(d: HTMLDialogElement, o: Pick<Keeper, 'who' | 'near'>): () 
     if (!calm() || job?.how === 'hold' || job?.how === 'back' || job?.how === 'shut' || (job && !job.landed) || (!job && isBusy())) return K.soon(180);
     if (K.fresh()) return void lay(); if (begin()) slice(7, 12);
   }
-  const mark = (ms: number) => () => { dirty = true; K.soon(ms); }; let tapped: ReturnType<typeof setTimeout> | undefined;
+  const mark = (ms: number) => () => { dirty = true; if (box) delete box.dataset.ready; K.soon(ms); }; let tapped: ReturnType<typeof setTimeout> | undefined;
   const onScroll = mark(170), onTap = () => { clearTimeout(tapped); tapped = setTimeout(mark(120), 300); /* 点的可能就是关闭：先别急着说这张作废 */ }, seer = new MutationObserver((L) => { if (L.some((m) => !(m.target as Element).closest?.('.mn, .toast, .stay, .entrance, .play'))) mark(240)(); });
   const onDown = (e: PointerEvent) => { if (e.isPrimary) setTimeout(K.hurry, 0); }; d.addEventListener('pointerdown', onDown, { passive: true });
   d.addEventListener('scroll', onScroll, { passive: true }); d.addEventListener('click', onTap, { passive: true }); addEventListener('resize', onScroll); d.addEventListener('load', onScroll, true);
@@ -131,6 +140,10 @@ function ready(d: HTMLDialogElement): Keeper | null {
 }
 /** 正翻着、新的一页还没露面：这时候再划一下不算 */
 export const turning = () => !!job && job.how === 'turn' && !job.landed;
+/** 能不能用显卡翻 */
+export const able = () => ok;
+/** 新的一页露面以后马上做（接着划了第二下） */
+export function afterLand(f: () => void) { if (job && turning()) job.then = f; else f(); }
 /** 等翻完了再做（开场那一招别和翻页抢）。返回怎么取消 */
 export function afterTurn(f: () => void): () => void { if (!job) { f(); return () => undefined; } waiters.add(f); return () => { waiters.delete(f); }; }
 
@@ -158,7 +171,7 @@ async function land(j: Job, mat: Mat, commit: () => void) {
   markBusy(1300); recap(j, 5000); buzz('tap'); if (THUD[mat]) setTimeout(() => buzz('thud'), THUD[mat]);
   await seen(j, 260); const { d } = j; d.dataset.enter = 'still'; flushSync(commit); d.scrollTop = 0;
   const pics = [...d.querySelectorAll<HTMLImageElement>('.poster img, .rhead img')].map((i) => i.decode().catch(() => undefined)); await Promise.race([Promise.all(pics), new Promise((go) => setTimeout(go, 220))]); await frames(2);
-  if (job !== j) return; j.landed = true; say({ k: 'bare' }); keepers.get(d)?.soon(130);
+  if (job !== j) return; j.landed = true; say({ k: 'bare' }); if (j.then) j.then(); else keepers.get(d)?.soon(130);
 }
 /** 关上：这一页照 TA 的脾气走，底下的列表马上就能摸到。wait 好了就可以真的关掉面板 */
 export function shut(d: HTMLDialogElement): { ms: number; end: () => void; wait: Promise<void> } | null {

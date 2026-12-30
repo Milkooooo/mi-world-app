@@ -221,7 +221,7 @@ else await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () =
 
 if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(new EventTarget(), { type: 'wifi' }); window.__net = net; Object.defineProperty(navigator, 'connection', { get: () => net }); });
 
-if (PART === 'flip') await ctx.addInitScript(() => { localStorage.setItem('mi_leaf_gl', '2'); }); // 会弯的那张纸：没有显卡也硬画
+if (PART === 'flip') await ctx.addInitScript(() => { localStorage.setItem('mi_leaf_gl', '2'); const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { if (m?.k === 'cv') window.__leaf = this; return post.call(this, m, ...rest); }; }); // 会弯的那张纸：没有显卡也硬画
 if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__go = 0; new MutationObserver(() => { const on = !!document.querySelector('.cast-all.go'); if (on !== !!window.__go) window.__go = on ? performance.now() : 0; }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -1968,16 +1968,61 @@ check('老版本越记越糊的那条记录清掉了', await page.reload().then(
 };
 /* ---------- 各人的脾气：按、展开、往下读、翻到头还往外拽、翻页、关上 ---------- */
 PARTS.flip = async () => {
+/* 会弯的那张纸：翻页、关页全在后台画，页面这边再忙也不许停；没有显卡也硬画（慢，但一步不少） */
 await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
 await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelector('.page.active [data-char="c01"]'));
-const w = process.env.WAY || 'water', id = 'c' + String(WAYS.findIndex((x) => x[0] === w) + 1).padStart(2, '0');
-await page.evaluate((id) => document.querySelector(`.page.active [data-char="${id}"]`).scrollIntoView({ block: 'center' }), id); await page.click(`.page.active [data-char="${id}"]`); await page.waitForSelector('dialog.record[open] .turns');
-check('翻页的后台起来了', await until(() => document.documentElement.dataset.miLeaf === 'gl', null, 9000), await page.evaluate(() => document.documentElement.dataset.miLeaf)); await settle(1500);
-await flick(-150, { up: false }); await settle(300); await shot('flip-1-hold');
-const n = await nameNow(); await touch('touchEnd'); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-2-go' + i); }
-check('翻到了', await turned(n)); await until(() => !document.querySelector('.leaf:popover-open')); await settle(600); await shot('flip-3-there');
-await flick(150, { up: false }); await settle(300); await shot('flip-4-hold'); await touch('touchEnd'); await settle(200); await shot('flip-5-back'); await until(() => !document.querySelector('.leaf:popover-open')); await settle(900);
-await back(); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-6-shut' + i); } await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.leaf:popover-open')); await settle(300); await shot('flip-7-list');
+const idOf = (w) => 'c' + String(WAYS.findIndex((x) => x[0] === w) + 1).padStart(2, '0'), leaf = (k) => page.evaluate((k) => document.querySelector('.leaf')?.dataset[k], k);
+const open = async (id) => { await page.evaluate((id) => document.querySelector(`.page.active [data-char="${id}"]`).scrollIntoView({ block: 'center' }), id); await page.click(`.page.active [data-char="${id}"]`); await page.waitForSelector('dialog.record[open] .turns'); };
+/** 眼前这一页拓好了，垫在底下的也备好了 */
+const ripe = () => until(() => document.documentElement.dataset.miLeaf === 'gl' && document.querySelector('.leaf')?.dataset.ready === document.querySelector('dialog.record[open] .dtitle')?.textContent.trim().replace('角色', 'c') && !document.querySelector('.leaf:popover-open'), null, 9000);
+const over = () => until(() => !document.querySelector('.leaf:popover-open') && !document.documentElement.dataset.miTurning, null, 9000);
+await open('c03');
+check('翻页的后台起得来', await until(() => document.documentElement.dataset.miLeaf === 'gl', null, 15000), await page.evaluate(() => document.documentElement.dataset.miLeaf)); await ripe();
+if (process.env.WAY) { // 只看一种：把每一步都拍下来
+  await back(); await over(); await settle(300); await open(idOf(process.env.WAY)); await ripe(); await settle(700);
+  await flick(-150, { up: false }); await settle(300); await shot('flip-1-hold'); const n = await nameNow(); await touch('touchEnd'); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-2-go' + i); }
+  await turned(n); await over(); await settle(600); await shot('flip-3-there'); await flick(150, { up: false }); await settle(300); await shot('flip-4-hold'); await touch('touchEnd'); await settle(200); await shot('flip-5-back'); await over(); await settle(900);
+  await back(); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-6-shut' + i); } await over(); await settle(300); return shot('flip-7-list');
+}
+// 掀着不放：面板自己一动不动，动的是盖在上面的那张纸；小牌子还在纸的上面
+const n0 = await nameNow();
+await flick(-150, { up: false }); await settle(120);
+const held = await page.evaluate(() => { const d = document.querySelector('dialog.record'), l = document.querySelector('.leaf:popover-open'), h = document.querySelector('.turn-hint.next.lit'); return { how: l?.dataset.how, still: getComputedStyle(d).transform, hint: h?.textContent, order: !!l && !!h && !!(l.compareDocumentPosition(h) & 4) }; });
+check('往左划：纸跟着手指弯起来，底下的面板一动不动', held.how === 'hold' && held.still === 'none', JSON.stringify(held));
+check('旁边写着下一份是谁，没被纸盖住', /角色04/.test(held.hint || '') && held.order, JSON.stringify(held));
+// 松手的同时，让页面这边整整卡死六百毫秒：纸照样一帧接一帧地走
+await page.evaluate(() => { addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < 600); }, { once: true }); });
+await touch('touchEnd'); const went = await turned(n0);
+check('松手就翻到下一份', went && (await nameNow()) === '角色04', await nameNow());
+check('翻完收拾干净，停在最上面', (await over()) && (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return d.scrollTop === 0 && getComputedStyle(d).opacity === '1' && !d.getAnimations().length && !document.querySelector('.flight'); })));
+check('页面卡住的六百毫秒里，纸一直在走', Number(await leaf('frames')) > 8 && Number(await leaf('gap')) < 420, `画了 ${await leaf('frames')} 帧，最久停了 ${await leaf('gap')} 毫秒`);
+// 拽一点点：弹回去
+await ripe(); await flick(-34, { steps: 8, gap: 40 }); check('划一点点就松手：躺回去，还是这一份', (await over()) && (await nameNow()) === '角色04');
+// 往下读到一半再翻：拓的是眼前这一截；翻回来又从头开始
+await page.evaluate(() => document.querySelector('dialog.record').scrollTo(0, 240)); await ripe(); await flick(150); check('读到一半也能翻，翻过去从头看起', (await turned('角色04')) && (await over()) && (await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) === 0 && (await nameNow()) === '角色03', await nameNow());
+// 连着划两下：第一下还没翻完，第二下也算数
+await ripe(); await flick(-150, { steps: 6, gap: 8 }); await flick(-150, { steps: 6, gap: 8 }); check('连着划两下，就翻两份', (await until(() => document.querySelector('dialog.record[open] .dtitle')?.textContent.trim() === '角色05', null, 6000)) && (await over()), await nameNow());
+// 上一页还飘在上面，手指又掀起了下一页
+await ripe(); await flick(-150); await turned('角色05'); await flick(-150, { up: false }); const mid = await page.evaluate(() => document.querySelector('.leaf:popover-open')?.dataset.how); await touch('touchEnd'); check('上一页还没走完，也能接着掀下一页', mid === 'hold' && (await until(() => document.querySelector('dialog.record[open] .dtitle')?.textContent.trim() === '角色07', null, 6000)) && (await over()), mid + ' ' + (await nameNow()));
+// 按钮也走同一张纸
+await ripe(); await page.evaluate(() => { window.__how = []; new MutationObserver(() => window.__how.push(document.querySelector('.leaf')?.dataset.how)).observe(document.querySelector('.leaf'), { attributes: true, attributeFilter: ['data-how'] }); const b = document.querySelectorAll('dialog.record .turns button')[0]; b.scrollIntoView(); }); await ripe(); await page.evaluate(() => document.querySelectorAll('dialog.record .turns button')[0].click());
+check('最下面的按钮也走同一张纸', (await turned('角色07')) && (await over()) && (await nameNow()) === '角色06' && (await page.evaluate(() => window.__how.includes('turn'))), await nameNow());
+// 关上：列表马上就能摸到，那一页自己在上面演完
+await ripe(); await page.evaluate(() => { window.__shut = {}; const t0 = performance.now(), f = () => { const o = !!document.querySelector('dialog.record[open]'), l = !!document.querySelector('.leaf:popover-open'); if (!o && !window.__shut.free) window.__shut = { free: performance.now() - t0, still: l }; if (o || l) requestAnimationFrame(f); else window.__shut.all = performance.now() - t0; }; requestAnimationFrame(f); });
+await back(); await until(() => window.__shut.all, null, 9000); const sh = await page.evaluate(() => window.__shut);
+check('关上：面板先让开，那一页还在上面接着演', sh.still && sh.free < sh.all, JSON.stringify(sh)); await calm();
+check('关完了什么也没剩下', await page.evaluate(() => { const d = document.querySelector('dialog.record'); return !document.querySelector('.leaf:popover-open') && !document.documentElement.dataset.miTurning && (!d || (!d.style.opacity && d.dataset.gone === undefined)); }));
+// 每种材质都翻一回、关一回：翻过去就是下一种，正好关它的
+const bad = [], say = async (w, f) => { if (!(await f)) bad.push(w); };
+for (const [i, [w]] of WAYS.entries()) {
+  await open(idOf(w)); await say(w + '没备好', ripe()); const n = await nameNow(), next = WAYS[i + 1]?.[0] || 'paper'; await flick(-150); await say(w + '没翻过去', turned(n)); if ((await leaf('mat')) !== w) bad.push(w + '用成了' + (await leaf('mat')));
+  await over(); await say(next + '没备好', ripe()); await back(); if (i < 9 && (await until((k) => document.querySelector('.leaf')?.dataset.how === 'shut' && document.querySelector('.leaf').dataset.mat === k, next, 1500)) !== true) bad.push(next + '关的时候没照自己的来'); await say(next + '没关好', until(() => !document.querySelector('dialog[open]'))); await over(); await calm();
+}
+await open('c01'); await ripe(); await back(); await say('bolt没关好', until(() => !document.querySelector('dialog[open]'))); await over(); await calm();
+check('十种材质都翻得过去、关得上', !bad.length && (await page.evaluate(() => document.documentElement.dataset.miLeaf)) === 'gl', bad.join('；'));
+// 切到后台太久，显卡把画布收走了：自己重新来，不许卡住
+await open('c03'); await ripe(); await page.evaluate(() => window.__leaf.postMessage({ k: 'lose' })); await settle(200); await flick(-150); check('画布被收走了：这一下照老办法翻', await turned('角色03'), await nameNow());
+await flat(); check('过一会儿自己又好了', (await ripe())); const k3 = await nameNow(); await flick(150); check('又能翻了', (await turned(k3)) && (await over()) && (await leaf('how')) === undefined, await nameNow());
 };
 PARTS.ways = async () => {
 await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });

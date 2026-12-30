@@ -34,7 +34,7 @@ const WIPES = {
 
 /** 开了多大的头：手指已经把这一页掀起来 from 度了 */
 export type Leaving = { box: HTMLElement; page: HTMLElement; R: DOMRect; /** 往哪边翻：1 下一份，-1 上一份 */ dir: -1 | 1; from: number; I: Ink; thud(ms: number): void };
-const flat = (o: Leaving, ms = 150) => { if (o.from > 0.5) o.page.animate([{ transform: `rotateY(${-o.dir * o.from}deg)` }, { transform: 'none' }], { duration: ms, easing: 'ease-out', fill: 'both' }); };
+const flat = (o: Leaving, ms = 420) => { if (o.from > 0.5) o.page.animate([{ transform: `rotateY(${-o.dir * o.from}deg)` }, { transform: 'none' }], { duration: ms, easing: 'ease-out', fill: 'both' }); };
 /** 旧的那一页怎么走。返回一共多久；没有自己一套的返回 0 */
 export function leave(flair: Flair, o: Leaving): number {
   const { box, page, R, dir, I } = o, W = R.width, H = R.height, rest: Rest = dir > 0 ? 'L' : 'R', sky = (ms: number, f: (c: C, f: number, t: number) => void) => new Pane(box, R.left, R.top, W, H, (c, t) => { f(c, clamp((t * 1000) / ms), t); return t * 1000 < ms; }, undefined, 1.5), turn = `rotateY(${-dir * o.from}deg)`;

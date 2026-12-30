@@ -52,11 +52,11 @@ export class Press {
   plan(r: Run): Move { const m = moveOf(r); if (r.mat === 'ice' || r.mat === 'earth') { const { gl } = this, c = chunks(shatter(r.w, r.h, r.from.at, r.seed, r.mat === 'earth'), r.seed, r.mat === 'ice' ? 2.2 : 4); gl.bindBuffer(gl.ARRAY_BUFFER, this.bits.vb); gl.bufferData(gl.ARRAY_BUFFER, c.data, gl.STATIC_DRAW); this.bits.n = c.n; this.bits.top = c.top; } return m; }
   /** 手指还按着：页面掀到这儿。lit：过了线没有 */
   lift(p: Pose, side: Under, lit: number, bare = 0, seed = 0.5) { this.draw({ F: p.F, r: p.r, u: 0, k: 0, al: 1, path: [p.F, p.F, 0, 0], fr: [0, 0, 0, 1], cut: [0, 0, 0, 0], bits: 0, sheet: 1, sha: 1 }, { mat: 'paper', shut: false, w: this.s!.R[2], h: this.s!.R[3], from: p, seed }, null, 0, side, bare, lit); }
-  /** 走到第 t 秒 */
-  play(m: Move, r: Run, t: number, side: Under, bare: number) { this.draw(m.at(t), r, m, t, side, bare, 0); }
+  /** 走到第 t 秒。over：叠在刚画好的上面（上一页还没走完，下一页又掀起来了） */
+  play(m: Move, r: Run, t: number, side: Under, bare: number, over = false) { this.draw(m.at(t), r, m, t, side, bare, 0, over); }
 
-  private draw(q: Now, r: Run, m: Move | null, t: number, side: Under, bare: number, lit: number) {
-    const { gl } = this, S = this.s!, [x, y, w, h] = S.R; if (!this.pg) return; gl.enable(gl.DEPTH_TEST); gl.depthMask(true); this.wipe();
+  private draw(q: Now, r: Run, m: Move | null, t: number, side: Under, bare: number, lit: number, over = false) {
+    const { gl } = this, S = this.s!, [x, y, w, h] = S.R; if (!this.pg) return; gl.enable(gl.DEPTH_TEST); gl.depthMask(true); if (over) gl.clear(gl.DEPTH_BUFFER_BIT); else this.wipe();
     const bind = (p: Prog, n: string, i: number, tx: WebGLTexture | null) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tx); p.i(n, i); };
     const on = (k: 'sheet' | 'under' | 'bits' | 'dust' | 'band', part = 0) => {
       const p = this.prog(k).use(); bind(p, 'uN', 0, this.noise); p.v2('uView', S.w, S.h).v4('uR', x + w / 2, y + h / 2, w, h).v4('uCurl', r.from.n[0], r.from.n[1], q.F, q.r).v4('uTm', t, q.u, q.k, q.al).v4('uAt', r.from.at[0], r.from.at[1], r.seed, part).v4('uPath', ...q.path).v4('uFr', ...q.fr).v4('uCut', ...q.cut).f('uMs', m?.T || 1).i('uMat', MAT[r.mat]).i('uShut', r.shut ? 1 : 0).v3('uTi', S.tint).f('uDay', S.day ? 1 : 0); return p;

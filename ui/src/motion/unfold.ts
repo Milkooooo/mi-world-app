@@ -3,7 +3,7 @@
 // 会动的只有 transform 和透明度（显卡自己转，主线程正忙着排版也不会卡），外加档案面板上的一道裁边。
 import { flushSync } from 'react-dom';
 import { burst } from './burst';
-import { flip, grip, turning, type Grip } from '../fx/leaf';
+import { able, afterLand, flip, grip, turning, type Grip } from '../fx/leaf';
 import { leaveBy } from '../fx/manner';
 import { markBusy } from './busy';
 import { finalRect, layer } from './flight';
@@ -242,17 +242,19 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     const t = e.target as HTMLElement;
     nudge?.(); // 手已经上来了，提示让开
     if (t.closest('dialog') !== d) return; // 看大图、改资料的弹层叠在上面：在那里头划，不关这一页的事
-    if (turning()) return; // 上一下还没翻完
     if (!o().near(1) && !o().near(-1)) return; // 没有先后的档案：横着划归里面的东西用（比如把两个人拎到一起）
     if (s || !e.isPrimary || e.button || !moving() || t.closest('input, select, textarea, [data-feel], [data-sort-handle], .no-turn') || slides(t)) return;
     s = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: 1, on: false, k: 0, px: e.clientX, pt: e.timeStamp, v: 0, lit: false };
-    d.style.willChange = 'transform'; // 没显卡的时候整块面板要歪：先备好，掀起来才不会空一截
+    if (!able()) d.style.willChange = 'transform'; // 没显卡的时候整块面板要歪：先备好，掀起来才不会空一截
   };
   const drop = (e: PointerEvent) => {
     if (!s || e.pointerId !== s.id) return;
     const me = s, g = held;
     s = held = null; delete d.dataset.paging; d.style.willChange = '';
-    if (!me.on) return;
+    if (!me.on) { // 上一下还没翻完就又划了一下：记着，等新的一页露面接着翻
+      const dx = e.clientX - me.x; if (turning() && e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - me.y) * 1.6) { const dir: Side = dx < 0 ? 1 : -1; afterLand(() => { if (o().near(dir)) o().turn(dir, 0); }); }
+      return;
+    }
     d.style.userSelect = '';
     const page = o().near(me.dir), go = e.type === 'pointerup' && page && (me.lit || (Math.abs(me.v) > 0.55 && Math.sign(me.v) === -me.dir && me.k > (edge() > EDGE ? 64 : 24))), a = tilt(me.k, !!page);
     lift?.cancel(); lift = null; d.style.transformOrigin = '';
@@ -271,8 +273,9 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
     if (!s.on) {
       if (Math.hypot(dx, dy) < 12) return;
-      if (Math.abs(dx) < Math.abs(dy) * 1.6) { s = null; return; } // 竖着：是在翻看，或者要把面板拽下去
-      if (d.dataset.play !== undefined) { s = null; return; } // 手指底下有能玩的东西（擦水珠、拨藤蔓）：这一下不是翻页
+      if (Math.abs(dx) < Math.abs(dy) * 1.6) { s = null; d.style.willChange = ''; return; } // 竖着：是在翻看，或者要把面板拽下去
+      if (turning()) return; // 上一下还没翻完：先等等，露面了就从手指这会儿的位置掀起
+      if (d.dataset.play !== undefined) { s = null; d.style.willChange = ''; return; } // 手指底下有能玩的东西（擦水珠、拨藤蔓）：这一下不是翻页
       d.dataset.paging = '';
       s.on = true; s.dir = dx < 0 ? 1 : -1; s.x = e.clientX; s.px = e.clientX;
       o().calm();
