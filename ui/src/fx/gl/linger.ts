@@ -21,7 +21,7 @@ export class Linger {
   }
   get can() { return !!this.toy; }
   /** 正画着吗（显卡这会儿不只伺候小卡片） */
-  get awake() { return !this.nap && !this.hold && !this.paused; }
+  get awake() { return !this.nap && !this.hold && !this.paused && !this.hushed; }
   /** 换上新拓的一页。soft：只是滑了一小截，东西都还在原来的地方，别重来 */
   page(p: Rub, o: { soft?: boolean; strong?: boolean }) {
     const { w } = this; this.b.lab.givePage(p.pic as TexImageSource, p.map as TexImageSource); p.pic.close(); p.map.close(); w.plan = p.plan; if (o.soft && w.roll) this.toy?.shift?.(w.roll); w.slid = w.roll; w.roll = w.rolled = 0;
@@ -33,8 +33,10 @@ export class Linger {
   stop() { this.off = true; clearTimeout(this.timer); }
   /** 停一停 / 接着来 */
   rest(on: boolean) { this.paused = on; if (on) clearTimeout(this.timer); else this.wake(); }
-  private paused = false;
-  private wake() { this.w.quiet = 0; if (this.off || this.hold || this.paused) return; if (this.nap) { this.nap = false; this.say({ k: 'nap', on: false }); this.last = 0; } clearTimeout(this.timer); this.timer = setTimeout(this.frame, 0); }
+  private paused = false; private hushed = false;
+  /** 正翻着页：先停笔 */
+  calm(on: boolean) { if (this.hushed === on) return; this.hushed = on; if (on) clearTimeout(this.timer); else this.wake(); }
+  private wake() { this.w.quiet = 0; if (this.off || this.hold || this.paused || this.hushed) return; if (this.nap) { this.nap = false; this.say({ k: 'nap', on: false }); this.last = 0; } clearTimeout(this.timer); this.timer = setTimeout(this.frame, 0); }
   private down: [number, number, number] | null = null; private seen = 0;
   poke(p: Poke) {
     const { w } = this, H = w.hand, dt = Math.max(0.008, Math.min(0.12, (p.at - this.seen) / 1000)); this.seen = p.at;

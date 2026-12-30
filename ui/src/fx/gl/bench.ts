@@ -44,7 +44,12 @@ export class Bench {
   get real() { const { gl } = this.lab, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
   arm(id: string, im: ImageData | null, kind: string) { if (im) this.lab.giveArm(id, im, kind); else this.lab.noArm(id); }
   /** 趁闲着把颜料调好；还有没调的就返回 true */
-  warm(n = 1) { while (n-- > 0) { const k = this.soon.shift() || COMMON.shift(); if (!k) return false; this.lab.ready([k]); } return this.soon.length + COMMON.length > 0; }
+  private brew = ''; private brewAt = 0;
+  warm(n = 1) {
+    // 一次只调一样：上一样还没好就等着。一口气全塞过去，显卡会被堵上好一会儿
+    if (this.brew && performance.now() - this.brewAt < 5000 && !this.lab.ready([this.brew])) return true; this.brew = '';
+    while (n-- > 0) { const k = this.soon.shift() || COMMON.shift(); if (!k) return false; if (!this.lab.ready([k])) { this.brew = k; this.brewAt = performance.now(); return true; } } return this.soon.length + COMMON.length > 0;
+  }
   /** 多半马上要用的：一样一样慢慢调，不跟别的抢 */
   private soon: string[] = [];
   /** 这一招从哪一档画起 */

@@ -36,6 +36,7 @@ export type Say =
   | { k: 'roll'; n: number; y: number; d: number }
   | { k: 'tilt'; n: number; x: number; y: number }
   | { k: 'rest'; n: number; on: boolean }
+  | { k: 'calm'; /** 正翻着页：全都停手，显卡让给它 */ on: boolean }
   | { k: 'leave'; n: number };
 export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: number; hd: Record<string, Level>; last?: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number } | { k: 'stay'; n: number; m: Heard };
 
@@ -63,7 +64,8 @@ function gpu(): Bench | null {
   return bench;
 }
 let warming: ReturnType<typeof setTimeout> | undefined, lastTick = 0; /** 手上正画着一批小卡片的那块显卡 */ let inking: Bench | null = null;
-function warm() { clearTimeout(warming); warming = setTimeout(() => { if (!bench) return; if (show || performance.now() - lastTick < 60) return warm(); if (bench.warm(1)) warm(); }, 110); }
+let calm = false;
+function warm() { clearTimeout(warming); warming = setTimeout(() => { if (!bench || calm) return; if (show || performance.now() - lastTick < 60) return warm(); if (bench.warm(1)) warm(); }, 110); }
 
 /* ---------- 卡片 ---------- */
 const flat = (c: Cell, t: number, still: boolean) => { try { paint(c.g as unknown as G, c.look, { t, born: c.born, poke: c.poke, charge: c.charge, still }); } catch { /* 这一帧画坏了就算了，下一帧再来 */ } };
@@ -110,7 +112,7 @@ function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
 /* ---------- 余韵 ---------- */
 let linger: { n: number; it: Linger } | null = null;
 const mine = (n: number) => (linger?.n === n ? linger.it : null);
-function stay(n: number, cv: OffscreenCanvas, o: Stay) { linger?.it.stop(); linger = null; const b = gpu(); if (!b) return; const it = new Linger(b, cv, o, b.who(o), (m) => tell({ k: 'stay', n, m })); if (it.can) linger = { n, it }; }
+function stay(n: number, cv: OffscreenCanvas, o: Stay) { linger?.it.stop(); linger = null; const b = gpu(); if (!b) return; const it = new Linger(b, cv, o, b.who(o), (m) => tell({ k: 'stay', n, m })); if (it.can) { linger = { n, it }; if (calm) it.calm(true); } }
 
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'hello') { want = m.gl; q0 = m.q; open(); }
@@ -129,6 +131,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   } else if (m.k === 'tick') {
     lastTick = performance.now();
     const all = m.ids.map((id) => cells.get(id)).filter((c): c is Cell => !!c), n = all.length, b = gpu();
+    if (calm) return tell({ k: 'done', ms: 0, q: b?.q });
     if (b && show) return tell({ k: 'done', ms: 0, q: b.q }); // 正放着招：工作台让给它
     if (b && inking === b) return; // 上一批还没画完：这一拍不接，画完了自然会说
     if (b) {
@@ -180,5 +183,6 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   else if (m.k === 'roll') mine(m.n)?.roll(m.y, m.d);
   else if (m.k === 'tilt') mine(m.n)?.tilt(m.x, m.y);
   else if (m.k === 'rest') mine(m.n)?.rest(m.on);
+  else if (m.k === 'calm') { calm = m.on; linger?.it.calm(calm); if (!calm) warm(); }
   else if (m.k === 'leave') { if (linger?.n === m.n) { linger.it.stop(); linger = null; if (!show) bench?.lab.givePage(null); } }
 };

@@ -7,6 +7,7 @@ import { isBusy, markBusy } from '../../motion/busy';
 import { buzz } from '../../motion/haptic';
 import { moving } from '../../motion/level';
 import { topModal } from '../../motion/modals';
+import { calmFx } from '../live';
 import { rubLeaf, type Plan } from '../rub';
 import { lookOf, padOf, type Look } from './pad';
 import type { Hear, Say, Side } from './leaf.worker';
@@ -46,7 +47,7 @@ function hear(m: Hear) {
 }
 /** 这一出演完了：画布收起来 */
 function close(j: Job) {
-  if (job !== j) return; job = null; clearTimeout(j.cap); try { box?.hidePopover(); } catch { /* 本来就没开 */ } if (box) { delete box.dataset.how; }
+  if (job !== j) return; job = null; calmFx(false); clearTimeout(j.cap); try { box?.hidePopover(); } catch { /* 本来就没开 */ } if (box) { delete box.dataset.how; }
   delete document.documentElement.dataset.miTurning; for (const f of j.on.splice(0)) f(); for (const f of [...waiters]) f(); waiters.clear(); keepers.get(j.d)?.soon(200);
   // 关上档案好一会儿没再打开：把占着的显存还回去
   if (j.how === 'shut') { clearTimeout(idle); idle = setTimeout(() => { if (job || [...keepers.values()].some((k) => k.d.open)) return; for (const id of kept.splice(0)) say({ k: 'drop', id }); whole.clear(); for (const s of [1, -1] as Side[]) say({ k: 'under', side: s, pic: null }); say({ k: 'rest' }); for (const k of keepers.values()) k.forget(); }, 20000); }
@@ -54,7 +55,7 @@ function close(j: Job) {
 function open(d: HTMLDialogElement, how: Job['how'], mat: string): Job {
   // 上一页翻得差不多了：让它自己在上面走完；还没露底的就收掉
   if (job?.how === 'turn' && job.landed) { clearTimeout(job.cap); for (const f of job.on.splice(0)) f(); } else if (job) { say({ k: 'hush' }); close(job); }
-  clearTimeout(idle);
+  clearTimeout(idle); calmFx(true);
   const j: Job = { n: ++seq, d, how, shown: false, landed: false, on: [], cap: setTimeout(() => close(j), 6000) }; job = j;
   if (box) { box.dataset.how = how; box.dataset.mat = mat; try { box.showPopover(); } catch { /* 已经开着 */ } } return j;
 }

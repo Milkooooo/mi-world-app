@@ -198,8 +198,11 @@ function drop(s: Spot) {
 let timer: ReturnType<typeof setTimeout> | undefined, since = 0, lastAll = 0;
 const line = new Set<Spot>(), HOT = 1450;
 function start() { if (!timer) timer = setTimeout(beat, 42); }
+let calm = false, calmOut: ReturnType<typeof setTimeout> | undefined;
+/** 翻页、关页那一小会儿：所有特效停手，显卡整个让给那张纸 */
+export function calmFx(on: boolean) { clearTimeout(calmOut); if (on) calmOut = setTimeout(() => calmFx(false), 7000); if (calm === on) return; calm = on; if (worker) say({ k: 'calm', on }); if (!on) start(); }
 function beat() {
-  timer = undefined;
+  timer = undefined; if (calm) return;
   const now = performance.now(), t = now / 1000;
   // 新露面的卡排着队亮：正滑着、正切页的时候一拍只上一张，不跟手指抢力气
   for (let n = isBusy(now) ? 1 : 4; n > 0 && line.size; n--) { const s = line.values().next().value!; line.delete(s); if (s.on && spots.has(s.el)) give(s); }

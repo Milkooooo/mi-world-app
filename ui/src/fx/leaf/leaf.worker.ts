@@ -24,6 +24,8 @@ export type Hear = { k: 'up'; ok: boolean } | { k: 'shown'; n: number } | { k: '
 
 /** 一个屏幕像素画几个点：从最细的起，跟不上就细一档一档让 */
 const LEVELS = [2.75, 2.25, 1.8, 1.35, 1, 0.7];
+/** 每种纸先偷偷画一小张：显卡有一半的准备活儿要到真画第一笔时才干，别留到手指底下 */
+const PRIME: Mat[] = ['ice', 'bolt', 'metal', 'water', 'void', 'fire', 'light', 'earth', 'wind', 'grass', 'paper'];
 const post = (m: Hear) => (self as unknown as Worker).postMessage(m), now = () => performance.now();
 /** 上一页还没走完，手指又掀起了下一页：让它在上面赶紧走完，不用一下子没了 */
 let ghost: Play | null = null;
@@ -38,8 +40,12 @@ const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] || 0;
  * 正换人的那一小会儿不动：换画布大小要等页面那边点头，它正忙着，画面会跟着停 */
 function pace(p: Play, g: Press) { const a = p.raws; if (p.how === 'go' && !p.baring) return void (p.raws = []); if (a.length < 3 || (a.length < 8 && a.reduce((x, y) => x + y, 0) < 400)) return; const ms = mid(a); p.raws = []; if (ms > 34 && lv < LEVELS.length - 1) { coarser(ms > 100 ? 3 : ms > 55 ? 2 : 1); g.size(g.s!.w, g.s!.h, scale()); } }
 const poseAt = (p: Play, x = p.x): Pose => { const [, , w, h] = press!.s!.R, q = liftBy(Math.max(0, x), p.dir, p.y, w, h, p.real); return { n: q.n, F: q.F, r: q.r, v: 0, at: [p.dir > 0 ? w / 2 - 34 : 34 - w / 2, p.y] }; };
+/** 交出去、显卡还没画完的那几帧。画得快的时候随它去；真慢了最多压两帧：再多就排成长队，手指都走远了它还在补前面的 */
+const queue: { s: WebGLSync; at: number }[] = [];
+function room({ gl }: Press) { while (queue.length && gl.clientWaitSync(queue[0].s, 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(queue.shift()!.s); return queue.length < (queue.length && now() - queue[0].at > 40 ? 2 : 4); }
+function handed({ gl }: Press) { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) queue.push({ s, at: now() }); gl.flush(); }
 function frame() {
-  const p = run, g = press; spin = 0; if (!p || !g) return; if (g.lost) return gone();
+  const p = run, g = press; spin = 0; if (!p || !g) return; if (g.lost) return gone(); if (!room(g)) return go();
   const at = now(), raw = at - last, step = Math.max(0.001, raw / 1000), dt = Math.min(0.05, step); last = at;
   if (p.drawn > 1) { p.gap = Math.max(p.gap, raw); p.sum += raw; p.cnt++; p.raws.push(raw); pace(p, g); }
   if (p.how === 'hold') { const k = 1 - Math.exp(-dt / (p.slow ? 0.17 : 0.024)); p.x += (p.want - p.x) * k; p.y += (p.wy - p.y) * (1 - Math.exp(-dt / 0.09)); p.lit += ((p.on ? 1 : 0) - p.lit) * (1 - Math.exp(-dt / 0.06)); }
@@ -47,7 +53,7 @@ function frame() {
   if (p.how === 'hold' || p.how === 'back') { const q = poseAt(p); g.lift(q, p.dir, p.lit); }
   else { if (p.drawn) p.t += Math.min(0.1, step); if (p.baring) p.bare = Math.min(1, p.bare + dt / 0.18); if (p.t >= p.m!.T && (p.bare >= 1 || p.how === 'shut' || p.t > p.m!.T + 2)) return done(p); g.play(p.m!, p.r!, Math.min(p.t, p.m!.T), p.how === 'shut' ? 0 : p.dir, p.bare); }
   if (ghost) { const q = ghost; q.t += dt * 1.7; if (q.t < q.m!.T && g.use(q.id)) g.play(q.m!, q.r!, q.t, q.dir, 1, true); else ghost = null; g.use(p.id); }
-  if (++p.drawn === 2) post({ k: 'shown', n: p.n });
+  handed(g); if (++p.drawn === 2) post({ k: 'shown', n: p.n });
   go();
 }
 const go = () => { if (!spin) spin = requestAnimationFrame(frame); };
@@ -66,7 +72,13 @@ function start(p: Partial<Play> & Pick<Play, 'n' | 'how' | 'dir'>, id: string): 
   run = { id, real: true, slow: false, x: 0, want: 0, y: 0, wy: 0, v: 0, lit: 0, on: false, t: 0, r: null, m: null, bare: 0, baring: false, drawn: 0, sum: 0, cnt: 0, gap: 0, raws: [], ...p }; last = now(); go(); return run;
 }
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
-  if (m.k === 'cv') { lv = m.lv; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); const warm = () => { if (press!.warm()) setTimeout(warm, 40); else post({ k: 'up', ok: !press!.lost }); }; return void setTimeout(warm, 0); }
+  if (m.k === 'cv') { lv = m.lv; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); let told = false; const warm = () => {
+    const g = press!; if (g.lost) return told ? undefined : post({ k: 'up', ok: false }); /* 开张以后才丢的：下一次要画时自然会发现，走重来那条路 */
+    if (g.warm()) return void setTimeout(warm, 40);
+    if (!run && room(g)) { const mat = PRIME.shift(); if (mat) { g.prime(mat); handed(g); } }
+    if (!told && PRIME.length < 8) { told = true; post({ k: 'up', ok: !g.lost }); }
+    if (PRIME.length) setTimeout(warm, run ? 400 : 40);
+  }; return void setTimeout(warm, 0); }
   const g = press; if (!g) return;
   if (m.k === 'page') { later = later.filter((q) => q.k !== 'drop' || q.id !== m.id); g.load(m.id, m.pic, m.s); m.pic.close(); return; }
   if (m.k === 'drop' || m.k === 'under') { if (run?.how === 'go') later.push(m); else seat(m); return; }

@@ -2,7 +2,7 @@
 import { guard, makeProg, rng, type Prog, type V3 } from '../../scene/gl';
 import { drawGlyphs, noiseBytes } from '../gl/bits';
 import { mix, moveOf, span, type Move, type Now, type Pose, type Run, type V2 } from './moves';
-import { BAND_FS_, BAND_VS_, BITS_FS_, BITS_VS_, DUST_FS, DUST_VS, MAT, SHEET_FS, SHEET_VS, UNDER_FS, UNDER_VS } from './paper';
+import { BAND_FS_, BAND_VS_, BITS_FS_, BITS_VS_, DUST_FS, DUST_VS, MAT, SHEET_FS, SHEET_VS, UNDER_FS, UNDER_VS, type Mat } from './paper';
 import { chunks, shatter } from './shards';
 
 export type Sheet = { /** 整块画布多大（屏幕像素） */ w: number; h: number; /** 屏幕本身一个像素几个点 */ top: number; /** 页面在哪儿 */ R: [x: number, y: number, w: number, h: number]; day: boolean; tint: V3; paper: V3 };
@@ -34,6 +34,13 @@ export class Press {
   private prog(k: 'sheet' | 'under' | 'bits' | 'dust' | 'band') { let p = this.progs.get(k); if (!p) { const [v, f] = { sheet: [SHEET_VS, SHEET_FS], under: [UNDER_VS, UNDER_FS], bits: [BITS_VS_, BITS_FS_], dust: [DUST_VS, DUST_FS], band: [BAND_VS_, BAND_FS_] }[k]; this.progs.set(k, p = makeProg(this.gl, v, guard(f))); } return p; }
   /** 趁闲把颜料都调好，画第一笔的时候不用等。一次调一种，全好了返回 false */
   warm(): boolean { for (const k of ['sheet', 'under', 'bits', 'dust', 'band'] as const) if (!this.progs.has(k)) { this.prog(k); return true; } return false; }
+  /** 在一块指甲盖大的画布上把这种纸翻一下、合一下。之后真要翻哪一页，都会重新 use / size */
+  prime(mat: Mat) {
+    const w = 16, h = 24, R: Sheet['R'] = [1, 2, 14, 20], seat = new Map(this.seat); this.size(w, h, 1); this.load('~', new OffscreenCanvas(4, 4).getContext('2d')!.canvas, { w, h, top: 1, R, day: false, tint: [0.5, 0.5, 0.5], paper: [0.5, 0.5, 0.5] }); this.use('~'); this.seat = new Map([[1, '~'], [-1, '~']]);
+    this.lift({ ...liftBy(6, 1, 0, 14, 20, true), v: 0, at: [0, 0] }, 1, 0.5);
+    for (const shut of [false, true]) { const r: Run = { mat, shut, w: 14, h: 20, from: { ...liftBy(6, 1, 0, 14, 20, true), v: 0, at: [0, 0] }, seed: 0.4 }, m = this.plan(r); for (const t of [0.3, 0.7]) this.play(m, r, m.T * t, shut ? 0 : 1, 0.5); }
+    this.wipe(); this.seat = seat; this.drop('~');
+  }
   private give(old: WebGLTexture | null | undefined, pic: ImageBitmap | OffscreenCanvas) { const { gl } = this; if (old) gl.deleteTexture(old); gl.activeTexture(gl.TEXTURE0); const t = this.tex(gl.LINEAR_MIPMAP_LINEAR, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(gl.TEXTURE_2D); return t; }
   /** 收下一页的样子；正在翻的那一页不受影响 */
   load(id: string, pic: ImageBitmap | OffscreenCanvas, s: Sheet) { this.how.set(id, s); const old = this.pgs.get(id), t = this.give(old === this.pg ? null : old, pic); if (old && old === this.pg) this.stale = old; this.pgs.set(id, t); }
