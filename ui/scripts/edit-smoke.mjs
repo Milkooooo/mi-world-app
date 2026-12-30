@@ -1809,12 +1809,19 @@ check('点在档案的空隙上，不会把档案关掉', gaps.length > 0 && (aw
 // 按下去和抬起来之间页面挪了一点：浏览器会把这一下算到整个面板头上，也不能当成“点在外头”
 { const b = await page.locator('dialog.record .skill >> nth=0').boundingBox(), to = await page.evaluate(() => { const r = document.querySelector('dialog.record .dhead').getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; }); await page.mouse.move(b.x + 20, b.y + 10); await page.mouse.down(); await page.mouse.move(...to); await page.mouse.up(); await settle(700); }
 check('按下和抬起不在同一处，也不会把档案关掉', (await dialogs()) === 1);
-await sigGo(first); await page.evaluate(() => { window.__said.length = 0; }); await settle(260);
-// 点完第一下，手机卡死两秒：后两下照样得算连着的（以前按轮到它的时间算，卡一下就断了）
-{ const [a, b, c] = [[200, 640], [120, 500], [280, 420]], poke = (at) => Promise.all([touch('touchStart', ...at), touch('touchEnd')]); await poke(a); await until(() => window.__said.some((m) => m.k === 'knock'), null, 3000);
-const stuck = page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 2000); }); await new Promise((r) => setTimeout(r, 180)); const p = poke(b); await new Promise((r) => setTimeout(r, 180)); await Promise.all([p, poke(c), stuck]); }
+// 点完第一下，手机卡死两秒：后两下照样得算连着的（以前按轮到它的时间算，卡一下就断了）。
+// 三下各是几点几分点的，写明在事件上：一下下等回音再点的话，机器一挤，测试自己就隔了两三秒才点第二下，那本来就不算连点
+await page.evaluate(() => { window.__hit = []; window.addEventListener('click', (e) => { if (e.isTrusted) window.__hit.push([Math.round(e.timeStamp), !!document.querySelector('.cast-all.go:not([data-egg])')]); }, true); });
+const finger = ([x, y], at) => Promise.all([cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: at }), cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: at + 0.06 })]);
+let hits = [];
+for (let r = 0; r < 4; r++) {
+  await until(() => !document.querySelector('.cast-all'), null, 30000); await sigGo(first); await page.evaluate(() => { window.__said.length = 0; window.__hit.length = 0; }); await settle(260);
+  const T = Date.now() / 1000; await finger([200, 640], T); await until(() => window.__said.some((m) => m.k === 'knock'), null, 3000);
+  const stuck = page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 2000); }), gap = (ms) => new Promise((f) => setTimeout(f, ms)); await gap(180); const p = finger([120, 500], T + 0.3); await gap(180); await Promise.all([p, finger([280, 420], T + 0.6), stuck]);
+  hits = await page.evaluate(() => window.__hit); if (hits.length >= 3 && hits.every((h) => h[1])) break; // 三下都落在招里头，这回就作数；有落在外头的，是机器慢到招都放完了，重来
+}
 check('点哪儿，哪儿有反应，招不会没', (await until(() => window.__said.some((m) => m.k === 'knock' && Math.abs(m.x - 200) < 3 && Math.abs(m.y - 640) < 3), null, 2000)) && (await casting()), JSON.stringify(await said('knock')).slice(0, 200));
-check('连点三下，彩蛋接着上', !!(await until(() => document.querySelector('.cast-all[data-egg].go') && window.__said.filter((m) => m.k === 'cast').at(-1)?.combo === 3, null, 20000)), JSON.stringify((await said('cast')).map((m) => m.combo)));
+check('连点三下，彩蛋接着上', !!(await until(() => document.querySelector('.cast-all[data-egg].go') && window.__said.filter((m) => m.k === 'cast').at(-1)?.combo === 3, null, 20000)), JSON.stringify([(await said('cast')).map((m) => m.combo), hits]));
 { const aside = await page.evaluate(() => { const e = document.querySelector('.cast-all[data-egg] .cast-aside'); if (!e) return null; const r = e.getBoundingClientRect(), k = document.querySelector('.cast-skip').getBoundingClientRect(); return { t: e.textContent, ok: r.left >= 0 && r.right <= innerWidth && r.bottom <= k.top + 1 && getComputedStyle(e).pointerEvents === 'none' }; }); check('彩蛋里插一句话，不出屏、不压着「跳过」', aside?.t && aside.ok, JSON.stringify(aside)); }
 await shot('m15-1-egg'); check('彩蛋也能跳过', (await skip()) && (await dialogs()) === 1);
 await page.click('dialog.record .skill-swap'); await page.waitForSelector('dialog.dress[open] .dress-egg'); await page.click('.dress .dress-foot .dress-egg');
