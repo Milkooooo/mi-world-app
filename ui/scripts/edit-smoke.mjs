@@ -2018,7 +2018,7 @@ await ripe(); await page.evaluate(() => { window.__how = []; new MutationObserve
 check('最下面的按钮也走同一张纸', (await turned('角色07')) && (await over()) && (await nameNow()) === '角色06' && (await page.evaluate(() => window.__how.includes('turn'))), await nameNow());
 // 关上：列表马上就能摸到，那一页自己在上面演完
 // 盯着“面板关上”那一刻本身，不靠一帧一帧去撞：慢机器上两件事会落在同一帧里
-await ripe(); await page.evaluate(() => { window.__shut = {}; const t0 = performance.now(), d = document.querySelector('dialog.record[open]'), leaf = () => !!document.querySelector('.leaf:popover-open'); 
+await ripe(); await page.evaluate(() => { window.__shut = {}; const t0 = performance.now(), d = document.querySelector('dialog.record[open]'), leaf = () => !!document.querySelector('.leaf:popover-open');
   const eye = new MutationObserver(() => { if (window.__shut.free || (d.isConnected && d.open)) return; window.__shut = { free: performance.now() - t0, still: leaf() }; }); eye.observe(document.documentElement, { attributes: true, attributeFilter: ['open'], childList: true, subtree: true });
   const f = () => { if (window.__shut.free && !leaf()) { eye.disconnect(); window.__shut.all = performance.now() - t0; } else requestAnimationFrame(f); }; requestAnimationFrame(f); });
 await back(); await until(() => window.__shut.all, null, 9000); const sh = await page.evaluate(() => window.__shut);
