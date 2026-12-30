@@ -868,7 +868,9 @@ check('没放大时左右划换一张', (await title()) !== t0, await title());
 
 /* ---------- 7 手机系统字号调大 1.4 倍：字不能冲出卡片、卡片不能冲出屏幕；切页收尾时旧页不能闪回来 ---------- */
 async big() {
-const nav = async (id, ms = 700) => { await page.click(`.bottom .nav[data-go="${id}"]`); await settle(ms); };
+/** 页面还在滑进来就量，量到的是半路上的样子：等它真的停稳 */
+const still = (id) => until((id) => (!id || document.querySelector('.page.active')?.id === id) && ![...document.querySelectorAll('.page')].some((p) => p.getAnimations().some((a) => a.pending || a.playState === 'running')), id, 8000);
+const nav = async (id, ms = 700) => { await page.click(`.bottom .nav[data-go="${id}"]`); await settle(ms); await still(id); };
 check('量出了字号放大的倍数', await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--tz').trim() === '1.4' && document.documentElement.hasAttribute('data-big-text')));
 const burst = () => page.evaluate(() => {
   const out = [], root = document.querySelector('dialog[open]') || document.querySelector('.space') || document.querySelector('.page.active');
@@ -1391,7 +1393,7 @@ await page.click('.sc-main'); await opens('图书馆：书页翻开成全文', '
 const b0 = await nameNow(), pb = await pager(); if (pb && !pb.off[1]) { await flick(-150); check('翻到下一本', await turned(b0)); await flat(); await saw(); } else check('翻到下一本', false, JSON.stringify(pb));
 await back(); await closes('合上：回到手里那本');
 
-await go('timelinePage'); await ready('timeline'); await settle(900); await saw();
+await go('timelinePage'); await ready('timeline'); await settle(900); await until(() => document.querySelector('.space > canvas')?.mi?.held(), null, 8000); await saw(); // 票根飞到手里了才翻得开
 await page.click('.ride .sc-main'); await opens('时光隧道：票根往上掀开', 'cover');
 const t0 = (await sc()).at, e0 = await nameNow(); await flick(-150); check('翻到下一段剧情', await turned(e0)); await flat(); await saw();
 await back(); await closes('合上：票根盖回去'); check('隧道也跟着走到了那一段', await until((t) => window.__miScene.probe().at === t + 1, t0), JSON.stringify(await sc()));
@@ -1857,7 +1859,7 @@ const name = () => page.evaluate(() => document.querySelector('dialog.record .rh
 await touch('touchStart', 60, 640); await settle(300); for (let i = 1; i <= 8; i++) { await touch('touchMove', 60 + i * 30, 640 - i); await settle(24); } await shot('m22-3-wipe-' + who); await touch('touchEnd'); await settle(500);
 check('先按住再横着抹：是在玩，不会翻页', (await name()) === was && (await dialogs()) === 1, await name());
 const sel = () => page.evaluate(() => getComputedStyle(document.querySelector('dialog.record .drecord, dialog.record h2, dialog.record p')).userSelect);
-check('正玩着的这几秒：按久了不会选中字', (await page.evaluate(() => document.querySelector('dialog.record').classList.contains('toying'))) && (await sel()) === 'none', await sel());
+check('正玩着的这几秒：按久了不会选中字', (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return d.classList.contains('toying') || d.dataset.lock !== undefined; })) && (await sel()) === 'none', await sel());
 const y1 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
 await touch('touchStart', 210, 660); await settle(320); for (let i = 1; i <= 9; i++) { await touch('touchMove', 210, 660 - i * 26); await settle(20); } await touch('touchEnd'); await settle(200);
 check('先按住再竖着拖：也是在玩，页面不跟着滚', Math.abs((await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) - y1) < 3 && (await dialogs()) === 1);
@@ -1871,6 +1873,7 @@ check('锁着的时候：点在按钮、叉叉、封面上都没事', (await pag
 await swipe(350, 520, -300, 8); await swipe(60, 560, 300, 6); check('锁着的时候：横着使劲甩，不翻页', (await name()) === was && (await where()) === spot0, await where());
 await swipe(210, 260, 6, 420); await swipe(210, 720, 4, -420); check('锁着的时候：往下拽关不掉，往上甩也不滚', (await dialogs()) === 1 && (await where()) === spot0, await where()); await shot('m22-3b-lock-' + who);
 await back(); check('返回键先解锁，档案还开着', !(await locked()) && (await dialogs()) === 1 && !(await page.evaluate(() => document.querySelector('dialog.record').matches('.closing, .folding'))));
+check('解开的那一刻就是一页普通的档案：能选字，横着划也不算在玩', !(await page.evaluate(() => document.querySelector('dialog.record').classList.contains('toying'))) && (await sel()) !== 'none', await sel());
 check('歇一会儿就又能选字、能滚了', await until(() => !document.querySelector('dialog.record.toying') && document.querySelector('dialog.record').dataset.lock === undefined, null, 20000) && (await sel()) !== 'none', await sel());
 const chip = await page.evaluate(() => { const c = document.querySelector('.play-chip').getBoundingClientRect(); return { w: c.width, h: c.height, over: [...document.querySelectorAll('dialog.record button, dialog.record summary')].filter((b) => { if (b.closest('.play')) return false; const r = b.getBoundingClientRect(); return r.width && r.top < c.bottom - 4 && r.bottom > c.top + 4 && r.left < c.right - 4 && r.right > c.left + 4 && r.width < 120; }).map((b) => b.textContent.slice(0, 10)) }; });
 check('平时角上留一颗「玩一会儿」，够大好按', chip.h >= 44 && chip.w >= 44, JSON.stringify(chip)); await shot('m22-3c-chip-' + who);

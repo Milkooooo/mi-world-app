@@ -10,7 +10,7 @@ const LOCK = SVG('<rect x="5" y="10.5" width="14" height="9.5" rx="2.6"/><path d
 /** 放着不碰，多久自己解开 */
 const IDLE = 9000;
 
-export function latch(d: HTMLElement, o: { size(): [number, number]; /** 这一点上有没有能抓的东西：几号 */ grab(e: Point): number | undefined; tell(how: 'down' | 'move' | 'up' | 'off', e: Point, g?: number): void; /** 手指按着 / 松开了 */ held(on: boolean): void; again(): void }): Latch {
+export function latch(d: HTMLElement, o: { size(): [number, number]; /** 这一点上有没有能抓的东西：几号 */ grab(e: Point): number | undefined; tell(how: 'down' | 'move' | 'up' | 'off', e: Point, g?: number): void; /** 手指按着 / 松开了 */ held(on: boolean): void; /** 解开了：从这一刻起就是一页普通的档案 */ freed(): void; again(): void }): Latch {
   const box = document.createElement('div'), pad = getComputedStyle(d); box.className = 'play'; box.style.setProperty('--pl', pad.paddingLeft); box.style.setProperty('--pt', pad.paddingTop);
   box.innerHTML = `<div class="play-veil no-turn" aria-hidden="true"></div><div class="play-bar no-turn" role="status"><span>${LOCK}页面锁住了</span><button type="button" class="play-again">再放一招</button><button type="button" class="play-done">玩好了</button></div><button type="button" class="play-chip no-turn" aria-label="锁住页面，玩一会儿">${HAND}<b>玩一会儿</b></button>`;
   const [veil, bar, chip] = [...box.children] as HTMLElement[], offs: (() => void)[] = []; let on = false, idle = IDLE, timer: ReturnType<typeof setTimeout> | undefined, wide: ReturnType<typeof setTimeout> | undefined, id = -1, from: [number, number] = [0, 0];
@@ -18,7 +18,7 @@ export function latch(d: HTMLElement, o: { size(): [number, number]; /** 这一�
   const L: Latch = {
     get on() { return on; },
     lock(ms = IDLE) { idle = ms; L.touch(); if (on) return; on = true; fit(); box.dataset.on = ''; d.dataset.lock = ''; getSelection()?.removeAllRanges(); },
-    open() { clearTimeout(timer); if (!on) return; on = false; if (id >= 0) { id = -1; o.held(false); } delete box.dataset.on; delete d.dataset.lock; },
+    open() { clearTimeout(timer); if (!on) return; on = false; if (id >= 0) { id = -1; o.held(false); } delete box.dataset.on; delete d.dataset.lock; o.freed(); },
     chip(show) { if (show === (box.dataset.chip !== undefined)) return; if (!show) { delete box.dataset.chip; return; } fit(); box.dataset.chip = 'wide'; clearTimeout(wide); wide = setTimeout(() => { if (box.dataset.chip) box.dataset.chip = 'small'; }, 4200); },
     touch() { clearTimeout(timer); timer = setTimeout(() => (id >= 0 ? L.touch() : L.open()), idle); },
     end() { L.open(); clearTimeout(wide); offs.forEach((f) => f()); box.remove(); },
