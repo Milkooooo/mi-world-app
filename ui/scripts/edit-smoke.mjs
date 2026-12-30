@@ -1906,14 +1906,23 @@ await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption(
 check('走的是显卡那套', await until(() => document.documentElement.dataset.miFx === 'gl', null, 15000));
 await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .poster img');
 await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await settle(600);
-/** 封面那一块有多亮、中间那张脸有多亮 */
-const bright = async () => { const b = await page.evaluate(() => { const r = document.querySelector('dialog.record .poster').getBoundingClientRect(); return { x: r.x, y: Math.max(0, r.y), width: r.width, height: Math.min(r.height, 320) }; }); const png = (await page.screenshot({ clip: b })).toString('base64'); return page.evaluate(async (d) => { const im = new Image(); im.src = 'data:image/png;base64,' + d; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 40; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 40, 40); const p = g.getImageData(0, 0, 40, 40).data; let s = 0, f = 0, n = 0; for (let i = 0; i < p.length; i += 4) { const v = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11, x = (i / 4) % 40, y = (i / 160) | 0; s += v; if (x > 18 && x < 27 && y > 8 && y < 18) { f += v; n++; } } return [s / 1600, f / n]; }, png); };
-const calmly = await bright(), seen = []; await shot('fine-0-page');
+/** 封面那一块有多亮、中间那张脸有多亮。整屏只拍一遍，量它、存它都用这一张：慢机器上拍一张要好几秒 */
+const bright = async (name) => {
+  const b = await page.evaluate(() => { const r = document.querySelector('dialog.record .poster').getBoundingClientRect(), k = devicePixelRatio, y = Math.max(0, r.y); return [r.x * k, y * k, r.width * k, Math.min(r.height, 320) * k]; });
+  const png = await page.screenshot(SHOT ? { path: `${SHOT}/${name}.png` } : {});
+  return page.evaluate(async ([d, b]) => { const im = new Image(); im.src = 'data:image/png;base64,' + d; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 40; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, ...b, 0, 0, 40, 40); const p = g.getImageData(0, 0, 40, 40).data; let s = 0, f = 0, n = 0; for (let i = 0; i < p.length; i += 4) { const v = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11, x = (i / 4) % 40, y = (i / 160) | 0; s += v; if (x > 18 && x < 27 && y > 8 && y < 18) { f += v; n++; } } return [s / 1600, f / n]; }, [png.toString('base64'), b]);
+};
+const calmly = await bright('fine-0-page'), seen = [], on = () => page.evaluate(() => !!document.querySelector('.cast-all.go'));
 const nth = await page.evaluate(() => [...document.querySelectorAll('dialog.record .skill')].findIndex((e) => /·/.test(e.textContent)));
-await page.click(`dialog.record .skill >> nth=${Math.max(0, nth)}`);
-check('放的是专属大招', await until(() => document.querySelector('.cast-all.go')?.dataset.sig, null, 40000), (await texts('dialog.record .skill')).join());
-for (let i = 1; await page.evaluate(() => !!document.querySelector('.cast-all.go')) && i < 14; i++) { seen.push(await bright()); await shot('fine-' + i); await settle(SHOT ? 200 : 60); }
-check('放招时封面还在，不会被压成一片黑', seen.length > 1 && !seen.some(([all, face]) => all > calmly[0] * 0.3 && face < 5), JSON.stringify([calmly, ...seen].map((v) => v.map(Math.round))));
+// 机器慢的时候，一整招只来得及拍一张，那可说明不了封面没黑。拍不够就再放一招，每回晚一点开拍，拍到的是不同的时候
+for (let r = 0; r < 5 && seen.length < 4; r++) {
+  if (r) { await until(() => !document.querySelector('.cast-all'), null, 30000); await calm(); await page.evaluate(() => { if (document.querySelector('dialog.record').dataset.lock !== undefined) document.querySelector('.play-done').click(); }); await until(() => document.querySelector('dialog.record').dataset.lock === undefined, null, 3000); }
+  await page.click(`dialog.record .skill >> nth=${Math.max(0, nth)}`);
+  const sig = await until(() => document.querySelector('.cast-all.go')?.dataset.sig, null, 40000); if (!r) check('放的是专属大招', sig, (await texts('dialog.record .skill')).join()); if (!sig) break;
+  await settle(r * 1300);
+  while (seen.length < 13 && await on()) { const v = await bright('fine-' + (seen.length + 1)); if (await on()) seen.push(v); await settle(SHOT ? 200 : 60); }
+}
+check('放招时封面还在，不会被压成一片黑', seen.length >= 4 && !seen.some(([all, face]) => all > calmly[0] * 0.3 && face < 5), JSON.stringify([calmly, ...seen].map((v) => v.map(Math.round))));
 await until(() => !document.querySelector('.cast-all'), null, 30000); await calm();
 await until(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last, null, 12000); /* 没有显卡的机器一帧要画好几秒，台前收场了，后台那帧还没画完，记录会晚到一步 */ const last = await page.evaluate(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last), dpr = await page.evaluate(() => devicePixelRatio);
 check('按手机屏的细度画，不是糊的', last && last[0] >= Math.min(2.5, dpr) - 0.01, JSON.stringify([last, dpr]));
