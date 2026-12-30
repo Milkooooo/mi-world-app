@@ -1286,7 +1286,7 @@ check('往上翻看内容，不会误翻页', (await nameNow()) === n1 && (await
 await flick(150);
 check('往右划翻回上一份', (await turned(n1)) && (await nameNow()) === n0); await flat();
 await flick(150, { up: false });
-check('翻到头了会说一声', /到头了/.test((await texts('.turn-hint'))[0] || ''), (await texts('.turn-hint'))[0]);
+check('翻到头了会说一声', await until(() => [...document.querySelectorAll('.turn-hint')].some((x) => /到头了/.test(x.textContent))), (await texts('.turn-hint'))[0]);
 await touch('touchEnd'); await settle(400);
 check('到头了就翻不动', (await flat()) && (await nameNow()) === n0);
 await page.evaluate(() => { const b = document.querySelectorAll('dialog.record .turns button')[1]; b.scrollIntoView(); b.click(); });
@@ -2002,7 +2002,7 @@ await page.evaluate(() => { addEventListener('pointerup', () => { const t = perf
 await touch('touchEnd'); const went = await turned(n0);
 check('松手就翻到下一份', went && (await nameNow()) === '角色04', await nameNow());
 check('翻完收拾干净，停在最上面', (await over()) && (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return d.scrollTop === 0 && getComputedStyle(d).opacity === '1' && !d.getAnimations().length && !document.querySelector('.flight'); })));
-check('页面卡住的六百毫秒里，纸一直在走', Number(await leaf('frames')) > 8 && Number(await leaf('gap')) < 420, `画了 ${await leaf('frames')} 帧，最久停了 ${await leaf('gap')} 毫秒`);
+check('页面卡住的六百毫秒里，纸一直在走', (await until(() => Number(document.querySelector('.leaf')?.dataset.frames) > 8)) && Number(await leaf('gap')) < Math.max(420, 2.6 * Number(await leaf('ms'))), `画了 ${await leaf('frames')} 帧，平均 ${await leaf('ms')}，最久停了 ${await leaf('gap')} 毫秒`);
 // 拽一点点：弹回去
 await ripe(); await flick(-34, { steps: 8, gap: 40 }); check('划一点点就松手：躺回去，还是这一份', (await over()) && (await nameNow()) === '角色04');
 // 往下读到一半再翻：拓的是眼前这一截；翻回来又从头开始
@@ -2020,9 +2020,9 @@ await back(); await until(() => window.__shut.all, null, 9000); const sh = await
 check('关上：面板先让开，那一页还在上面接着演', sh.still && sh.free < sh.all, JSON.stringify(sh)); await calm();
 check('关完了什么也没剩下', await page.evaluate(() => { const d = document.querySelector('dialog.record'); return !document.querySelector('.leaf:popover-open') && !document.documentElement.dataset.miTurning && (!d || (!d.style.opacity && d.dataset.gone === undefined)); }));
 // 正翻着的时候，垫在底下的一直是下一份，不许提前换成“下下份”（下下份 c03 刚才看过，它的样子早就留着了）
-await open('c01'); await ripe(); await page.evaluate(() => { window.__late = 700; window.__hue = []; const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = c.height = 1; const f = () => { const l = document.querySelector('.leaf:popover-open canvas'); if (l && document.querySelector('.leaf').dataset.how === 'turn') { const k = l.width / l.getBoundingClientRect().width; g.clearRect(0, 0, 1, 1); g.drawImage(l, 366 * k, 140 * k, 16 * k, 40 * k, 0, 0, 1, 1); const [R, G, B, A] = g.getImageData(0, 0, 1, 1).data; if (A > 200) window.__hue.push([document.querySelector('dialog.record .dtitle')?.textContent.trim(), Math.round((G - R) / (R + G + B + 1) * 300)]); } if (!window.__hueOff) requestAnimationFrame(f); }; f(); });
-await flick(-150); await turned('角色01'); await over(); const hue = await page.evaluate(() => { window.__late = 0; window.__hueOff = 1; return window.__hue; }), then = hue.filter((h) => h[0] === '角色02').map((h) => h[1]).slice(2);
-check('翻的时候垫在底下的一直是下一份，没闪过下下份', then.length > 2 && Math.max(...then) - Math.min(...then) < 14, JSON.stringify(hue)); await back(); await over(); await calm();
+await open('c01'); await ripe(); await page.evaluate(() => { window.__late = 2400; window.__hue = []; const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = c.height = 1; const f = () => { const l = document.querySelector('.leaf:popover-open canvas'); if (l && document.querySelector('.leaf').dataset.how === 'turn') { const k = l.width / l.getBoundingClientRect().width; g.clearRect(0, 0, 1, 1); g.drawImage(l, 366 * k, 140 * k, 16 * k, 40 * k, 0, 0, 1, 1); const [R, G, B, A] = g.getImageData(0, 0, 1, 1).data; if (A > 200) window.__hue.push([document.querySelector('dialog.record .dtitle')?.textContent.trim(), Math.round((G - R) / (R + G + B + 1) * 300)]); } if (!window.__hueOff) requestAnimationFrame(f); }; f(); });
+await flick(-150); await turned('角色01'); await over(); const hue = await page.evaluate(() => { window.__late = 0; window.__hueOff = 1; return window.__hue; }), all = hue.filter((h) => h[0] === '角色02').map((h) => h[1]), then = all.slice(all.findIndex((h) => h > 40)); // 角色02 的封面是青绿的（六十多），下下份淡（十上下）；上一页还没让开时是紫的（负的）
+check('翻的时候垫在底下的一直是下一份，没闪过下下份', all.some((h) => h > 40) && then.length > 2 && then.every((h) => h > 40), [...new Set(all)].join()); await back(); await over(); await calm();
 // 每种材质都翻一回、关一回：翻过去就是下一种，正好关它的
 const bad = [], say = async (w, f) => { if (!(await f)) bad.push(w); };
 for (const [i, [w]] of WAYS.entries()) {

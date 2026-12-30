@@ -51,7 +51,9 @@ function gone() { run = ghost = null; post({ k: 'gone' }); }
 let later: Extract<Say, { k: 'under' | 'drop' }>[] = [];
 const seat = (m: (typeof later)[number]) => { if (m.k === 'drop') return press!.drop(m.id); press!.under(m.side, m.pic, m.id); m.pic?.close(); };
 const settle = () => { for (const m of later.splice(0)) seat(m); };
-function done(p: Play) { press!.wipe(); run = ghost = null; settle(); const ms = p.cnt ? p.sum / p.cnt : 0; /* 跟不上：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && lv < LEVELS.length - 1 && LEVELS[lv + 1] >= 0.7) { while (LEVELS[lv] >= top && lv < LEVELS.length - 2) lv++; lv++; post({ k: 'lv', lv }); } post({ k: 'over', n: p.n, ms, gap: Math.round(p.gap), frames: p.drawn }); }
+function done(p: Play) { press!.wipe(); run = ghost = null; settle(); const ms = p.cnt ? p.sum / p.cnt : 0; /* 跟不上：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && lv < LEVELS.length - 1 && LEVELS[lv + 1] >= 0.7) { while (LEVELS[lv] >= top && lv < LEVELS.length - 2) lv++; lv++; post({ k: 'lv', lv }); } tell(p, ms); }
+/** 报一声：演完了，平均一帧几毫秒，最久停了多久 */
+function tell(p: Play, ms = p.cnt ? p.sum / p.cnt : 0) { post({ k: 'over', n: p.n, ms, gap: Math.round(p.gap), frames: p.drawn }); }
 function start(p: Partial<Play> & Pick<Play, 'n' | 'how' | 'dir'>, id: string): Play | null {
   const g = press; if (!g) return null; if (g.lost) { gone(); return null; } if (!g.use(id)) return null;
   if (run?.how === 'go' && run.baring && run.id !== id) ghost = run; settle(); top = Math.max(0.5, g.s!.top); g.size(g.s!.w, g.s!.h, scale());
@@ -66,7 +68,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'to') { if (run?.how === 'hold') { run.want = m.x; run.wy = m.y; run.on = m.lit; } return; }
   if (m.k === 'back') { if (run?.how === 'hold') { run.how = 'back'; run.v = Math.max(-1600, Math.min(600, m.v * 1000)); } return; }
   if (m.k === 'bare') { if (run) run.baring = true; return; }
-  if (m.k === 'hush') { ghost = null; if (run) { const n = run.n; run = null; g.wipe(); post({ k: 'over', n, ms: 0 }); } return; }
+  if (m.k === 'hush') { ghost = null; if (run) { const p = run; run = null; g.wipe(); settle(); tell(p); } return; }
   if (m.k === 'lose') return void g.gl.getExtension('WEBGL_lose_context')?.loseContext();
   if (m.k === 'rest') { if (!run) { g.size(8, 8, 1); g.wipe(); } return; }
   if (ghost && /ice|earth/.test(ghost.r!.mat) && /ice|earth/.test(m.mat)) ghost = null; // 碎片只有一份料
