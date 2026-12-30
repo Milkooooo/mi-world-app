@@ -30,7 +30,7 @@ const DUST: Record<Mat, [turn: Dust[], shut: Dust[]]> = {
   fire: [[[2, 80], [1, 200], [0, 420]], [[2, 80], [1, 200], [0, 420]]], metal: [[[11, 90]], [[9, 220]]], earth: [[[6, 46]], [[6, 46]]], wind: [[[7, 30]], [[7, 30]]], grass: [[[8, 74]], [[8, 74]]], void: [[[10, 150]], [[10, 170]]],
 };
 /** 关页的时候从哪边动起 */
-export const shutPose = (mat: Mat, w: number, h: number): Pose => { const n: V2 = mat === 'grass' || mat === 'fire' ? [0, 1] : [1, 0], E = span(n, w, h); return { n, F: E + 2, r: 60, v: 0, at: mat === 'ice' || mat === 'earth' ? [w * 0.08, -h * 0.1] : [0, 0] }; };
+export const shutPose = (mat: Mat, w: number, h: number): Pose => { const n: V2 = mat === 'grass' || mat === 'fire' ? [0, 1] : mat === 'paper' ? [0.8, 0.6] : [1, 0], E = span(n, w, h); return { n, F: E + 2, r: 60, v: 0, at: mat === 'ice' || mat === 'earth' ? [w * 0.08, -h * 0.1] : [0, 0] }; };
 
 export function moveOf({ mat, shut, w, h, from, seed }: Run): Move {
   const T = SEC[mat][shut ? 1 : 0], E = span(from.n, w, h), D = Math.hypot(w, h), F0 = from.F, r0 = from.r, still: V4 = [F0, F0, 0, 0];

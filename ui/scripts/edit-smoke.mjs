@@ -221,7 +221,7 @@ else await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () =
 
 if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(new EventTarget(), { type: 'wifi' }); window.__net = net; Object.defineProperty(navigator, 'connection', { get: () => net }); });
 
-if (PART === 'flip') await ctx.addInitScript(() => { localStorage.setItem('mi_leaf_gl', '2'); const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { if (m?.k === 'cv') window.__leaf = this; return post.call(this, m, ...rest); }; }); // 会弯的那张纸：没有显卡也硬画
+if (PART === 'flip') await ctx.addInitScript(() => { localStorage.setItem('mi_leaf_gl', '2'); const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...rest) { if (m?.k === 'cv') window.__leaf = this; if (m?.k === 'bare' && window.__late) return void setTimeout(() => post.call(this, m, ...rest), window.__late); return post.call(this, m, ...rest); }; }); // 会弯的那张纸：没有显卡也硬画
 if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__go = 0; new MutationObserver(() => { const on = !!document.querySelector('.cast-all.go'); if (on !== !!window.__go) window.__go = on ? performance.now() : 0; }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -2012,6 +2012,10 @@ await ripe(); await page.evaluate(() => { window.__shut = {}; const t0 = perform
 await back(); await until(() => window.__shut.all, null, 9000); const sh = await page.evaluate(() => window.__shut);
 check('关上：面板先让开，那一页还在上面接着演', sh.still && sh.free < sh.all, JSON.stringify(sh)); await calm();
 check('关完了什么也没剩下', await page.evaluate(() => { const d = document.querySelector('dialog.record'); return !document.querySelector('.leaf:popover-open') && !document.documentElement.dataset.miTurning && (!d || (!d.style.opacity && d.dataset.gone === undefined)); }));
+// 正翻着的时候，垫在底下的一直是下一份，不许提前换成“下下份”（下下份 c03 刚才看过，它的样子早就留着了）
+await open('c01'); await ripe(); await page.evaluate(() => { window.__late = 700; window.__hue = []; const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = c.height = 1; const f = () => { const l = document.querySelector('.leaf:popover-open canvas'); if (l && document.querySelector('.leaf').dataset.how === 'turn') { const k = l.width / l.getBoundingClientRect().width; g.clearRect(0, 0, 1, 1); g.drawImage(l, 366 * k, 140 * k, 16 * k, 40 * k, 0, 0, 1, 1); const [R, G, B, A] = g.getImageData(0, 0, 1, 1).data; if (A > 200) window.__hue.push([document.querySelector('dialog.record .dtitle')?.textContent.trim(), Math.round((G - R) / (R + G + B + 1) * 300)]); } if (!window.__hueOff) requestAnimationFrame(f); }; f(); });
+await flick(-150); await turned('角色01'); await over(); const hue = await page.evaluate(() => { window.__late = 0; window.__hueOff = 1; return window.__hue; }), then = hue.filter((h) => h[0] === '角色02').map((h) => h[1]).slice(2);
+check('翻的时候垫在底下的一直是下一份，没闪过下下份', then.length > 2 && Math.max(...then) - Math.min(...then) < 14, JSON.stringify(hue)); await back(); await over(); await calm();
 // 每种材质都翻一回、关一回：翻过去就是下一种，正好关它的
 const bad = [], say = async (w, f) => { if (!(await f)) bad.push(w); };
 for (const [i, [w]] of WAYS.entries()) {
@@ -2070,5 +2074,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', fine: '画质', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', ways: '各人的手感', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ flip: '会弯的纸', gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', fine: '画质', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', ways: '各人的手感', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

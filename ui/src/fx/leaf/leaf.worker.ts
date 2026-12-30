@@ -47,18 +47,21 @@ function frame() {
 const go = () => { if (!spin) spin = requestAnimationFrame(frame); };
 /** 显卡把画布收走了（切到后台太久）：告诉那边重新来 */
 function gone() { run = ghost = null; post({ k: 'gone' }); }
-function done(p: Play) { press!.wipe(); run = ghost = null; const ms = p.cnt ? p.sum / p.cnt : 0; /* 跟不上：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && lv < LEVELS.length - 1 && LEVELS[lv + 1] >= 0.7) { while (LEVELS[lv] >= top && lv < LEVELS.length - 2) lv++; lv++; post({ k: 'lv', lv }); } post({ k: 'over', n: p.n, ms, gap: Math.round(p.gap), frames: p.drawn }); }
+/** 正翻着：垫在底下的不许换，不然会闪一下“下下页”。先记着，翻完或者掀下一页之前再换 */
+let later: Extract<Say, { k: 'under' | 'drop' }>[] = [];
+const seat = (m: (typeof later)[number]) => { if (m.k === 'drop') return press!.drop(m.id); press!.under(m.side, m.pic, m.id); m.pic?.close(); };
+const settle = () => { for (const m of later.splice(0)) seat(m); };
+function done(p: Play) { press!.wipe(); run = ghost = null; settle(); const ms = p.cnt ? p.sum / p.cnt : 0; /* 跟不上：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && lv < LEVELS.length - 1 && LEVELS[lv + 1] >= 0.7) { while (LEVELS[lv] >= top && lv < LEVELS.length - 2) lv++; lv++; post({ k: 'lv', lv }); } post({ k: 'over', n: p.n, ms, gap: Math.round(p.gap), frames: p.drawn }); }
 function start(p: Partial<Play> & Pick<Play, 'n' | 'how' | 'dir'>, id: string): Play | null {
   const g = press; if (!g) return null; if (g.lost) { gone(); return null; } if (!g.use(id)) return null;
-  if (run?.how === 'go' && run.baring && run.id !== id) ghost = run; top = Math.max(0.5, g.s!.top); g.size(g.s!.w, g.s!.h, scale());
+  if (run?.how === 'go' && run.baring && run.id !== id) ghost = run; settle(); top = Math.max(0.5, g.s!.top); g.size(g.s!.w, g.s!.h, scale());
   run = { id, real: true, slow: false, x: 0, want: 0, y: 0, wy: 0, v: 0, lit: 0, on: false, t: 0, r: null, m: null, bare: 0, baring: false, drawn: 0, sum: 0, cnt: 0, gap: 0, ...p }; last = now(); go(); return run;
 }
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'cv') { lv = m.lv; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); const warm = () => { if (press!.warm()) setTimeout(warm, 40); else post({ k: 'up', ok: !press!.lost }); }; return void setTimeout(warm, 0); }
   const g = press; if (!g) return;
-  if (m.k === 'page') { g.load(m.id, m.pic, m.s); m.pic.close(); return; }
-  if (m.k === 'drop') return g.drop(m.id);
-  if (m.k === 'under') { g.under(m.side, m.pic, m.id); m.pic?.close(); return; }
+  if (m.k === 'page') { later = later.filter((q) => q.k !== 'drop' || q.id !== m.id); g.load(m.id, m.pic, m.s); m.pic.close(); return; }
+  if (m.k === 'drop' || m.k === 'under') { if (run?.how === 'go') later.push(m); else seat(m); return; }
   if (m.k === 'hold') { if (!start({ n: m.n, how: 'hold', dir: m.dir, y: m.y, wy: m.y, real: m.real, slow: !!m.slow }, m.id)) post({ k: 'over', n: m.n, ms: 0 }); return; }
   if (m.k === 'to') { if (run?.how === 'hold') { run.want = m.x; run.wy = m.y; run.on = m.lit; } return; }
   if (m.k === 'back') { if (run?.how === 'hold') { run.how = 'back'; run.v = Math.max(-1600, Math.min(600, m.v * 1000)); } return; }
