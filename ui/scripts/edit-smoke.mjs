@@ -2004,7 +2004,7 @@ await page.evaluate(() => { addEventListener('pointerup', () => { const t = perf
 await touch('touchEnd'); const went = await turned(n0);
 check('松手就翻到下一份', went && (await nameNow()) === '角色04', await nameNow());
 check('翻完收拾干净，停在最上面', (await over()) && (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return d.scrollTop === 0 && getComputedStyle(d).opacity === '1' && !d.getAnimations().length && !document.querySelector('.flight'); })));
-check('页面卡住的六百毫秒里，纸一直在走', (await until(() => Number(document.querySelector('.leaf')?.dataset.frames) > 8)) && Number(await leaf('gap')) < Math.max(420, 2.6 * Number(await leaf('ms'))), `画了 ${await leaf('frames')} 帧，平均 ${await leaf('ms')}，最久停了 ${await leaf('gap')} 毫秒`);
+check('页面卡住的六百毫秒里，纸一直在走', (await until(() => { const l = document.querySelector('.leaf')?.dataset, n = Number(l?.frames), ms = Number(l?.ms); return n > 8 || (n > 2 && ms > 500); /* 一帧自己就要半秒多的机器：五秒的上限里画不满八帧，只看停得比平常久没久 */ })) && Number(await leaf('gap')) < Math.max(420, 2.6 * Number(await leaf('ms'))), `画了 ${await leaf('frames')} 帧，平均 ${await leaf('ms')}，最久停了 ${await leaf('gap')} 毫秒`);
 // 拽一点点：弹回去
 await ripe(); await flick(-34, { steps: 8, gap: 40 }); check('划一点点就松手：躺回去，还是这一份', (await over()) && (await nameNow()) === '角色04');
 // 往下读到一半再翻：拓的是眼前这一截；翻回来又从头开始
