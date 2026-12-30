@@ -1313,6 +1313,7 @@ if (link) {
 await back(); await until(() => !document.querySelector('dialog[open]'));
 
 /* 动效调小、关掉：没有花样，照样翻得动 */
+check('关上时飘出来的东西，自己收干净', await until(() => !document.querySelector('.flight'), null, 2500), await page.evaluate(() => [...document.querySelectorAll('.flight')].map((x) => x.className).join()));
 for (const lv of ['soft', 'off']) {
   await page.evaluate((v) => { document.documentElement.dataset.miMotion = v; }, lv);
   await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .turns');

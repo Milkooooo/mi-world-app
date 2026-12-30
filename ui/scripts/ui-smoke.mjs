@@ -332,7 +332,8 @@ await page.evaluate(() => window.__MI_SHELL__.back());
 await settle(150);
 check('再返回回到人物', (await dlg())?.title === '角色1');
 await page.evaluate(() => window.__MI_SHELL__.back());
-await settle(250);
+// 关上时各有各的收场，最长半秒：等它收完，拖太久就算坏
+await page.waitForFunction(() => !document.querySelector('dialog[open]'), null, { timeout: 1500 }).catch(() => {});
 check('最后关掉弹层，还在人物页', !(await dlg()) && (await activeId()) === 'peoplePage');
 
 /* 13 世界、时间线 */
