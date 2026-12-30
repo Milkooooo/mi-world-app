@@ -1914,15 +1914,31 @@ const bright = async (name) => {
 };
 const calmly = await bright('fine-0-page'), seen = [], on = () => page.evaluate(() => !!document.querySelector('.cast-all.go'));
 const nth = await page.evaluate(() => [...document.querySelectorAll('dialog.record .skill')].findIndex((e) => /·/.test(e.textContent)));
-// 机器慢的时候，一整招只来得及拍一张，那可说明不了封面没黑。拍不够就再放一招，每回晚一点开拍，拍到的是不同的时候
-for (let r = 0; r < 5 && seen.length < 4; r++) {
+/* 盯着大招那块画布量：每换一帧就把它叠在原来的页面上，看封面多亮。不靠拍屏，拍一张要好几秒，慢机器上一整招都拍不到几张 */
+await page.evaluate(async (d) => {
+  const im = new Image(); im.src = 'data:image/png;base64,' + d; await im.decode();
+  const r = document.querySelector('dialog.record .poster').getBoundingClientRect(), B = [r.x, Math.max(0, r.y), r.width, Math.min(r.height, 320)], k = im.width / innerWidth, N = 40;
+  const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); window.__cover = []; let was = '';
+  window.__eye = setInterval(() => {
+    const e = document.querySelector('.cast-all.go'), v = e?.querySelector('canvas'); if (!v || !v.width) return;
+    const q = v.getBoundingClientRect(), sx = v.width / q.width, sy = v.height / q.height;
+    g.globalAlpha = 1; g.drawImage(im, ...B.map((x) => x * k), 0, 0, N, N); g.globalAlpha = Number(getComputedStyle(v).opacity); g.drawImage(v, (B[0] - q.x) * sx, (B[1] - q.y) * sy, B[2] * sx, B[3] * sy, 0, 0, N, N);
+    const p = g.getImageData(0, 0, N, N).data; let s = 0, f = 0, n = 0; for (let i = 0; i < p.length; i += 4) { const l = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11, x = (i / 4) % N, y = (i / 4 / N) | 0; s += l; if (x > 18 && x < 27 && y > 8 && y < 18) { f += l; n++; } }
+    const got = [s / N / N, f / n], key = got.map((x) => x.toFixed(2)).join(); if (key !== was) { was = key; window.__cover.push(got); }
+  }, 90);
+}, (await page.screenshot()).toString('base64'));
+const cover = () => page.evaluate(() => window.__cover);
+// 一招里换不了几帧（机器太慢）就说明不了什么：再放一招，凑够六帧不一样的
+for (let r = 0; r < 6 && (await cover()).length < 6; r++) {
   if (r) { await until(() => !document.querySelector('.cast-all'), null, 30000); await calm(); await page.evaluate(() => { if (document.querySelector('dialog.record').dataset.lock !== undefined) document.querySelector('.play-done').click(); }); await until(() => document.querySelector('dialog.record').dataset.lock === undefined, null, 3000); }
   await page.click(`dialog.record .skill >> nth=${Math.max(0, nth)}`);
   const sig = await until(() => document.querySelector('.cast-all.go')?.dataset.sig, null, 40000); if (!r) check('放的是专属大招', sig, (await texts('dialog.record .skill')).join()); if (!sig) break;
-  await settle(r * 1300);
-  while (seen.length < 13 && await on()) { const v = await bright('fine-' + (seen.length + 1)); if (await on()) seen.push(v); await settle(SHOT ? 200 : 60); }
+  if (SHOT) for (let i = 1; await on() && i < 14; i++) { await shot(`fine-${r ? r + '-' : ''}${i}`); await settle(200); }
+  await until(() => !document.querySelector('.cast-all.go'), null, 30000);
 }
-check('放招时封面还在，不会被压成一片黑', seen.length >= 4 && !seen.some(([all, face]) => all > calmly[0] * 0.3 && face < 5), JSON.stringify([calmly, ...seen].map((v) => v.map(Math.round))));
+seen.push(...await cover()); await page.evaluate(() => clearInterval(window.__eye));
+// 毛病是「周围亮着，单单封面黑一块」。电那招有一段是故意整页熄屏，周围也一起暗，那不算
+check('放招时封面还在，不会被压成一片黑', seen.length >= 6 && !seen.some(([all, face]) => all > calmly[0] * 0.5 && face < 5), JSON.stringify([calmly, ...seen.filter((v, i) => i < 5 || v[1] < 5)].slice(0, 16).map((v) => v.map(Math.round))) + ' 共 ' + seen.length + ' 帧');
 await until(() => !document.querySelector('.cast-all'), null, 30000); await calm();
 await until(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last, null, 12000); /* 没有显卡的机器一帧要画好几秒，台前收场了，后台那帧还没画完，记录会晚到一步 */ const last = await page.evaluate(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last), dpr = await page.evaluate(() => devicePixelRatio);
 check('按手机屏的细度画，不是糊的', last && last[0] >= Math.min(2.5, dpr) - 0.01, JSON.stringify([last, dpr]));
