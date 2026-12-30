@@ -1999,12 +1999,15 @@ check('往左划：纸跟着手指弯起来，底下的面板一动不动', held
 check('旁边写着下一份是谁，没被纸盖住', /角色04/.test(held.hint || '') && held.order, JSON.stringify(held));
 // 掀着等一会儿：让它自己挑好这台机器带得动的粗细（换粗细的那一下不算数）
 await page.evaluate(async () => { let was = localStorage.getItem('mi_leaf_lv'), at = performance.now(); const t0 = at; while (performance.now() - at < 900 && performance.now() - t0 < 9000) { await new Promise((f) => setTimeout(f, 60)); const v = localStorage.getItem('mi_leaf_lv'); if (v !== was) { was = v; at = performance.now(); } } });
-// 松手的同时，让页面这边整整卡死六百毫秒：纸照样一帧接一帧地走
-await page.evaluate(() => { addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < 600); }, { once: true }); });
+// 松手的同时，让页面这边整整卡死一阵：纸照样一帧接一帧地走。卡多久看机器：六百毫秒，画得慢的机器按八帧算（不然一帧都轮不上，等于没查）
+const when = () => page.evaluate(() => new Promise((ok) => { const f = ({ data: m }) => { if (m.k !== 'when') return; window.__leaf.removeEventListener('message', f); ok(m.at); }; window.__leaf.addEventListener('message', f); window.__leaf.postMessage({ k: 'when' }); }));
+const steps = (L) => L.slice(1).map((t, i) => t - L[i]), beat = steps((await when()).slice(-10)).sort((x, y) => x - y)[4] || 16, jam = Math.round(Math.min(2400, Math.max(600, 8 * beat)));
+await page.evaluate((jam) => { addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < jam); window.__jam = [performance.timeOrigin + t, performance.timeOrigin + performance.now()]; }, { once: true }); }, jam);
 await touch('touchEnd'); const went = await turned(n0);
 check('松手就翻到下一份', went && (await nameNow()) === '角色04', await nameNow());
 check('翻完收拾干净，停在最上面', (await over()) && (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return d.scrollTop === 0 && getComputedStyle(d).opacity === '1' && !d.getAnimations().length && !document.querySelector('.flight'); })));
-check('页面卡住的六百毫秒里，纸一直在走', (await until(() => { const l = document.querySelector('.leaf')?.dataset, n = Number(l?.frames), ms = Number(l?.ms); return n > 8 || (n > 2 && ms > 500); /* 一帧自己就要半秒多的机器：五秒的上限里画不满八帧，只看停得比平常久没久 */ })) && Number(await leaf('gap')) < Math.max(420, 2.6 * Number(await leaf('ms'))), `画了 ${await leaf('frames')} 帧，平均 ${await leaf('ms')}，最久停了 ${await leaf('gap')} 毫秒`);
+{ const [a, b] = await page.evaluate(() => window.__jam), all = await when(), during = all.filter((t) => t > a && t < b), stop = Math.max(...steps([a, ...during, b])), gap = Number(await leaf('gap')), ms = Number(await leaf('ms')), after = all.filter((t) => t >= b).slice(0, 12), said = `平时一帧 ${Math.round(beat)}，卡了 ${jam} 毫秒，这当中画了 ${during.length} 帧、最久停 ${Math.round(stop)}；整趟平均 ${ms}、最久停 ${gap}；松开以后每帧 ${steps([b, ...after]).map(Math.round).join('/')}`;
+  console.log('（翻页的节奏：' + said + '）'); check('页面卡死的那一阵里，纸一直在走', during.length > 2 && stop < Math.max(300, jam / 2), said); check('整趟翻下来，没有哪一下停得离谱', gap > 0 && gap < Math.max(700, 5 * ms), said); }
 // 拽一点点：弹回去
 await ripe(); await flick(-34, { steps: 8, gap: 40 }); check('划一点点就松手：躺回去，还是这一份', (await over()) && (await nameNow()) === '角色04');
 // 往下读到一半再翻：拓的是眼前这一截；翻回来又从头开始

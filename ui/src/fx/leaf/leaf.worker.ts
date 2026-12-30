@@ -19,8 +19,9 @@ export type Say =
   | { k: 'bare' }
   | { k: 'hush' }
   | { k: 'rest' }
-  | { k: 'lose' /* 只给测试用：装作显卡把画布收走了 */ };
-export type Hear = { k: 'up'; ok: boolean } | { k: 'shown'; n: number } | { k: 'over'; n: number; /** 平均一帧几毫秒 */ ms: number; /** 最久的一次停顿 */ gap?: number; frames?: number } | { k: 'lv'; lv: number } | { k: 'gone' };
+  | { k: 'lose' /* 只给测试用：装作显卡把画布收走了 */ }
+  | { k: 'when' /* 只给测试用：最近这些帧都是什么时候画的 */ };
+export type Hear = { k: 'up'; ok: boolean } | { k: 'shown'; n: number } | { k: 'over'; n: number; /** 平均一帧几毫秒 */ ms: number; /** 最久的一次停顿 */ gap?: number; frames?: number } | { k: 'lv'; lv: number } | { k: 'gone' } | { k: 'when'; at: number[] };
 
 /** 一个屏幕像素画几个点：从最细的起，跟不上就细一档一档让 */
 const LEVELS = [2.75, 2.25, 1.8, 1.35, 1, 0.7];
@@ -44,8 +45,11 @@ const poseAt = (p: Play, x = p.x): Pose => { const [, , w, h] = press!.s!.R, q =
 const queue: { s: WebGLSync; at: number }[] = [];
 function room({ gl }: Press) { while (queue.length && gl.clientWaitSync(queue[0].s, 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(queue.shift()!.s); return queue.length < (queue.length && now() - queue[0].at > 40 ? 2 : 4); }
 function handed({ gl }: Press) { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) queue.push({ s, at: now() }); gl.flush(); }
+/** 硬要软件画的时候（测试）才记 */
+let diary: number[] | null = null;
 function frame() {
   const p = run, g = press; spin = 0; if (!p || !g) return; if (g.lost) return gone(); if (!room(g)) return go();
+  if (diary) { diary.push(performance.timeOrigin + now()); if (diary.length > 600) diary.shift(); }
   const at = now(), raw = at - last, step = Math.max(0.001, raw / 1000), dt = Math.min(0.05, step); last = at;
   if (p.drawn > 1) { p.gap = Math.max(p.gap, raw); p.sum += raw; p.cnt++; p.raws.push(raw); pace(p, g); }
   if (p.how === 'hold') { const k = 1 - Math.exp(-dt / (p.slow ? 0.17 : 0.024)); p.x += (p.want - p.x) * k; p.y += (p.wy - p.y) * (1 - Math.exp(-dt / 0.09)); p.lit += ((p.on ? 1 : 0) - p.lit) * (1 - Math.exp(-dt / 0.06)); }
@@ -72,7 +76,8 @@ function start(p: Partial<Play> & Pick<Play, 'n' | 'how' | 'dir'>, id: string): 
   run = { id, real: true, slow: false, x: 0, want: 0, y: 0, wy: 0, v: 0, lit: 0, on: false, t: 0, r: null, m: null, bare: 0, baring: false, drawn: 0, sum: 0, cnt: 0, gap: 0, raws: [], ...p }; last = now(); go(); return run;
 }
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
-  if (m.k === 'cv') { lv = m.lv; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); let told = false; const warm = () => {
+  if (m.k === 'when') return post({ k: 'when', at: diary || [] });
+  if (m.k === 'cv') { lv = m.lv; diary = m.force ? [] : null; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); let told = false; const warm = () => {
     const g = press!; if (g.lost) return told ? undefined : post({ k: 'up', ok: false }); /* 开张以后才丢的：下一次要画时自然会发现，走重来那条路 */
     if (g.warm()) return void setTimeout(warm, 40);
     if (!run && room(g)) { const mat = PRIME.shift(); if (mat) { g.prime(mat); handed(g); } }
