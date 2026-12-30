@@ -43,18 +43,21 @@ function gradient(g: C2, css: string, x: number, y: number, w: number, h: number
   return fill;
 }
 
-/** scale：一个屏幕像素画几个点 */
-export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCanvas; rel: OffscreenCanvas; els: Map<Box, Element> } | null {
+/** scale：一个屏幕像素画几个点。only：只要弹层里的这一截（翻页用），底下垫着的不画，快一半 */
+export function rub(scale: number, only?: { x: number; y: number; w: number; h: number }): Rubbed | null { const it = rubbing(scale, only); for (;;) { const r = it.next(); if (r.done) return r.value; } }
+type Rubbed = Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCanvas; rel: OffscreenCanvas; els: Map<Box, Element> };
+/** 一样一样地画，画完一样就让一让：谁来催、催多紧由外面定 */
+function* rubbing(scale: number, only?: { x: number; y: number; w: number; h: number }): Generator<void, Rubbed | null> {
   const W = innerWidth, H = innerHeight, t0 = performance.now();
-  const cv = new OffscreenCanvas(Math.round(W * scale), Math.round(H * scale)), half = Math.max(0.5, scale / 2), rel = new OffscreenCanvas(Math.round(W * half), Math.round(H * half));
+  const ox = only?.x || 0, oy = only?.y || 0, cw = only?.w || W, ch = only?.h || H, cv = new OffscreenCanvas(Math.round(cw * scale), Math.round(ch * scale)), half = only ? 0.25 : Math.max(0.5, scale / 2), rel = new OffscreenCanvas(Math.round(W * half), Math.round(H * half));
   const g0 = cv.getContext('2d', { alpha: false }), m0 = rel.getContext('2d', { alpha: false });
   if (!g0 || !m0) return null;
   const m: C2 = m0;
   let g: C2 = g0; // 遇到边上渐隐的（海报），先画在另一张上再淡掉
-  g.scale(scale, scale); m.scale(half, half); m.globalCompositeOperation = 'lighter';
+  g.scale(scale, scale); g.translate(-ox, -oy); m.scale(half, half); m.globalCompositeOperation = 'lighter';
   g.imageSmoothingQuality = 'medium';
   const blocks: Box[] = [], inner: Box[] = [], lines: Box[] = [], range = document.createRange(), fonts = new Map<string, [number, number]>();
-  let hero: Box | null = null, face: [number, number, number, number] | undefined, chars = 0;
+  let hero: Box | null = null, face: [number, number, number, number] | undefined, chars = 0, seen = 0;
   const body = getComputedStyle(document.body), root = getComputedStyle(document.documentElement), bg = [body.backgroundColor, root.backgroundColor, root.getPropertyValue('--b').trim()].find((c) => c && !clear(c)) || '#0b0813';
   g.fillStyle = '#0b0813'; g.fillRect(0, 0, W, H); g.fillStyle = bg; g.fillRect(0, 0, W, H);
   const meet = (a: R4, b: R4): R4 => ({ l: Math.max(a.l, b.l), t: Math.max(a.t, b.t), r: Math.min(a.r, b.r), b: Math.min(a.b, b.b) }), empty = (a: R4) => a.r - a.l < 1 || a.b - a.t < 1;
@@ -83,7 +86,7 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
       const z = Math.abs(h / ((M[0] + M[1]) * z0) - 1) > 0.05 && h > z0 ? h / (M[0] + M[1]) : z0, base = y + (h - (M[0] + M[1]) * z) / 2 + M[0] * z;
       // 头尾的空格有时占地方有时不占：量一下，哪种对得上就用哪种
       if (str !== str.trim()) { g.font = f0 + z + 'px ' + cs.fontFamily; g.letterSpacing = spacing; const t = str.trim(); if (g.measureText(str).width > w + 1.5) str = g.measureText(str.trimEnd()).width > w + 1.5 ? t : str.trimEnd(); }
-      for (const c of [g, m]) { c.font = f0 + z + 'px ' + cs.fontFamily; c.letterSpacing = spacing; c.fillStyle = c === g ? fill : '#0f0'; c.fillText(str, x, base, w * 1.04 + 2); }
+      for (const c of only ? [g] : [g, m]) { c.font = f0 + z + 'px ' + cs.fontFamily; c.letterSpacing = spacing; c.fillStyle = c === g ? fill : '#0f0'; c.fillText(str, x, base, w * 1.04 + 2); }
       const v = meet({ l: x, t: y, r: x + w, b: y + h }, clip);
       if (!empty(v) && lines.length < 90) { lines.push([v.l, v.t, v.r - v.l, v.b - v.t, 0]); if (!boxed) loose.push([v.l, v.t, v.r - v.l, v.b - v.t, 0]); }
     };
@@ -155,17 +158,18 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
     return M.m33 < 0;
   }
   /** 一个元素连同它里面的。cover：上面压着的弹层，整个被盖住的就不用画了 */
-  function walk(el: Element, clip: R4, boxed: boolean, cover: R4 | null) {
-    if (el.tagName === 'DIALOG' && el !== top_ || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('cast-all') || el.classList.contains('entrance') || el.classList.contains('stay') || el.classList.contains('poster-tip') || performance.now() - t0 > MAX_MS) return;
+  function* walk(el: Element, clip: R4, boxed: boolean, cover: R4 | null): Generator<void, void> {
+    if (el.tagName === 'DIALOG' && el !== top_ || el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.classList.contains('cast-all') || el.classList.contains('entrance') || el.classList.contains('stay') || el.classList.contains('poster-tip') || (only ? ++seen > 4000 : performance.now() - t0 > MAX_MS)) return;
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0' || cs.contentVisibility === 'hidden' || turned(el, cs)) return;
     const r = el.getBoundingClientRect(), loud = cs.display !== 'contents' && (r.width > 0 || r.height > 0);
     if (loud) { if (r.bottom < clip.t || r.top > clip.b || r.right < clip.l || r.left > clip.r) return; if (cover && r.left >= cover.l && r.right <= cover.r && r.top >= cover.t && r.bottom <= cover.b) return; }
     const mask = loud && r.height > 60 ? gradientOf(cs) : '';
     if (mask && !fading) {
-      const l = new OffscreenCanvas(cv.width, cv.height), was = g, h = l.getContext('2d')!; h.scale(scale, scale); h.imageSmoothingQuality = 'medium'; g = h; fading = true; walk(el, clip, boxed, cover); fading = false; g = was;
+      const v = meet({ l: r.left, t: r.top, r: r.right, b: r.bottom }, { l: ox, t: oy, r: ox + cw, b: oy + ch }); if (empty(v)) return;
+      const lw = Math.ceil((v.r - v.l) * scale), lh = Math.ceil((v.b - v.t) * scale), l = new OffscreenCanvas(lw, lh), was = g, h = l.getContext('2d')!; h.scale(scale, scale); h.translate(-v.l, -v.t); h.imageSmoothingQuality = 'medium'; g = h; fading = true; yield* walk(el, clip, boxed, cover); fading = false; g = was;
       h.globalAlpha = 1; h.globalCompositeOperation = 'destination-in'; const f = gradient(h, mask, r.left, r.top, r.width, r.height); if (f) { h.fillStyle = f; h.fillRect(0, 0, W, H); }
-      was.drawImage(l, 0, 0, W, H); return;
+      was.drawImage(l, v.l, v.t, lw / scale, lh / scale); return;
     }
     const a0 = g.globalAlpha, a1 = a0 * parseFloat(cs.opacity), rad = parseFloat(cs.borderTopLeftRadius) || 0, R = cs.borderTopLeftRadius.endsWith('%') ? (Math.min(r.width, r.height) * rad) / 100 : rad;
     g.globalAlpha = m.globalAlpha = a1;
@@ -193,18 +197,18 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
     if (cut) { if (empty(next)) { g.globalAlpha = m.globalAlpha = a0; return; } for (const c of [g, m]) { c.save(); path(c, r.left, r.top, r.width, r.height, R); c.clip(); } }
     let kids: Node[] = [...el.childNodes];
     if (kids.length > 1) { const z = kids.map((k) => { if (k.nodeType !== 1) return 0; const c = getComputedStyle(k as Element); return c.position === 'static' ? 0 : parseInt(c.zIndex) || 0.5; }); if (z.some((v) => v)) kids = kids.map((k, i) => [k, z[i], i] as const).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map((a) => a[0]); }
-    for (const k of kids) if (k.nodeType === 3) text(k as Text, cs, next, mine); else if (k.nodeType === 1) walk(k as Element, next, mine, cover);
+    for (const k of kids) if (k.nodeType === 3) text(k as Text, cs, next, mine); else if (k.nodeType === 1) { yield* walk(k as Element, next, mine, cover); yield; }
     if (cut) { g.restore(); m.restore(); }
     g.globalAlpha = m.globalAlpha = a0;
   }
   const full: R4 = { l: 0, t: 0, r: W, b: H }, top_ = topModal() as Element | null, over = top_?.getBoundingClientRect(), solid = top_ && over && !clear(getComputedStyle(top_).backgroundColor) ? { l: over.left - 1, t: over.top, r: over.right + 1, b: over.bottom + 1 } : null;
   // 弹层后面垫着的那一页：只画露在外面的，框也不算进去
-  walk(document.body, full, !!top_, solid);
+  if (!only || !top_) yield* walk(document.body, full, !!top_, solid);
   if (top_) {
     blocks.length = inner.length = lines.length = loose.length = 0; hero = null;
     m.globalCompositeOperation = 'source-over'; m.fillStyle = '#000'; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'lighter';
-    const back = getComputedStyle(top_, '::backdrop').backgroundColor; g.globalAlpha = 1; if (!clear(back)) { g.fillStyle = back; g.fillRect(0, 0, W, H); }
-    walk(top_, full, false, null);
+    const back = getComputedStyle(top_, '::backdrop').backgroundColor; g.globalAlpha = 1; if (!only && !clear(back)) { g.fillStyle = back; g.fillRect(0, 0, W, H); }
+    yield* walk(top_, full, false, null);
   }
   // 纵览里手里拿着的卡画在画布里，页面上找不到它：自己报上来
   if (hand?.face && !hero) {
@@ -242,5 +246,15 @@ export function rubbedIn(d: HTMLElement, r: { x: number; y: number; w: number; h
     const els: (HTMLElement | null)[] = [], blocks: Box[] = []; for (const q of a.plan.blocks) { const b = mv(q); if (ok(b)) { blocks.push(b); els.push((a.els.get(q) as HTMLElement) || null); } }
     const keep: Box[] = []; for (const e of d.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [role="button"], .record-body img')) { if (keep.length > 70) break; const q = e.getBoundingClientRect(); if (q.width > 2 && q.height > 2 && q.bottom > r.y && q.top < r.y + r.h) keep.push(mv([q.left, q.top, q.width, q.height, 0])); }
     const P = a.plan; return { rub: { plan: { ...P, w: r.w, h: r.h, blocks, inner: all(P.inner), lines: all(P.lines), hero: P.hero && ok(mv(P.hero)) ? mv(P.hero) : null, face: P.face && [P.face[0] - r.x, P.face[1] - r.y, P.face[2], P.face[3]], keep }, pic: crop(a.cv), map: crop(a.rel) }, els };
+  } catch (e) { console.warn('页面没拓下来', e); return null; }
+}
+
+/** 翻页用的：只要这份档案露着的那一截，连同大招留在页面上的东西（水珠、藤蔓）一起拓下来。一点点来，中间随时能停 */
+export function* rubLeaf(d: HTMLElement, r: { x: number; y: number; w: number; h: number }, scale: number): Generator<void, { pic: ImageBitmap; plan: Plan } | null> {
+  try {
+    const a = yield* rubbing(scale, r); if (!a) return null;
+    const g = a.cv.getContext('2d')!; g.setTransform(scale, 0, 0, scale, -r.x * scale, -r.y * scale); g.globalAlpha = 1;
+    for (const c of d.querySelectorAll<HTMLCanvasElement>('.stay.up canvas')) { const q = c.getBoundingClientRect(); try { if (q.width && c.width) g.drawImage(c, q.left, q.top, q.width, q.height); } catch { /* 这会儿抄不了就算了 */ } }
+    return { pic: a.cv.transferToImageBitmap(), plan: a.plan };
   } catch (e) { console.warn('页面没拓下来', e); return null; }
 }

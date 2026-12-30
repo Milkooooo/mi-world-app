@@ -27,6 +27,7 @@ import { foldBack, handNear, pageable, peek, turnPage, unfold, type Page, type S
 import { useMi } from '../store';
 import { CharacterDetail, ChunkDetail, EventDetail, GenericDetail, RelationshipDetail, scopeLine, SourceDetail, WorldDetail } from './details';
 import { pendingFor, pendingPatch } from './Editor';
+import { shut, tend } from '../fx/leaf';
 import { closeBy } from '../fx/manner';
 import { Eggs } from './Eggs';
 import { Manner } from './Manner';
@@ -64,12 +65,19 @@ export function RecordHost() {
   }, [archive, top?.table, top?.id, records.length]);
   const pages = useRef(near);
   pages.current = near;
-  const turn = useCallback((dir: Side, from = 0) => {
+  const turn = useCallback((dir: Side, from = 0, hold?: (commit: () => void) => void) => {
     const d = body.current?.closest('dialog'), to = dir > 0 ? pages.current?.next : pages.current?.prev, t = useMi.getState().records.at(-1)?.table;
-    if (d && to && t) turnPage(d, dir, () => turnRecord(t, to.id), from);
+    if (!d || !to || !t) return;
+    const commit = () => turnRecord(t, to.id);
+    if (hold) hold(commit); else turnPage(d, dir, commit, from);
   }, [turnRecord]);
-  const onReady = useCallback((d: HTMLDialogElement, calm: () => void) => pageable(d, () => ({ calm, turn, near: (dir): Page | null => (dir > 0 ? pages.current?.next : pages.current?.prev) || null })), [turn]);
-  const exit = useCallback((d: HTMLDialogElement, dragged: boolean) => foldBack(d, seen.current[0], dragged) || closeBy(d, dragged), []);
+  const onReady = useCallback((d: HTMLDialogElement, calm: () => void) => {
+    const near = (dir: Side): Page | null => (dir > 0 ? pages.current?.next : pages.current?.prev) || null;
+    // 开着的时候趁闲把这一页拓好、上一份下一份垫好，翻页和关页就能当场交给显卡
+    const a = pageable(d, () => ({ calm, turn, near })), b = tend(d, { who: () => useMi.getState().records.at(-1) || null, near });
+    return () => { a(); b(); };
+  }, [turn]);
+  const exit = useCallback((d: HTMLDialogElement, dragged: boolean) => foldBack(d, seen.current[0], dragged) || (dragged ? null : shut(d)) || closeBy(d, dragged), []);
   const opened = records.length === 1;
   useEffect(() => { const d = body.current?.closest('dialog'); return opened && d ? peek(d, pages.current?.next || null) : undefined; }, [opened]);
 

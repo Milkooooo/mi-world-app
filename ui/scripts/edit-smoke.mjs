@@ -10,8 +10,8 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'], GPU = ['gl', 'sig', 'egg', 'stay', 'fine'].includes(PART);
-const NEWER = ['ways', 'touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'].includes(PART); // 这几段共用一套假数据
+const HEAVY = ['big', 'space', 'unfold', 'flip', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'], GPU = ['gl', 'sig', 'egg', 'stay', 'fine'].includes(PART);
+const NEWER = ['ways', 'flip', 'touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -23,7 +23,7 @@ if (!PART) {
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
   // 打包机上拆成三台同时跑（SHARD=light / gpu / deck），本机不写就全跑
-  const LIGHT = ['ways', 'shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay', 'fine']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
+  const LIGHT = ['ways', 'shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay', 'fine']], deck: [[], ['big', 'space', 'unfold', 'flip', 'kin']] };
   if (process.env.SHARD && !SHARDS[process.env.SHARD]) throw new Error('没有这一组：' + process.env.SHARD);
   const [L, H] = SHARDS[process.env.SHARD] || [LIGHT, [...HEAVY]];
   await all([...L], 4);
@@ -76,9 +76,10 @@ if (PART === 'cards' || PART === 'things' || NEWER) {
 if (PART === 'kin') { // 同一个人在另外两个故事里也有卡：一张一模一样的名字，一张名字后面带着“（某某世界）”
   DB.characters.push({ ...DB.characters[0], id: 'k1', project_id: 'p2', role_label: '联动客人' }, { ...DB.characters[0], id: 'k2', project_id: 'p3', canonical_name: '角色01（长夜）', display_name: '角色01（长夜）', role_label: '另一个世界' });
 }
+const WAYIN = PART === 'ways' || PART === 'flip';
 const WAYS = [['bolt', '雷系术士', '操控雷电。', '长鞭'], ['light', '光系术士', '操控光。', '光锏'], ['water', '水系术士', '操控水流。', '三叉戟'], ['ice', '冰系术士', '操控冰霜。', '飞刀·苦无'], ['fire', '火系术士', '操控火焰。', '双枪'], ['metal', '金系术士', '操控金属。', '合金爪'], ['earth', '土系术士', '操控大地。', '锁链刀盘'], ['wind', '风系术士', '操控风。', '长弓'], ['grass', '草系术士', '操控植物藤蔓。', '镰刀'], ['void', '暗系术士', '操控黑暗，切割空间，打开虫洞。', '黑色长剑']];
-if (PART === 'ways') DB.character_world_presence = WAYS.map((_, i) => { const id = 'c' + String(i + 1).padStart(2, '0'); return { id: 'pr' + id, character_id: id, world_id: 'w1', project_id: 'p1', presence_status: '在场', state_summary: '守着灯塔，等对岸的回信。', current_location: '灯塔二楼' }; });
-if (PART === 'ways') WAYS.forEach(([, role_label, abilities, 专属武器], i) => Object.assign(DB.characters[i], { role_label, abilities, personality_core: '安静，不爱说话，可是谁有事都会先去找 TA。', appearance: '灰眼睛，个子很高，总穿同一件深色外套。', base_profile: '在灯塔值夜的人，左手有一道旧伤，说话很轻。喜欢把旧信按潮汐排好，从不解释为什么。\n第二段：灯灭的那天晚上，对岸也有一盏灯灭了。', hard_rules: '不能离开灯塔太久。', profile_facets: { 专属武器, 小档案: { 口头禅: '再等一下', 喜欢: '旧信、潮汐表、热汤', 讨厌: '断电' }, 经历: { 第一年: '学会看潮汐', 第二年: '修好了楼梯', 第三年: '收到第一封回信' }, 习惯: '睡前会把窗户擦一遍，再写半页日记。' } }));
+if (WAYIN) DB.character_world_presence = WAYS.map((_, i) => { const id = 'c' + String(i + 1).padStart(2, '0'); return { id: 'pr' + id, character_id: id, world_id: 'w1', project_id: 'p1', presence_status: '在场', state_summary: '守着灯塔，等对岸的回信。', current_location: '灯塔二楼' }; });
+if (WAYIN) WAYS.forEach(([, role_label, abilities, 专属武器], i) => Object.assign(DB.characters[i], { role_label, abilities, personality_core: '安静，不爱说话，可是谁有事都会先去找 TA。', appearance: '灰眼睛，个子很高，总穿同一件深色外套。', base_profile: '在灯塔值夜的人，左手有一道旧伤，说话很轻。喜欢把旧信按潮汐排好，从不解释为什么。\n第二段：灯灭的那天晚上，对岸也有一盏灯灭了。', hard_rules: '不能离开灯塔太久。', profile_facets: { 专属武器, 小档案: { 口头禅: '再等一下', 喜欢: '旧信、潮汐表、热汤', 讨厌: '断电' }, 经历: { 第一年: '学会看潮汐', 第二年: '修好了楼梯', 第三年: '收到第一封回信' }, 习惯: '睡前会把窗户擦一遍，再写半页日记。' } }));
 if (PART === 'fx' || GPU) { // 有本事的几个人：有星座的、会元素又会电脑的、什么都没写的
   Object.assign(DB.characters[0], { role_label: '天蝎座守门人', abilities: '绝技：赤潮一击（Red Tide）、霜环（Frost Ring）。用毒针刺中要害。' });
   if (PART === 'sig' || PART === 'egg') Object.assign(DB.characters[3], { role_label: '雷系术士', abilities: '操控雷电。绝招：落雷（Thunderfall）。', profile_facets: { ...DB.characters[3].profile_facets, 专属武器: '长鞭' } }); // 元素和兵器都对得上：有专属大招
@@ -220,6 +221,7 @@ else await ctx.addInitScript(() => { window.Capacitor = { isNativePlatform: () =
 
 if (PART === 'pack') await ctx.addInitScript(() => { const net = Object.assign(new EventTarget(), { type: 'wifi' }); window.__net = net; Object.defineProperty(navigator, 'connection', { get: () => net }); });
 
+if (PART === 'flip') await ctx.addInitScript(() => { localStorage.setItem('mi_leaf_gl', '2'); }); // 会弯的那张纸：没有显卡也硬画
 if (GPU) await ctx.addInitScript(() => { // 强行走显卡那套，画质钉住；顺便记下界面跟后台说过什么
   localStorage.setItem('mi_fx_gl', '3');
   window.__go = 0; new MutationObserver(() => { const on = !!document.querySelector('.cast-all.go'); if (on !== !!window.__go) window.__go = on ? performance.now() : 0; }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
@@ -1965,6 +1967,18 @@ await page.click('#miFine button >> nth=1'); check('改成「流畅」记得住'
 check('老版本越记越糊的那条记录清掉了', await page.reload().then(() => page.waitForSelector('.bottom .nav')).then(() => until(() => localStorage.getItem('mi_fx_q') === null, null, 9000)));
 };
 /* ---------- 各人的脾气：按、展开、往下读、翻到头还往外拽、翻页、关上 ---------- */
+PARTS.flip = async () => {
+await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelector('.page.active [data-char="c01"]'));
+const w = process.env.WAY || 'water', id = 'c' + String(WAYS.findIndex((x) => x[0] === w) + 1).padStart(2, '0');
+await page.evaluate((id) => document.querySelector(`.page.active [data-char="${id}"]`).scrollIntoView({ block: 'center' }), id); await page.click(`.page.active [data-char="${id}"]`); await page.waitForSelector('dialog.record[open] .turns');
+check('翻页的后台起来了', await until(() => document.documentElement.dataset.miLeaf === 'gl', null, 9000), await page.evaluate(() => document.documentElement.dataset.miLeaf)); await settle(1500);
+await flick(-150, { up: false }); await settle(300); await shot('flip-1-hold');
+const n = await nameNow(); await touch('touchEnd'); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-2-go' + i); }
+check('翻到了', await turned(n)); await until(() => !document.querySelector('.leaf:popover-open')); await settle(600); await shot('flip-3-there');
+await flick(150, { up: false }); await settle(300); await shot('flip-4-hold'); await touch('touchEnd'); await settle(200); await shot('flip-5-back'); await until(() => !document.querySelector('.leaf:popover-open')); await settle(900);
+await back(); for (let i = 0; i < 6; i++) { await settle(60); await shot('flip-6-shut' + i); } await until(() => !document.querySelector('dialog[open]') && !document.querySelector('.leaf:popover-open')); await settle(300); await shot('flip-7-list');
+};
 PARTS.ways = async () => {
 await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
 await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('.page.active select', 'p1'); await until(() => document.querySelector('.page.active [data-char="c01"]'));

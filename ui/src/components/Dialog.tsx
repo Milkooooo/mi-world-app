@@ -43,6 +43,7 @@ export function Dialog({ open, onClose, title, children, wide, closeLabel = '关
     if (!d.open) return;
     const fold = own.current.exit?.(d, dragged.current), ms = fold ? fold.ms : dragged.current || motionLevel() === 'off' ? 0 : CLOSE_MS;
     const shut = () => { closeModal(d); setClosing(''); y.set(0); fold?.end(); own.current.onGone?.(); };
+    if (fold?.wait) { let off = false; setClosing('folding'); void fold.wait.then(() => { if (!off) { off = true; shut(); } }); return () => { if (!off) { off = true; fold.end(); } }; }
     if (!ms) return shut();
     setClosing(fold ? 'folding' : 'closing');
     const t = setTimeout(shut, ms);

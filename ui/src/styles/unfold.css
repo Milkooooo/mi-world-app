@@ -67,3 +67,11 @@ dialog.record { touch-action: pan-y; }
 .space[data-armed] .arm-rest { opacity: 0; transform: translateY(-10px); }
 .space[data-armed] .sc-main.liftable { box-shadow: 0 0 0 2px #fff3cf, 0 0 26px #ffd98a; }
 :root[data-mi-motion="off"] .turn-hint { display: none; }
+
+/* 会弯的那张纸：盖在最上面的一整块画布，用的时候才打开 */
+.leaf { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: none; pointer-events: none; overflow: hidden; }
+.leaf canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+/* 底下是悄悄换好的：不用再一样样浮上来 */
+dialog.record[open][data-enter="still"] { animation: none; }
+:root[data-mi-motion="full"] .record[data-enter="still"] :is(.photo-tile, .poster img) { animation: none; }
+dialog.record.folding[data-gone]::backdrop { animation: mi-fade-out .26s ease .03s forwards; }

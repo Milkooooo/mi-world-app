@@ -1,20 +1,20 @@
 // 画纸的那台机器：自己一块画布、自己一块显卡，跟别的特效互不相干。页面那边再忙，纸照样顺着手指走。
 import { guard, makeProg, rng, type Prog, type V3 } from '../../scene/gl';
 import { drawGlyphs, noiseBytes } from '../gl/bits';
-import { herm, mix, moveOf, span, type Move, type Now, type Pose, type Run, type V2 } from './moves';
-import { BAND_FS_, BAND_VS_, BITS_FS_, BITS_VS_, DUST_FS, DUST_VS, MAT, SHEET_FS, SHEET_VS, UNDER_FS, UNDER_VS, type Mat } from './paper';
+import { mix, moveOf, span, type Move, type Now, type Pose, type Run, type V2 } from './moves';
+import { BAND_FS_, BAND_VS_, BITS_FS_, BITS_VS_, DUST_FS, DUST_VS, MAT, SHEET_FS, SHEET_VS, UNDER_FS, UNDER_VS } from './paper';
 import { chunks, shatter } from './shards';
 
-export type Sheet = { /** 整块画布多大（屏幕像素） */ w: number; h: number; /** 页面在哪儿 */ R: [x: number, y: number, w: number, h: number]; day: boolean; tint: V3; paper: V3 };
+export type Sheet = { /** 整块画布多大（屏幕像素） */ w: number; h: number; /** 屏幕本身一个像素几个点 */ top: number; /** 页面在哪儿 */ R: [x: number, y: number, w: number, h: number]; day: boolean; tint: V3; paper: V3 };
 export type Under = -1 | 0 | 1;
 type Geo = { vao: WebGLVertexArrayObject; vb: WebGLBuffer; n: number };
 const COLS = 104, ROWS = 104;
 
 export class Press {
   gl: WebGL2RenderingContext; lost = false; private progs = new Map<string, Prog>();
-  private noise: WebGLTexture; private glyphs: WebGLTexture; private pg: WebGLTexture | null = null; private un = new Map<number, WebGLTexture>();
+  private noise: WebGLTexture; private glyphs: WebGLTexture; private pg: WebGLTexture | null = null; private pgs = new Map<string, WebGLTexture>(); private un = new Map<number, WebGLTexture>(); private seat = new Map<number, string>();
   private grid: Geo; private quad: Geo; private bits: Geo & { top: number }; private seeds: Geo; private band: Geo; private bandAt = new Float32Array(8 * 6000);
-  s: Sheet | null = null;
+  /** 正在翻的这一页的底细 */ s: Sheet | null = null;
   constructor(readonly cv: OffscreenCanvas) {
     const gl = cv.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, depth: true, stencil: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('没有 WebGL2');
@@ -32,14 +32,18 @@ export class Press {
   get real() { const { gl } = this, x = gl.getExtension('WEBGL_debug_renderer_info'); return !x || !/swiftshader|llvmpipe|software/i.test(String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL))); }
   private tex(min: number, wrap: number) { const { gl } = this, t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, min], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
   private prog(k: 'sheet' | 'under' | 'bits' | 'dust' | 'band') { let p = this.progs.get(k); if (!p) { const [v, f] = { sheet: [SHEET_VS, SHEET_FS], under: [UNDER_VS, UNDER_FS], bits: [BITS_VS_, BITS_FS_], dust: [DUST_VS, DUST_FS], band: [BAND_VS_, BAND_FS_] }[k]; this.progs.set(k, p = makeProg(this.gl, v, guard(f))); } return p; }
-  /** 趁闲把颜料都调好，画第一笔的时候不用等 */
-  warm() { for (const k of ['sheet', 'under', 'bits', 'dust', 'band'] as const) this.prog(k); }
+  /** 趁闲把颜料都调好，画第一笔的时候不用等。一次调一种，全好了返回 false */
+  warm(): boolean { for (const k of ['sheet', 'under', 'bits', 'dust', 'band'] as const) if (!this.progs.has(k)) { this.prog(k); return true; } return false; }
   private give(old: WebGLTexture | null | undefined, pic: ImageBitmap | OffscreenCanvas) { const { gl } = this; if (old) gl.deleteTexture(old); gl.activeTexture(gl.TEXTURE0); const t = this.tex(gl.LINEAR_MIPMAP_LINEAR, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic); gl.generateMipmap(gl.TEXTURE_2D); return t; }
-  /** 这一页长什么样 */
-  page(pic: ImageBitmap | OffscreenCanvas) { this.pg = this.give(this.pg, pic); }
-  get ready() { return !!this.pg && !!this.s; }
+  /** 收下一页的样子；正在翻的那一页不受影响 */
+  load(id: string, pic: ImageBitmap | OffscreenCanvas, s: Sheet) { this.how.set(id, s); const old = this.pgs.get(id), t = this.give(old === this.pg ? null : old, pic); if (old && old === this.pg) this.stale = old; this.pgs.set(id, t); }
+  private stale: WebGLTexture | null = null; private how = new Map<string, Sheet>();
+  /** 现在翻的是哪一页 */
+  use(id: string): boolean { const t = this.pgs.get(id), s = this.how.get(id); if (!t || !s) return false; this.s = s; if (this.stale && this.stale !== t) { this.gl.deleteTexture(this.stale); this.stale = null; } this.pg = t; return true; }
+  drop(id: string) { const t = this.pgs.get(id); if (!t) return; this.pgs.delete(id); this.how.delete(id); if (t === this.pg) this.stale = t; else this.gl.deleteTexture(t); }
   /** 底下垫着的：上一份、下一份 */
-  under(side: Under, pic: ImageBitmap | OffscreenCanvas | null) { const was = this.un.get(side); if (!pic) { if (was) this.gl.deleteTexture(was); this.un.delete(side); return; } this.un.set(side, this.give(was, pic)); }
+  under(side: Under, pic: ImageBitmap | OffscreenCanvas | null, id?: string) { if (id) this.seat.set(side, id); else this.seat.delete(side); this.mat(side, id ? null : pic); }
+  private mat(side: Under, pic: ImageBitmap | OffscreenCanvas | null) { const was = this.un.get(side); if (!pic) { if (was) this.gl.deleteTexture(was); this.un.delete(side); return; } this.un.set(side, this.give(was, pic)); }
   /** 画布多大：scale 是一个屏幕像素画几个点 */
   size(w: number, h: number, scale: number) { const W = Math.round(w * scale), H = Math.round(h * scale); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; } }
   wipe() { const { gl } = this; gl.viewport(0, 0, this.cv.width, this.cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
@@ -58,7 +62,7 @@ export class Press {
       const p = this.prog(k).use(); bind(p, 'uN', 0, this.noise); p.v2('uView', S.w, S.h).v4('uR', x + w / 2, y + h / 2, w, h).v4('uCurl', r.from.n[0], r.from.n[1], q.F, q.r).v4('uTm', t, q.u, q.k, q.al).v4('uAt', r.from.at[0], r.from.at[1], r.seed, part).v4('uPath', ...q.path).v4('uFr', ...q.fr).v4('uCut', ...q.cut).f('uMs', m?.T || 1).i('uMat', MAT[r.mat]).i('uShut', r.shut ? 1 : 0).v3('uTi', S.tint).f('uDay', S.day ? 1 : 0); return p;
     };
     // 底下那页和落在它上面的影子
-    const un = r.shut ? null : this.un.get(side) || null; gl.depthMask(false); if (!r.shut || q.sha > 0.01) { const u = on('under'); bind(u, 'uUn', 1, un || this.noise); u.v3('uPa', S.paper).f('uBare', r.shut ? 1 : bare).f('uHas', un ? 1 : 0).f('uSha', q.sha * (r.shut ? 0.7 : 1)); gl.bindVertexArray(this.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    const un = r.shut ? null : this.pgs.get(this.seat.get(side) || '') || this.un.get(side) || null; gl.depthMask(false); if (!r.shut || q.sha > 0.01) { const u = on('under'); bind(u, 'uUn', 1, un || this.noise); u.v3('uPa', S.paper).f('uBare', r.shut ? 1 : bare).f('uHas', un ? 1 : 0).f('uSha', q.sha * (r.shut ? 0.7 : 1)); gl.bindVertexArray(this.quad.vao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
     const parts = r.mat === 'void' && m ? 2 : r.mat === 'metal' && r.shut ? 4 : 1;
     if (r.mat === 'void' && m) this.rift(on, r, q, t);
     if (q.bits && this.bits.n) {
@@ -113,4 +117,3 @@ export function liftBy(k: number, dir: -1 | 1, y: number, w: number, h: number, 
   const lean = Math.max(-1, Math.min(1, y / (h / 2))) * 0.2, l = Math.hypot(1, lean), n: V2 = [dir / l, lean / l], E = span(n, w, h), g = real ? k * 0.86 + 150 * (1 - Math.exp(-k / 260)) * 0.42 : 42 * (1 - Math.exp(-k / 120));
   return { n, F: E + 3 - g, r: 24 + 66 * (1 - Math.exp(-g / 150)) };
 }
-void herm; export type { Mat };

@@ -10,6 +10,7 @@ import type { Character, World } from '../data/types';
 import { CATALOG, castMs, GROUPS, type Aura, type MoveId, type Skill } from '../fx/catalog';
 import { cardIndex } from '../lib/indexes';
 import { cutOf } from '../fx/cut';
+import { afterTurn } from '../fx/leaf';
 import { castOn, dragOn, knockOn, litAs, litBy, litOnScreen, onGpu, pokePoster, sprout } from '../fx/live';
 import { rubbed, type Backdrop } from '../fx/rub';
 import { haunt } from '../fx/stay';
@@ -86,7 +87,8 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
     const end = () => { stop?.(); stop = null; el.replaceChildren(); delete el.dataset.on; };
     // 手一动：光很快淡掉，把档案让出来
     const away = () => { if (!stop || bye) return; bye = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); bye.finished.then(() => { end(); bye?.cancel(); }, () => undefined); };
-    const timer = setTimeout(() => {
+    let wait: (() => void) | null = null;
+    const timer = setTimeout(() => { wait = afterTurn(() => {
       if (useMi.getState().casting || d.scrollTop > 30) return;
       if (!onGpu()) return pokePoster(d);
       const cv = document.createElement('canvas'), w = el.offsetWidth, h = el.offsetHeight, move = aura.skills[0]?.move || aura.main;
@@ -99,10 +101,10 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
         if (!went) return pokePoster(d); // 颜料实在没调好：至少让海报自己亮一下
         try { const n = Number(localStorage.getItem(TIP) || 0); if (n < 3 && d.open) { localStorage.setItem(TIP, String(n + 1)); setTip(true); } } catch { /* 不提示也行 */ }
       });
-    }, turned ? 300 : 210);
+    }); }, turned ? 300 : 210);
     const down = (e: Event) => { if (!(e.target as HTMLElement).closest('.poster-touch')) away(); }, roll = () => { if (d.scrollTop > 24) away(); };
     d.addEventListener('pointerdown', down, { passive: true }); d.addEventListener('scroll', roll, { passive: true });
-    return () => { clearTimeout(timer); end(); d.removeEventListener('pointerdown', down); d.removeEventListener('scroll', roll); };
+    return () => { clearTimeout(timer); wait?.(); end(); d.removeEventListener('pointerdown', down); d.removeEventListener('scroll', roll); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, table, id]);
   // 招式退下去以后，留点东西在页面上给手指玩

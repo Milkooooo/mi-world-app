@@ -3,6 +3,7 @@
 // 会动的只有 transform 和透明度（显卡自己转，主线程正忙着排版也不会卡），外加档案面板上的一道裁边。
 import { flushSync } from 'react-dom';
 import { burst } from './burst';
+import { flip, grip, turning, type Grip } from '../fx/leaf';
 import { leaveBy } from '../fx/manner';
 import { markBusy } from './busy';
 import { finalRect, layer } from './flight';
@@ -124,7 +125,7 @@ export function unfold(d: HTMLDialogElement, table: string, id: string): boolean
   return true;
 }
 
-export type Fold = { /** 面板过多久再真的关掉 */ ms: number; /** 关好以后收尾 */ end: () => void };
+export type Fold = { /** 面板过多久再真的关掉 */ ms: number; /** 关好以后收尾 */ end: () => void; /** 不按时间，等它好了就关 */ wait?: Promise<void> };
 /** 合上：档案缩回手里，封面盖上。dragged：是用手把面板拽下去的，那就让卡从下面弹回手里 */
 export function foldBack(d: HTMLDialogElement, last: { table: string; id: string } | undefined, dragged: boolean): Fold | null {
   const l = loan;
@@ -180,12 +181,13 @@ export const handNear = (table: string, id: string) => loan?.hand.near?.(table, 
 
 /* ---------- 翻页 ---------- */
 export type Side = -1 | 1;
-export type Page = { name: string; label: string };
+export type Page = { id: string; name: string; label: string };
 const PAGE_DEPTH = 1500;
 
-/** 翻过去：这一页的替身从书脊那边掀走，露出下面新的一页 */
+/** 翻过去：有显卡就交给会弯的那张纸；没有就用替身，从书脊那边掀走，露出下面新的一页 */
 export function turnPage(d: HTMLDialogElement, dir: Side, go: () => void, from = 0) {
   if (!moving()) return go();
+  if (!from && flip(d, dir, go)) return;
   const R = d.getBoundingClientRect(), box = layer(), page = el('fo-page', 'div'), dim = el('fo-dim'), copy = d.cloneNode(true) as HTMLElement, shade = el('fo-shade');
   markBusy(TURN + 300);
   buzz('tap');
@@ -227,12 +229,12 @@ const TIP = 'mi_turn_tip';
 const learn = (n: number) => { try { localStorage.setItem(TIP, String(n)); } catch { /* 存不了，下回再提示一次也行 */ } };
 let nudge: (() => void) | null = null;
 
-type Turner = { near: (dir: Side) => Page | null; turn: (dir: Side, from: number) => void; /** 定下来是横着划了：别再把面板往下拽 */ calm: () => void };
+type Turner = { near: (dir: Side) => Page | null; turn: (dir: Side, from: number, /** 纸已经在手里了：换人的事交给它 */ hold?: (commit: () => void) => void) => void; /** 定下来是横着划了：别再把面板往下拽 */ calm: () => void };
 const EDGE = 64, FAR = 116;
 /** 档案面板上横着划：整页跟着手指掀起来，过了线松手就翻过去 */
 export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
   let s: { id: number; x: number; y: number; dir: Side; on: boolean; k: number; px: number; pt: number; v: number; lit: boolean } | null = null;
-  let lift: Animation | null = null, hint: HTMLDivElement | null = null;
+  let lift: Animation | null = null, held: Grip | null = null, hint: HTMLDivElement | null = null;
   /** 页面上还留着能玩的东西：翻页要划得更狠才算，免得玩着玩着把这一页划走了 */
   const edge = () => (d.querySelector('.stay.up:not(.away)') ? FAR : EDGE);
   const slides = (t: Element | null) => { for (let e = t; e && e !== d; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true; return false; };
@@ -240,20 +242,23 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     const t = e.target as HTMLElement;
     nudge?.(); // 手已经上来了，提示让开
     if (t.closest('dialog') !== d) return; // 看大图、改资料的弹层叠在上面：在那里头划，不关这一页的事
+    if (turning()) return; // 上一下还没翻完
     if (!o().near(1) && !o().near(-1)) return; // 没有先后的档案：横着划归里面的东西用（比如把两个人拎到一起）
     if (s || !e.isPrimary || e.button || !moving() || t.closest('input, select, textarea, [data-feel], [data-sort-handle], .no-turn') || slides(t)) return;
     s = { id: e.pointerId, x: e.clientX, y: e.clientY, dir: 1, on: false, k: 0, px: e.clientX, pt: e.timeStamp, v: 0, lit: false };
+    d.style.willChange = 'transform'; // 没显卡的时候整块面板要歪：先备好，掀起来才不会空一截
   };
   const drop = (e: PointerEvent) => {
     if (!s || e.pointerId !== s.id) return;
-    const me = s;
-    s = null; delete d.dataset.paging;
+    const me = s, g = held;
+    s = held = null; delete d.dataset.paging; d.style.willChange = '';
     if (!me.on) return;
     d.style.userSelect = '';
     const page = o().near(me.dir), go = e.type === 'pointerup' && page && (me.lit || (Math.abs(me.v) > 0.55 && Math.sign(me.v) === -me.dir && me.k > (edge() > EDGE ? 64 : 24))), a = tilt(me.k, !!page);
     lift?.cancel(); lift = null; d.style.transformOrigin = '';
     if (hint) { const h = hint; hint = null; h.classList.add('bye'); setTimeout(() => h.remove(), 220); }
     addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, true), 60);
+    if (g) { if (go) o().turn(me.dir, 0, (commit) => g.go(-me.v * me.dir, commit)); else g.back(-me.v * me.dir); return; }
     if (go) return o().turn(me.dir, a);
     d.style.transformOrigin = me.dir > 0 ? '0 50%' : '100% 50%';
     const back = d.animate([{ transform: `perspective(${PAGE_DEPTH}px) rotateY(${-me.dir * a}deg)` }, { transform: 'perspective(1500px) rotateY(0deg)' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .3, 1)' }), fin = () => { d.style.transformOrigin = ''; };
@@ -276,23 +281,25 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
       d.style.userSelect = 'none';
       try { d.setPointerCapture(e.pointerId); } catch { /* 有的浏览器不让 */ }
       const page = o().near(s.dir);
+      held = grip(d, s.dir, e.clientY, !!page);
       hint = sign(s.dir > 0 ? 'next' : 'prev', page ? page.label : '到头了', page ? page.name : s.dir > 0 ? '这是最后一份' : '这是第一份');
-      d.style.transformOrigin = s.dir > 0 ? '0 50%' : '100% 50%';
-      lift = d.animate([{ transform: `perspective(${PAGE_DEPTH}px) rotateY(0deg)` }, { transform: `perspective(${PAGE_DEPTH}px) rotateY(${-s.dir * 50}deg)` }], { duration: 1000, fill: 'both' });
-      lift.pause();
+      if (!held) d.style.transformOrigin = s.dir > 0 ? '0 50%' : '100% 50%';
+      if (!held) lift = d.animate([{ transform: `perspective(${PAGE_DEPTH}px) rotateY(0deg)` }, { transform: `perspective(${PAGE_DEPTH}px) rotateY(${-s.dir * 50}deg)` }], { duration: 1000, fill: 'both' });
+      lift?.pause();
     }
     const dt = Math.max(1, e.timeStamp - s.pt), page = o().near(s.dir);
     s.v = s.v * 0.6 + ((e.clientX - s.px) / dt) * 0.4; s.px = e.clientX; s.pt = e.timeStamp;
     s.k = Math.max(0, (s.x - e.clientX) * s.dir);
     if (lift) lift.currentTime = tilt(s.k, !!page) * 20;
     const lit = !!page && s.k > edge();
+    held?.to(s.k, e.clientY, lit);
     if (lit !== s.lit) { s.lit = lit; buzz('tick'); hint?.classList.toggle('lit', lit); }
     hint?.style.setProperty('--k', String(Math.min(1, s.k / edge()).toFixed(3)));
   };
   d.addEventListener('pointerdown', down);
   const evs = [['pointermove', move], ['pointerup', drop], ['pointercancel', drop]] as const;
   for (const [n, f] of evs) addEventListener(n, f);
-  return () => { d.removeEventListener('pointerdown', down); for (const [n, f] of evs) removeEventListener(n, f); hint?.remove(); lift?.cancel(); };
+  return () => { d.removeEventListener('pointerdown', down); for (const [n, f] of evs) removeEventListener(n, f); hint?.remove(); lift?.cancel(); held?.back(0); d.style.willChange = ''; };
 }
 
 /** 头两回翻开档案：这一页自己掀一下角，让人知道能往左划 */
@@ -305,10 +312,12 @@ export function peek(d: HTMLDialogElement, page: Page | null): (() => void) | un
     learn(n + 1);
     const box = sign('next', '往左划，翻到下一份', page.name), turn = (a: number) => ({ transform: `perspective(${PAGE_DEPTH}px) rotateY(${a}deg)` });
     box.classList.add('show');
-    d.style.transformOrigin = '0 50%';
-    const a = d.animate([turn(0), { ...turn(-11), offset: 0.3 }, { ...turn(-9), offset: 0.62 }, turn(0)], { duration: 1300, easing: 'ease-in-out' });
+    const g = grip(d, 1, innerHeight * 0.74, true, true); // 有显卡：右下角自己翘起来，再躺回去
+    if (g) { try { box.hidePopover(); box.showPopover(); } catch { /* 老浏览器 */ } g.to(62, innerHeight * 0.7, false); }
+    if (!g) d.style.transformOrigin = '0 50%';
+    const down = g && setTimeout(() => g.back(0), 900), a = g ? null : d.animate([turn(0), { ...turn(-11), offset: 0.3 }, { ...turn(-9), offset: 0.62 }, turn(0)], { duration: 1300, easing: 'ease-in-out' });
     const bye = setTimeout(() => box.classList.add('bye'), 1500), end = setTimeout(() => nudge?.(), 1800);
-    nudge = () => { nudge = null; clearTimeout(bye); clearTimeout(end); box.remove(); a.cancel(); d.style.transformOrigin = ''; };
+    nudge = () => { nudge = null; clearTimeout(bye); clearTimeout(end); box.remove(); if (down) clearTimeout(down); g?.back(0); a?.cancel(); d.style.transformOrigin = ''; };
   }, 1500);
   return () => { clearTimeout(t); nudge?.(); };
 }
