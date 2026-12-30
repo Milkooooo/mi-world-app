@@ -194,7 +194,8 @@ function Cast({ x }: { x: Casting }) {
     // 点哪儿哪儿有反应，划过去搭把手；要走就点「跳过」或者按返回（返回键是程序替你点弹层的关闭按钮，一并算跳过，不关下面的档案）
     let from: [number, number] | null = null, drew = -1e9, tick = 0, t0 = performance.now();
     const skip = (e: Event) => {
-      const t = performance.now(), key = e.type === 'keydown'; if (key && (e as KeyboardEvent).key !== 'Escape') return;
+      // 按手指点下去的时间算，不按轮到它的时间算：手机卡住的时候，连着的三下会被拆散，彩蛋就怎么点都不出来
+      const t = e.timeStamp || performance.now(), key = e.type === 'keydown'; if (key && (e as KeyboardEvent).key !== 'Escape') return;
       e.preventDefault(); e.stopPropagation();
       if (key || !e.isTrusted || (e.target as Element).closest?.('.cast-skip')) { buzz('tick'); if (d) d.dataset.skip = ''; shut(); return; }
       if (still) { shut(); hush(); return; } // 关了动效，就是一张画：点一下收走
@@ -215,7 +216,7 @@ function Cast({ x }: { x: Casting }) {
       e.stopPropagation();
       if (!sig || still || !(e instanceof PointerEvent)) return;
       if (e.type === 'pointerdown') { from = [e.clientX, e.clientY]; drew = -1e9; }
-      else if (e.type === 'pointermove' && from) { if (drew < 0 && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 12) return; drew = performance.now(); for (const v of e.getCoalescedEvents?.().slice(-4) || [e]) dragOn(v.clientX, v.clientY); if (drew - tick > 170) { tick = drew; buzz('tick'); } }
+      else if (e.type === 'pointermove' && from) { if (drew < 0 && Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 12) return; drew = e.timeStamp; for (const v of e.getCoalescedEvents?.().slice(-4) || [e]) dragOn(v.clientX, v.clientY); if (drew - tick > 170) { tick = drew; buzz('tick'); } }
       else if (e.type !== 'pointermove') from = null;
     };
     for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove'] as const) el.addEventListener(n, touch, { passive: true });
