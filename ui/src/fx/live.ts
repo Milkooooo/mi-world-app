@@ -16,6 +16,7 @@ import { onLift } from '../lib/sortable';
 import { CATALOG, type Aura } from './catalog';
 import type { PicOn } from './gl/lab';
 import type { Heard, Poke } from './gl/linger';
+import { FINE, type Known, type Wish } from './gl/pace';
 import type { Look } from './paint';
 import type { Rub } from './rub';
 import { sigOf, staged } from './sig';
@@ -29,9 +30,20 @@ type Spot = { el: HTMLElement; host: HTMLElement; cell: Cell | null; home: Eleme
 
 /* ---------- 后台线程 ---------- */
 let worker: Worker | null | undefined, waiting = 0, gpu = false;
-const casts = new Map<number, (m: 'go' | 'end') => void>(), stays = new Map<number, (m: Heard) => void>(), QKEY = 'mi_fx_q';
-/** 上次在这台手机上画多细才顺 */
-const loadQ = (): [number, number] | null => { try { const q = JSON.parse(localStorage.getItem(QKEY) || 'null'); return Array.isArray(q) && q.length === 2 && q.every((v) => v >= 0.4 && v <= 1) ? (q as [number, number]) : null; } catch { return null; } };
+const casts = new Map<number, (m: 'go' | 'end') => void>(), stays = new Map<number, (m: Heard) => void>(), QKEY = 'mi_fx_hd';
+/** 这台手机的底细：卡片画多细才顺、每一招上回画到哪一档、要高清还是要流畅、上一招画了多细（一个屏幕像素几个点）、一秒几帧 */
+let known: Known & { last?: [number, number] } = { q: 1, hd: {}, wish: 'hd' };
+try {
+  localStorage.removeItem('mi_fx_q'); // 老规矩记下来的：顿一下就画粗一档，越记越糊，不要了
+  const k = JSON.parse(localStorage.getItem(QKEY) || 'null');
+  if (k && k.q >= 0.4 && k.q <= 1) known = { q: k.q, hd: Object.fromEntries(Object.entries(k.hd || {}).filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every(Number.isInteger) && v[0] >= 0 && v[0] < FINE.length && v[1] >= 0 && v[1] < 3)) as Known['hd'], wish: k.wish === 'swift' ? 'swift' : 'hd', last: Array.isArray(k.last) ? k.last : undefined };
+} catch { /* 没记住就重新量 */ }
+const jot = () => { try { localStorage.setItem(QKEY, JSON.stringify({ ...known, q: +known.q.toFixed(2) })); } catch { /* 记不住就下次再试 */ } };
+/** 画质：高清还是流畅 */
+export const wish = () => known.wish;
+export function setWish(w: Wish) { if (w === known.wish) return; known = { q: 1, hd: {}, wish: w }; jot(); if (worker) say({ k: 'wish', wish: w }); }
+/** 上一招画得多细、一秒几帧 */
+export const lastCast = () => known.last;
 /** 用不用显卡：1 看情况（有就用）。排查问题时可以在本机存 mi_fx_gl = 0 强行关、2 强行开、3 强行开并且画质钉住 */
 const wantGl = (): 0 | 1 | 2 | 3 => { try { const v = localStorage.getItem('mi_fx_gl'); return v === '0' ? 0 : v === '2' ? 2 : v === '3' ? 3 : 1; } catch { return 1; } };
 export function lab(): Worker | null {
@@ -44,12 +56,12 @@ export function lab(): Worker | null {
       if (m.k === 'done') waiting = 0;
       else if (m.k === 'up') { for (const s of spots.values()) if (s.cell?.id === m.id) { s.cell.cv.classList.add('up'); greet(s); } }
       else if (m.k === 'mode') { gpu = m.gl; document.documentElement.dataset.miFx = gpu ? 'gl' : '2d'; }
-      else if (m.k === 'q') try { localStorage.setItem(QKEY, JSON.stringify(m.q.map((v) => +v.toFixed(2)))); } catch { /* 记不住就下次再试 */ }
+      else if (m.k === 'q') { known = { ...known, q: m.q, hd: m.hd, last: m.last || known.last }; jot(); }
       else if (m.k === 'stay') stays.get(m.n)?.(m.m);
       else casts.get(m.n)?.(m.k);
     };
     w.onerror = () => { worker = null; for (const s of spots.values()) drop(s); free.length = 0; for (const f of casts.values()) f('end'); }; // 后台开不起来：安静地没有特效，别的照常
-    w.postMessage({ k: 'hello', gl: wantGl(), q: loadQ() } satisfies Say);
+    w.postMessage({ k: 'hello', gl: wantGl(), q: known } satisfies Say);
     worker = w;
   } catch { /* 同上 */ }
   return worker;
@@ -127,7 +139,7 @@ function lookOf(s: Spot): Look | null {
   if (sigOf(aura) === 'overgrow') aura = { ...aura, leaf: leaves(id) };
   const w = s.el.offsetWidth, h = s.el.offsetHeight;
   if (w < 20 || h < 20) return null;
-  const cover = table === 'characters' ? cardIndex(a).cover.get(id) : undefined, dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.15 : 1.5), arm = armFor(table, id, aura), base = { w, h, dpr, aura, arm, seed: ringOf(s.key), figure: true, k: 1, tone: night() ? toneOf(256, 0.36) : toneOf(268, 0.3) };
+  const cover = table === 'characters' ? cardIndex(a).cover.get(id) : undefined, dpr = Math.min(devicePixelRatio || 1, as === 'deck' || as === 'held' ? 1.6 : 2), arm = armFor(table, id, aura), base = { w, h, dpr, aura, arm, seed: ringOf(s.key), figure: true, k: 1, tone: night() ? toneOf(256, 0.36) : toneOf(268, 0.3) };
   // 有封面图的：特效站到人的身后去，光照在人身上。图还没到就先等着，到了再画一次（见 wake 里的 load）
   const img = cover && /^(tile|poster|face)$/.test(as) ? artOf(s) : null, pic = !!cover;
   const lit = cover && img ? litBy(s.el, img, cover, as === 'poster' ? [104, 196] : undefined) : undefined, thing = !!(arm?.id || arm?.kind) && !aura.sky && !aura.beast, lead = staged(aura) && !!(arm?.id || arm?.kind);
@@ -281,7 +293,7 @@ export const casting = () => casts.size > 0;
 /* ---------- 余韵：招放完，留点东西在页面上 ---------- */
 export type StayLine = { leaf(page: Rub, o: { soft?: boolean; strong?: boolean }): void; poke(p: Poke): void; roll(y: number, d: number): void; tilt(x: number, y: number): void; rest(on: boolean): void; leave(): void };
 export function stayOn(cv: HTMLCanvasElement, who: [string, string], aura: Aura, o: { w: number; h: number; strong: boolean }, on: (m: Heard) => void): StayLine | null {
-  if (!gpu || !lab()) return null; const n = ++castSeq, canvas = cv.transferControlToOffscreen(), small = Math.min(devicePixelRatio || 1, 1.6);
+  if (!gpu || !lab()) return null; const n = ++castSeq, canvas = cv.transferControlToOffscreen(), small = Math.min(devicePixelRatio || 1, 2);
   stays.set(n, on); say({ k: 'stay', n, canvas, o: { ...o, dpr: small, aura, arm: armFor(...who, aura), seed: ringOf(who[1] + 'stay'), opened: leaves(who[1]), day: !night() } }, [canvas]);
   return { leaf: (page, q) => say({ k: 'leaf', n, page, ...q }, [page.pic, page.map]), poke: (p) => say({ k: 'prod', n, p }), roll: (y, d) => say({ k: 'roll', n, y, d }), tilt: (x, y) => say({ k: 'tilt', n, x, y }), rest: (q) => say({ k: 'rest', n, on: q }), leave: () => { stays.delete(n); say({ k: 'leave', n }); } };
 }

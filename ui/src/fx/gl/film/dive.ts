@@ -1,4 +1,5 @@
 // 水底下：脚下是沉着字的池底，光网在上头晃；抬头是水面的背面，正上方一圈亮，外头是整页字的倒影；光柱斜着打下来。水面漫过镜头的那一下，一半在水上一半在水下
+import { PAPER } from './paper';
 import type { Prog } from '../../../scene/gl';
 import { brew, graded, stale } from './brew';
 import type { Lab } from '../lab';
@@ -12,8 +13,8 @@ vec3 ray(vec2 uv){vec3 e=vec3((uv*uS-uO)/(uCam*uR),-1.);return uX*e.x+uY*e.y+uZ*
 vec2 rp(vec2 p){float r=length(p-uC.xy),a=uT-uC.z;vec2 g=vec2(cos(p.x*2.3+p.y*1.1+uT*1.6)*.8+cos(p.x*5.1-p.y*3.7+uT*2.7)*.6+cos(p.x*11.-p.y*7.+uT*4.1)*.35,cos(p.y*2.9-p.x*1.4+uT*1.9)*.8+cos(p.y*6.1+p.x*4.3-uT*2.3)*.6+cos(p.y*13.+p.x*6.-uT*3.7)*.35)*.055;g+=(vec2(n1(p*7.+uT*.6),n1(p*7.+31.-uT*.5))-.5)*.10;float q=(r-1.5*uC.w)/(.12+.12*uC.w);g+=(p-uC.xy)/max(r,.05)*sin(q*4.)*exp(-q*q)*.42*exp(-uC.w*1.3);return g;}
 const vec3 SUN=vec3(.34,.52,.78);const vec3 ABS=vec3(.62,.20,.115);`;
 const BACK = `in vec2 uv;out vec4 o;uniform sampler2D uPg;uniform vec4 uP;LIB
-vec3 inv(vec3 p){p=clamp(p,0.,.97);vec3 b=.03-.59*p,a=2.51-2.43*p;return (sqrt(b*b+a*.56*p)-b)/(2.*a)/.82;}
-vec3 floor_(vec3 p,vec3 d,out float t){t=(-uHt-p.z)/min(d.z,-1e-3);vec2 q=p.xy+d.xy*t;vec2 u=vec2(uP.x+q.x*uP.z,uP.y-q.y*uP.w);vec2 w=(vec2(n1(q*3.+uT*.5),n1(q*3.+17.-uT*.4))-.5)*.010;float lod=clamp(log2(t*.8),0.,4.);vec3 pg=inv(textureLod(uPg,clamp(u+w,0.,1.),lod).rgb);vec2 od=max(-u,u-1.)*vec2(.45,1.);float ob=smoothstep(.0,.004,max(od.x,od.y));float sand=n1(q*22.)*.5+n1(q*57.)*.5,rip=.5+.5*sin(q.y*21.+n1(q*2.2)*7.);vec3 sd=vec3(.085,.115,.120)*(.55+.55*sand)*(.75+.35*rip);
+${PAPER}
+vec3 floor_(vec3 p,vec3 d,out float t){t=(-uHt-p.z)/min(d.z,-1e-3);vec2 q=p.xy+d.xy*t;vec2 u=vec2(uP.x+q.x*uP.z,uP.y-q.y*uP.w);vec2 w=(vec2(n1(q*3.+uT*.5),n1(q*3.+17.-uT*.4))-.5)*.010;float lod=clamp(log2(t*.8),0.,4.);vec3 pg=page(textureLod(uPg,clamp(u+w,0.,1.),lod).rgb,4.6);vec2 od=max(-u,u-1.)*vec2(.45,1.);float ob=smoothstep(.0,.004,max(od.x,od.y));float sand=n1(q*22.)*.5+n1(q*57.)*.5,rip=.5+.5*sin(q.y*21.+n1(q*2.2)*7.);vec3 sd=vec3(.085,.115,.120)*(.55+.55*sand)*(.75+.35*rip);
 float c1=ca(q*.62+.3),c2=ca(q*.62+.3+.012);vec3 net=vec3(c1,mix(c1,c2,.5),c2)*exp(-t*.10);vec3 c=mix(pg*(1.05+2.0*net)+net*vec3(.05,.085,.10),sd*(.8+3.2*net),ob);return c;}
 void main(){vec3 d=normalize(ray(uv)),p=uE,c;float t=1e3;vec3 deep=vec3(.006,.060,.125)+vec3(.020,.17,.24)*smoothstep(-.5,.9,d.z);
 if(d.z<0.){c=floor_(p,d,t);c=c*exp(-ABS*(t*1.0+.9))+deep*(1.-exp(-t*.20));}

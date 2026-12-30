@@ -1,5 +1,6 @@
 // 真冰：每一块都是一个凸的实心块。光从面上折进去，在里头碰壁、弹几下、再折出来；厚的地方发蓝，里头封着白的裂隙和气泡，断口一圈发亮。
 // 冻住的整张页面也是同一套：一层厚冰，底下压着页面，面上长着霜花（霜花的图是照真的结晶过程算出来的）
+import { PAPER } from './paper';
 import { graded, stale } from './brew';
 import type { Prog } from '../../../scene/gl';
 import type { Lab } from '../lab';
@@ -33,13 +34,13 @@ export function shatter(C: P2, ex: number, up: number, dn: number, T: number, se
   return O.map((P, i) => { const c = mid(P), tl0 = Math.min(0.2, (0.16 * T) / Math.max(...P.map((p) => Math.hypot(p[0] - c[0], p[1] - c[1])))); const pl: Pl[] = [[0, 0, 1, 0], nd([tl0 * (hash(i, 7) - 0.5), tl0 * (hash(i, 8) - 0.5), -1], [0, 0, -T * (0.92 + 0.08 * hash(i, 9))])], m = P.length, ccw = P.reduce((a, p, j) => a + p[0] * P[(j + 1) % m][1] - P[(j + 1) % m][0] * p[1], 0) > 0 ? 1 : -1; P.forEach((p, j) => { const q = P[(j + 1) % m], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); if (l < 0.004) return; const N: V3 = [(dy / l) * ccw, (-dx / l) * ccw, 0], rim = Math.abs(p[0]) > ex - 0.001 && Math.abs(q[0]) > ex - 0.001 || (p[1] > up - 0.001 && q[1] > up - 0.001) || (p[1] < dn + 0.001 && q[1] < dn + 0.001), tl = rim ? 0 : -0.10 - 0.75 * hash(i * 31 + j, 10) ** 2; pl.push(nd([N[0], N[1], tl], [p[0] - c[0], p[1] - c[1], 0])); if (!rim && pl.length < 17 && hash(i * 31 + j, 12) < 0.62) { const g = 0.10 + 0.55 * hash(i * 31 + j, 13), f = 0.25 + 0.5 * hash(i * 31 + j, 14); pl.push(nd([N[0] + 0.35 * (hash(i * 31 + j, 15) - 0.5), N[1] + 0.35 * (hash(i * 31 + j, 16) - 0.5), 0.9 + g], [mx(p[0], q[0], f) - c[0] - N[0] * 0.022 * g, mx(p[1], q[1], f) - c[1] - N[1] * 0.022 * g, 0])); } }); return { h: hull(pl), c, r: Math.hypot(c[0] - C[0], c[1] - C[1]), i, area: area(P), fat: area(P) / Math.max(...P.map((p) => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2)) }; }).filter((q) => q.h.f.length > 3);
 }
 export type Berg = { h: Hull; at: V3; m?: Float32Array; s?: number | V3; seed: number; /** 这块是从页面上哪儿掉下来的 */ page?: P2; /** 里头发白几成（根上更白） */ milk?: number; root?: number; frost?: number; k?: number; hot?: number };
-const COM = `uniform sampler2D uH,uEv,uN,uPg,uMp;uniform vec2 uS;uniform vec4 uPq;uniform float uCam,uT,uFz,uAmb;uniform vec3 uKy,uL,cA;
+const COM = `uniform sampler2D uH,uEv,uN,uPg,uMp;uniform vec2 uS;uniform vec4 uPq;uniform float uCam,uT,uFz,uAmb;uniform float uWh;uniform vec3 uKy,uL,cA;
 float n1(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return texture(uN,(i+f+.5)/256.).r;}
 float n3(vec3 p){float z=floor(p.z),f=fract(p.z);f=f*f*(3.-2.*f);return mix(n1(p.xy+z*vec2(37.,17.)),n1(p.xy+(z+1.)*vec2(37.,17.)),f);}
 vec3 st(vec3 r,float l){r=normalize(r);return (exp2(textureLod(uEv,vec2(atan(r.x,r.z+1e-6)*.1591549+.5,asin(clamp(r.y,-1.,1.))*.3183099+.5),l).rgb*8.4959)-1.)/15.;}
-vec3 inv(vec3 p){p=clamp(p,0.,.97);vec3 b=.03-.59*p,a=2.51-2.43*p;return (sqrt(b*b+a*.56*p)-b)/(2.*a)/.82;}
+${PAPER}
 vec2 pu(vec2 q){return uPq.xy+q*uPq.zw;}
-vec3 page(vec2 q,float l){vec2 u=pu(q);if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)return vec3(.012,.018,.028);return min(inv(textureLod(uPg,u,l).rgb),vec3(1.7))*uAmb;}
+vec3 page(vec2 q,float l){vec2 u=pu(q);if(u.x<0.||u.x>1.||u.y<0.||u.y>1.)return vec3(.012,.018,.028);return page(textureLod(uPg,u,l).rgb,uWh)*uAmb;}
 /* 天光：上头一大片冷的柔光，侧后方一条硬的轮廓光，底下暗 */vec3 sky(vec3 d,float l){vec3 c=st(d,l)*vec3(.80,.94,1.08);c+=vec3(.70,.92,1.10)*1.5*smoothstep(.55,.98,dot(d,normalize(vec3(-.45,.80,.30))));c+=vec3(.55,.85,1.15)*2.4*smoothstep(.86,.99,dot(d,normalize(vec3(.85,.30,-.35))));return c+vec3(.010,.028,.046)*(.6+.6*d.y);}`;
 const VS = `layout(location=0) in vec3 a;layout(location=1) in vec2 b;uniform vec2 uO,uS;uniform float uR,uCam;out vec3 P;flat out ivec2 I;void main(){P=a;I=ivec2(b+.5);float w=uCam-a.z;gl_Position=vec4((uO/uS*2.-1.)*w+a.xy*uCam*uR/uS*2.,0.,w);}`;
 const FS = `in vec3 P;flat in ivec2 I;uniform highp sampler2D uD2;uniform vec2 uPj;uniform vec2 uOo;out vec4 o;DEPTH
@@ -94,7 +95,7 @@ float al=max(smoothstep(.0,.05,gate)*step(.001,uIc),fr*step(.5,1.-uIc+gate));o=v
 stale(() => { va = sva = undefined as never; });
 const PK = graded('berg', VS, FS.replace('DEPTH', depthTo.src)), SK = graded('frost', SVS, SFS.replace('DEPTH', depthTo.src));
 let va: WebGLVertexArrayObject, vb: WebGLBuffer, dt: WebGLTexture, sva: WebGLVertexArrayObject, svb: WebGLBuffer;
-const common = (lab: Lab, p: Prog, S: any, k: number, H: any, C: any, amb: number) => { const X = lab as any, ev = lab.art('studio'); lab.noiseTo(p); lab.bind(p, 'uH', 1, C.tex); lab.bind(p, 'uEv', 2, ev ? ev.tex : X.noise); lab.bind(p, 'uPg', 3, X.pg?.pic || X.noise); const m = lab.art('rime'); lab.bind(p, 'uMp', 6, m ? m.tex : X.noise); depthTo(lab, p, H); p.v2('uO', S.cx * k, (S.h - S.cy) * k).v2('uS', H.w, H.h).f('uR', S.R * k).f('uCam', S.cam).f('uT', S.t % 100).v3('uL', S.li).v3('uKy', S.key).v3('cA', S.A).f('uAmb', amb).v4('uPq', S.cx / S.w, S.cy / S.h, S.R / S.w, -S.R / S.h); };
+const common = (lab: Lab, p: Prog, S: any, k: number, H: any, C: any, amb: number) => { const X = lab as any, ev = lab.art('studio'); lab.noiseTo(p); lab.bind(p, 'uH', 1, C.tex); lab.bind(p, 'uEv', 2, ev ? ev.tex : X.noise); lab.bind(p, 'uPg', 3, X.pg?.pic || X.noise); const m = lab.art('rime'); lab.bind(p, 'uMp', 6, m ? m.tex : X.noise); depthTo(lab, p, H); p.v2('uO', S.cx * k, (S.h - S.cy) * k).v2('uS', H.w, H.h).f('uR', S.R * k).f('uCam', S.cam).f('uT', S.t % 100).v3('uL', S.li).v3('uKy', S.key).v3('cA', S.A).f('uAmb', amb).f('uWh', lab.wh).v4('uPq', S.cx / S.w, S.cy / S.h, S.R / S.w, -S.R / S.h); };
 /** 画一堆冰。layers：分几批画，后一批看得见前一批（冰后头的冰） */
 export function berg(b: Scene, L: Berg[], o: { light?: V3; layers?: number; amb?: number; frost?: number } = {}) {
   const Me = b.eye ? b.eye.m : new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), rot = (v: V3): V3 => [Me[0] * v[0] + Me[3] * v[1] + Me[6] * v[2], Me[1] * v[0] + Me[4] * v[1] + Me[7] * v[2], Me[2] * v[0] + Me[5] * v[1] + Me[8] * v[2]], S = { cam: b.cam, cx: b.cx, cy: b.cy, h: b.h, w: b.w, R: b.R, t: b.t, key: b.key, A: b.A, li: rot(o.light || [-0.45, 0.6, 1.1]) };

@@ -29,7 +29,7 @@ const COC = `float C(float w){float c=(1./uF-1./w)*uF*uSo;return clamp(c<0.?c*uN
 const DOF = `in vec2 uv;uniform sampler2D uH;uniform vec2 uPx;uniform float uF,uSo,uMx,uNr;out vec4 o;${DEP}
 ${COC}
 void main(){vec4 c0=texture(uH,uv);float w0=W_(uv),a0=abs(C(w0)),g=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*.9;vec4 s=c0;float n=1.;
-for(int i=0;i<DN;i++){float f=sqrt((float(i)+.6)/float(DN)),r=f*uMx,a=float(i)*2.39996+g;vec2 q=uv+vec2(cos(a),sin(a))*r*uPx;float w=W_(q),c=C(w),k=abs(c);if(w>w0+.02)k=min(k,a0*1.6);float m=smoothstep(r-1.3,r+.8,k);vec4 t=texture(uH,q);float lm=dot(t.rgb,vec3(.33));m*=1.+min(lm,3.)*.8;s+=t*m;n+=m;}
+for(int i=0;i<DN;i++){float f=sqrt((float(i)+.6)/float(DN)),r=f*uMx,a=float(i)*2.39996+g;vec2 q=uv+vec2(cos(a),sin(a))*r*uPx;float w=W_(q),c=C(w),k=abs(c);if(w>w0+.02)k=min(k,a0*1.6);/* 对准了的那些点一点都不往外晕：画布不够细的时候，不拦这一道，清楚的页面也会被抹糊 */float m=smoothstep(r-1.3,r+.8,k)*smoothstep(.25,.8,k);vec4 t=texture(uH,q);float lm=dot(t.rgb,vec3(.33));m*=1.+min(lm,3.)*.8;s+=t*m;n+=m;}
 o=vec4(s.rgb/n,clamp((n-1.)/float(DN)*1.6,0.,1.));}`;
 const SOFT = `in vec2 uv;uniform sampler2D uH,uB;uniform float uF,uSo,uMx,uNr;out vec4 o;${DEP}
 ${COC}
@@ -47,11 +47,11 @@ export function sound(lab: Lab, w: number, h: number) {
 /** 合进画面以后：过一层空气 */
 export function breathe(lab: Lab, S: { cam: number; cx: number; cy: number; h: number; R: number; t: number }, s: number, H: any, o: Air) {
   const gl = lab.gl, X = lab as any; if (!dt) return; const ds: [number, number] = [H.w / dw, H.h / dh], ox = S.cx * s, oy = (S.h - S.cy) * s, R = S.R * s, ra = o.rayAt || [0, 0], rp: [number, number] = [(ox + ra[0] * R) / H.w, (oy + ra[1] * R) / H.h]; gl.disable(gl.BLEND);
-  const A = X.buf8('airao', Math.max(4, H.w >> 1), Math.max(4, H.h >> 1)); X.into(A); { const p = lab.prog(AK((o.ao ? thrift.ao : 1) + '.' + (o.ray ? thrift.ray : 1))).use(); lab.noiseTo(p); lab.bind(p, 'uD', 7, dt); p.v2('uDs', ...ds).v2('uS', A.w, A.h).v2('uO', ox * A.w / H.w, oy * A.h / H.h).v2('uRp', ...rp).f('uR', R * A.w / H.w).f('uCam', S.cam).f('uAr', o.ao ? o.aoR ?? 0.22 : 0).f('uRy', o.ray ?? 0).f('uRw', o.rayW ?? 3).f('uRl', o.rayL ?? 0.9).f('uT', S.t % 100); lab.square(); }
+  const z2 = X.half(), A = X.buf8('airao', Math.max(4, Math.round(H.w * z2)), Math.max(4, Math.round(H.h * z2))); X.into(A); { const p = lab.prog(AK((o.ao ? thrift.ao : 1) + '.' + (o.ray ? thrift.ray : 1))).use(); lab.noiseTo(p); lab.bind(p, 'uD', 7, dt); p.v2('uDs', ...ds).v2('uS', A.w, A.h).v2('uO', ox * A.w / H.w, oy * A.h / H.h).v2('uRp', ...rp).f('uR', R * A.w / H.w).f('uCam', S.cam).f('uAr', o.ao ? o.aoR ?? 0.22 : 0).f('uRy', o.ray ?? 0).f('uRw', o.rayW ?? 3).f('uRl', o.rayL ?? 0.9).f('uT', S.t % 100); lab.square(); }
   const dof = (o.soft ?? 0) > 0.2 && thrift.dof > 0; let C = X.copy(H); const M = dof ? X.buf('airm', H.w, H.h) : H; X.into(M, false); { const p = lab.prog(MK).use(); lab.noiseTo(p); lab.bind(p, 'uD', 7, dt); lab.bind(p, 'uH', 1, C.tex); lab.bind(p, 'uA', 2, A.tex); p.v2('uDs', ...ds).v2('uS', H.w, H.h).v2('uPx', 1 / A.w, 1 / A.h).v2('uRp', ...rp).f('uAo', o.ao ?? 0).f('uFg', o.fog ?? 0).f('uFa', o.fogAt ?? S.cam).f('uSk', o.sky ?? 0).f('uRy', o.ray ?? 0).f('uT', S.t % 100).f('uCam', S.cam).v3('uFc', o.fogC || [0.1, 0.1, 0.12]).v3('uRc', o.rayC || [1, 1, 1]); lab.square(); }
   if (dof) {
-    const B = X.buf('airb', Math.max(4, H.w >> 1), Math.max(4, H.h >> 1), true), lens = (p: Prog, k: number) => { lab.bind(p, 'uD', 7, dt!); lab.bind(p, 'uH', 1, M.tex); p.v2('uDs', ...ds).f('uF', o.focus ?? S.cam).f('uSo', (o.soft ?? 0) * s * k).f('uMx', (o.softMax ?? 16) * s * k).f('uNr', o.near ?? 1); return p; };
-    X.into(B, false); lens(lab.prog(DK(String(thrift.dof))).use(), 0.5).v2('uPx', 1 / B.w, 1 / B.h); lab.square();
+    const B = X.buf('airb', Math.max(4, Math.round(H.w * z2)), Math.max(4, Math.round(H.h * z2)), true), lens = (p: Prog, k: number) => { lab.bind(p, 'uD', 7, dt!); lab.bind(p, 'uH', 1, M.tex); p.v2('uDs', ...ds).f('uF', o.focus ?? S.cam).f('uSo', (o.soft ?? 0) * s * k).f('uMx', (o.softMax ?? 16) * s * k).f('uNr', o.near ?? 1); return p; };
+    X.into(B, false); lens(lab.prog(DK(String(thrift.dof))).use(), z2).v2('uPx', 1 / B.w, 1 / B.h); lab.square();
     X.into(H, false); lab.bind(lens(lab.prog(OK).use(), 1), 'uB', 2, B.tex); lab.square();
   }
   gl.enable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, H.fb); gl.viewport(0, 0, H.w, H.h);

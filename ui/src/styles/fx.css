@@ -228,3 +228,23 @@ html[data-mi-fx="gl"] .cs-slot::before { display: none; }
 /* 正玩着的这几秒：按久了不选字、不弹复制菜单；歇下来又能选了 */
 dialog.toying, dialog.toying * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 dialog.toying :is(input, textarea) { -webkit-user-select: auto; user-select: auto; }
+/* 玩的时候把页面锁住：一层看不见的膜接住手指，底下一条说明和「玩好了」；没锁的时候只留角上一颗小按钮 */
+.play { position: sticky; top: 0; width: 0; height: 0; z-index: 8; }
+.play > * { position: absolute; translate: calc(-1 * var(--pl)) calc(-1 * var(--pt)); }
+.play-veil { left: 0; top: 0; width: var(--w); height: var(--h); touch-action: none; display: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.play[data-on] .play-veil { display: block; }
+.play-bar { left: calc(var(--w) / 2); top: calc(var(--h) - 14px - env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(var(--w) - 20px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; padding: 5px 5px 5px 15px; border: 1px solid #ffffff2e; border-radius: 28px; background: #14101fe8; box-shadow: 0 8px 26px #0006; transform: translate(-50%, -100%); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .22s ease, visibility 0s .22s; }
+.play[data-on] .play-bar { opacity: 1; visibility: visible; transition-delay: 0s; }
+.play-bar > * { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: #ffffff1f; color: #f4effc; font: 500 13.5px/1.2 var(--sans); letter-spacing: .03em; white-space: nowrap; }
+.play-bar > span { padding: 0 6px 0 0; background: none; }
+.play-bar > button { pointer-events: auto; }
+.play-bar > .play-done { background: hsl(var(--mn-h, 262) var(--mn-s, 60%) 80%); color: #17111f; font-weight: 600; }
+.play-bar > button:active { filter: brightness(.86); }
+.play-chip { left: 12px; top: calc(var(--h) - 14px - env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; height: 44px; min-width: 44px; max-width: 44px; padding: 0 12px; overflow: hidden; transform: translateY(-100%); border: 1px solid #ffffff2e; border-radius: 999px; background: #14101fc4; color: #f4effc; font: 500 13.5px/1 var(--sans); white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity .22s ease, max-width .32s cubic-bezier(.3, .9, .3, 1); }
+.play-chip svg { flex: none; width: 19px; height: 19px; }
+.play-chip b { font-weight: 500; padding-left: 7px; opacity: 0; transition: opacity .2s ease; }
+.play[data-chip]:not([data-on]) .play-chip { opacity: .86; visibility: visible; }
+.play[data-chip="wide"] .play-chip { max-width: 190px; }
+.play[data-chip="wide"] .play-chip b { opacity: 1; }
+dialog[data-lock] { overscroll-behavior: none; }
+dialog[data-lock] > .close, dialog[data-lock] .poster-swap { opacity: .35; transition: opacity .2s ease; }

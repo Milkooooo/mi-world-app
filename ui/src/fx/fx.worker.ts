@@ -3,12 +3,15 @@
 import { Bench, type Cel } from './gl/bench';
 import { Linger, type Heard, type Poke, type Stay } from './gl/linger';
 import { matte, PIC_W } from './gl/relight';
+import type { Known, Level, Wish } from './gl/pace';
 import type { Rub } from './rub';
 import { castMs, paint, paintCast, POKE_S, type Look, type Show } from './paint';
 
 export type Say =
   /** 开工。gl：0 不用显卡、1 看情况、2 一定用、3 一定用而且画质钉住；q：上次记住的画质 */
-  | { k: 'hello'; gl: 0 | 1 | 2 | 3; q: [number, number] | null }
+  | { k: 'hello'; gl: 0 | 1 | 2 | 3; q: Known | null }
+  /** 改主意了：要高清 / 要流畅 */
+  | { k: 'wish'; wish: Wish }
   | { k: 'put'; id: number; look: Look; t: number; still: boolean; canvas?: OffscreenCanvas; fresh: boolean }
   | { k: 'tick'; t: number; ids: number[] }
   | { k: 'poke'; id: number; t: number; x?: number; y?: number; hush?: boolean }
@@ -34,7 +37,7 @@ export type Say =
   | { k: 'tilt'; n: number; x: number; y: number }
   | { k: 'rest'; n: number; on: boolean }
   | { k: 'leave'; n: number };
-export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number } | { k: 'stay'; n: number; m: Heard };
+export type Hear = { k: 'mode'; gl: boolean } | { k: 'q'; q: number; hd: Record<string, Level>; last?: [number, number] } | { k: 'up'; id: number } | { k: 'done'; ms: number; q?: number } | { k: 'go'; n: number } | { k: 'end'; n: number } | { k: 'stay'; n: number; m: Heard };
 
 type G = CanvasRenderingContext2D;
 type Cell = Cel & { id: number; still: boolean };
@@ -45,12 +48,12 @@ const next: (f: () => void) => void = typeof requestAnimationFrame === 'function
 const arms = new Map<string, { im: ImageData | null; kind: string }>(), pics = new Map<string, ImageData>();
 
 /* ---------- 显卡 ---------- */
-let bench: Bench | null = null, want: 0 | 1 | 2 | 3 = 0, q0: [number, number] | null = null, tries = 0;
+let bench: Bench | null = null, want: 0 | 1 | 2 | 3 = 0, q0: Known | null = null, tries = 0;
 function open() {
   bench = null;
   if (want) try {
-    const b = new Bench(arms, pics, (q, cq) => tell({ k: 'q', q: [q, cq] }));
-    if (want > 1 || b.real) { bench = b; b.fixed = want === 3; if (q0) [b.q, b.cq] = q0; warm(); }
+    const b = new Bench(arms, pics, (q, hd, last) => tell({ k: 'q', q, hd, last }));
+    if (want > 1 || b.real) { bench = b; b.fixed = want === 3; if (q0) { b.q = q0.q; b.hd = { ...q0.hd }; b.wish = q0.wish; } warm(); }
   } catch { /* 没有显卡可用：老办法 */ }
   tell({ k: 'mode', gl: !!bench });
 }
@@ -82,7 +85,7 @@ function draw(b: Bench, list: Cell[], t: number, still: boolean): Cell[] {
 /* ---------- 整屏放招（老办法） ---------- */
 function cast(n: number, cv: OffscreenCanvas, s: Show, still: boolean) {
   const g = cv.getContext('2d') as unknown as G, ms = s.ms || castMs(s.move);
-  let dpr = s.dpr, t0 = 0, last = 0, slow = 0, seen = 0;
+  let dpr = Math.min(1.5, s.dpr), t0 = 0, last = 0, slow = 0, seen = 0;
   const size = () => { cv.width = Math.round(s.w * dpr); cv.height = Math.round(s.h * dpr); };
   size();
   if (still) { paintCast(g, { ...s, dpr }, 0.5, 3); tell({ k: 'go', n }); return; }
@@ -111,6 +114,7 @@ function stay(n: number, cv: OffscreenCanvas, o: Stay) { linger?.it.stop(); ling
 
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'hello') { want = m.gl; q0 = m.q; open(); }
+  else if (m.k === 'wish') { q0 = { q: bench?.q ?? 1, hd: {}, wish: m.wish }; if (bench) { bench.hd = {}; bench.wish = m.wish; } }
   else if (m.k === 'put') {
     let c = cells.get(m.id);
     if (m.canvas) cells.set(m.id, c = { id: m.id, cv: m.canvas, g: m.canvas.getContext('2d')!, look: m.look, born: m.t, poke: -9, charge: 0, taps: [], path: [], shown: false, still: m.still });
@@ -131,7 +135,7 @@ self.onmessage = ({ data: m }: MessageEvent<Say>) => {
       // 一拍最多摊开这么大一片；没轮到的，下一拍从它开始
       const list: Cell[] = [];
       let area = 0;
-      for (let i = 0; i < n; i++) { const c = all[(turn + i) % n], z = c.look.dpr * b.q; area += c.look.w * c.look.h * z * z; if (list.length && area > 1.5e6) break; list.push(c); }
+      for (let i = 0; i < n; i++) { const c = all[(turn + i) % n], z = c.look.dpr * b.q; area += c.look.w * c.look.h * z * z; if (list.length && area > 2.4e6) break; list.push(c); }
       turn = (turn + list.length) % Math.max(1, n);
       for (const c of draw(b, list, m.t, false)) up(c);
       inking = b; b.after((ms) => { if (inking === b) inking = null; if (!linger?.it.awake) b.judge(ms); tell({ k: 'done', ms, q: b.q }); });

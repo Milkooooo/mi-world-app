@@ -13,6 +13,7 @@ import { castScene, idleScene, paintInk, type Cast } from './direct';
 import { Scene } from './scene';
 import { claim, spare } from './film/brew';
 import { needsOf } from './film';
+import { AIM, mid, Pace, START, type Level, type Wish } from './pace';
 import { ENCORE } from './sigs';
 import { KNOCK_S } from './knock';
 import { aura as auraOut, sparks, TAP_S, type Tap } from './touch';
@@ -32,9 +33,9 @@ const COMMON = ['cell', 'bits', 'f:mist', ...AFTER, 'prop', 'band', 'f:orb', 'f:
 export class Bench {
   lab: Lab; s = new Scene();
   /** 卡片、整屏各画多细（0.45～1） */
-  q = 1; cq = 0.85; /** 排查、截图用：画质钉住不变 */ fixed = false;
-  private roof = 1; private slow = 0; private calm = 0;
-  constructor(arms: ReadonlyMap<string, { im: ImageData | null; kind: string }>, pics: ReadonlyMap<string, ImageData>, private keep: (q: number, cq: number) => void) {
+  q = 1; /** 每一招上回画到哪一档 */ hd: Record<string, Level> = {}; /** 要高清还是要流畅 */ wish: Wish = 'hd'; /** 排查、截图用：画质钉住不变 */ fixed = false;
+  private roof = 1; private slow: number[] = []; private calm = 0;
+  constructor(arms: ReadonlyMap<string, { im: ImageData | null; kind: string }>, pics: ReadonlyMap<string, ImageData>, private keep: (q: number, hd: Record<string, Level>, last?: [number, number]) => void) {
     this.lab = new Lab(new OffscreenCanvas(64, 64), true);
     for (const [id, a] of arms) this.arm(id, a.im, a.kind);
     for (const [id, p] of pics) this.lab.givePic(id, p);
@@ -46,8 +47,8 @@ export class Bench {
   warm(n = 1) { while (n-- > 0) { const k = this.soon.shift() || COMMON.shift(); if (!k) return false; this.lab.ready([k]); } return this.soon.length + COMMON.length > 0; }
   /** 多半马上要用的：一样一样慢慢调，不跟别的抢 */
   private soon: string[] = [];
-  /** 大招画多细：照这台手机的快慢挑一档 */
-  private get rank() { return this.fixed || this.cq >= 0.7 ? 0 : this.cq >= 0.52 ? 1 : 2; }
+  /** 这一招从哪一档画起 */
+  private from(key: string): Level { return this.fixed ? [0, 0] : this.hd[key] || START[this.wish]; }
 
   who(L: Pick<Look, 'aura' | 'arm'>): Cast {
     let arm: Arm | undefined = L.arm;
@@ -111,9 +112,10 @@ export class Bench {
   /** 这一拍花了多久：太慢就画粗点，一直很闲再试着画细点 */
   judge(ms: number) {
     if (this.fixed) return;
-    this.slow = this.slow * 0.75 + Math.min(ms, 1500) * 0.25;
-    if (this.slow > 30 && this.q > 0.45) { this.roof = this.q * 0.95; this.q = Math.max(0.45, this.q * 0.82); this.slow = 16; this.calm = 0; this.keep(this.q, this.cq); }
-    else if (this.slow < 11) { if (++this.calm > 90 && this.q < this.roof) { this.q = Math.min(this.roof, this.q * 1.08); this.calm = 0; this.keep(this.q, this.cq); } } else this.calm = 0;
+    // 看中间那个数：偶尔顿一下（切页、来消息）不算慢
+    this.slow.push(Math.min(ms, 1500)); if (this.slow.length < 9) return; const m = mid(this.slow); this.slow.shift();
+    if (m > 28 && this.q > 0.6) { this.roof = this.q * 0.95; this.q = Math.max(m > 90 ? 0.4 : 0.6, this.q * 0.85); this.slow = []; this.calm = 0; this.keep(this.q, this.hd); }
+    else if (m < 11) { if (++this.calm > 90 && this.q < this.roof) { this.q = Math.min(this.roof, this.q * 1.08); this.calm = 0; this.keep(this.q, this.hd); } } else this.calm = 0;
   }
 
   /* ---------- 整屏 ---------- */
@@ -133,57 +135,67 @@ export class Bench {
   /** 点过的地方 */
   private taps: { x: number; y: number; t: number; i: number }[] = []; private nth = 0;
   knock(x: number, y: number) { this.taps.push({ x, y, t: this.now, i: ++this.nth }); if (this.taps.length > 5) this.taps.shift(); }
-  private stage(o: Show, x: Cast, p: number, sec: number) {
+  private stage(o: Show, x: Cast, p: number, sec: number, tier = 0) {
     const { s } = this;
     s.begin(o.w, o.h, sec + o.seed * 97, o.seed); s.day = false; s.folk = !!o.pic && this.lab.sees(o.pic);
     s.at(...(o.at || ([o.w / 2, o.h * (o.w > o.h ? 0.46 : 0.4), Math.min(o.w * 0.4, o.h * 0.27)] as [number, number, number])));
-    s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * (0.5 + this.cq * 0.55);
+    s.dense = clamp(Math.sqrt((o.w * o.h) / 340000), 0.6, 1.4) * [1.05, 0.88, 0.72][tier];
     s.plan = this.plan; s.fake = this.fake; s.combo = o.combo || 0; s.beat = o.beat; s.touch = [];
     if (this.plan) for (const q of this.trail) { const e = this.now - q.t; if (e < 1.6) { const a = s.on(q.x, q.y); s.touch.push({ x: a[0], y: a[1], s: e }); } }
     s.knock = this.taps.map((q) => { const a = s.on(q.x, q.y); return { x: a[0], y: a[1], s: this.now - q.t, i: q.i }; }).filter((q) => q.s < KNOCK_S);
     castScene(s, x, o.move, p, { lite: o.lite, ms: o.ms });
   }
   /** 猜到马上要用的（刚翻开谁的档案）：先把 TA 那几招的颜料调上 */
-  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); const sig = sigOf(l.aura); for (const lite of sig ? [true] : [false]) for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5, lite }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); if (sig) this.soon = needsOf(sig, this.rank); }
+  foresee(l: Pick<Look, 'aura' | 'arm'>) { this.s.need.clear(); const sig = sigOf(l.aura); for (const lite of sig ? [true] : [false]) for (const p of [0.2, 0.33, 0.5, 0.75]) this.stage({ w: 400, h: 860, dpr: 1, aura: l.aura, arm: l.arm, move: l.aura.main, seed: 0.5, lite }, this.who(l as Look), p, 2); this.lab.ready(this.s.need); this.lab.ready(AFTER); if (sig) this.soon = needsOf(sig, this.from(sig)[1]); }
   /** on：go 开演、end 散场。返回的函数用来叫停 */
   cast(cv: OffscreenCanvas, o: Show, still: boolean, ms: number, on: (m: 'go' | 'end') => void, next: (f: () => void) => void, page?: Rub): () => void {
     const g = cv.getContext('bitmaprenderer')!, { lab, s } = this, x = this.who(o as unknown as Look), need = new Set<string>(AFTER);
-    let off = false, t0 = 0, last = 0, seen = 0, slow = 0, flying = 0;
-    const born = performance.now();
+    let off = false, t0 = 0, flying = 0, drawn = 0, freed = 0;
+    let began = 0;
+    const born = performance.now(), close = () => { if (off) return; off = true; lab.givePage(null); this.plan = null; lab.shed(); if (!t0) return; if (!this.fixed) this.hd[key] = pace.then; /* 看了大半场才算数：一上来就跳过的不记 */ const ran = Math.min(ms, performance.now() - t0); if (!still && ran > ms * 0.6) this.keep(this.q, this.hd, o.lite ? undefined : [pace.fine, Math.round((drawn / ran) * 1000)]); };
     // 专属大招要拿这一页来折腾；没拓到就给它几块空框
     this.trail = []; this.taps = []; this.nth = 0; this.last = null; this.mark.fill(0); this.wet = false; this.now = 0; this.size = [o.w, o.h];
     if (!o.lite && (sigOf(o.aura, o.move) || page)) { this.fake = !page; this.plan = page?.plan || blankPlan(o.w, o.h); const b = page || blankPics(this.plan); lab.givePage(b.pic as TexImageSource, b.map as TexImageSource); } else this.plan = null;
     page?.pic.close(); page?.map.close();
-    const sig = o.lite ? null : sigOf(o.aura, o.move), film = !!sig && !!this.plan && ((o.combo || 0) < 3 || !ENCORE[sig]); let tier = this.rank; claim(lab.gl); spare(tier);
+    const sig = o.lite ? null : sigOf(o.aura, o.move), film = !!sig && !!this.plan && ((o.combo || 0) < 3 || !ENCORE[sig]), key = o.lite ? 'lite' : sig ? (film ? sig : sig + '+') : 'big', known = this.fixed || !!this.hd[key], pace = new Pace(this.from(key), o.dpr, AIM[this.wish]); let tier = pace.tier; claim(lab.gl); spare(tier);
+    // 整页都画进来的那几套，封面也在页面里头了：别再给封面上的人让路，不然封面那一块会被压成一片黑
+    if (film) o = { ...o, pic: undefined };
+    /** 开演前先悄悄试画几帧：颜料、画布都热好了，也量出这台手机带得动多细 */
+    const tries = still || this.fixed || (o.lite && known) ? [] : o.lite ? [0.3, 0.55, 0.3, 0.55] : known ? [0.3, 0.6, 0.85] : [0.3, 0.6, 0.85, 0.3, 0.6, 0.85], cost: [number, number][] = [];
     s.need.clear();
     // 大招用的颜料有现成的单子；别的先空演一遍，看看要用哪些
     if (film) for (const k of needsOf(sig!, tier)) need.add(k);
     else for (const p of [0.05, 0.12, 0.2, 0.3, 0.33, 0.4, 0.45, 0.5, 0.56, 0.62, 0.68, 0.75, 0.82, 0.9]) this.stage(o, x, p, 2);
     if (!o.lite) { this.knock(o.w / 2, o.h / 2); this.now = 0.12; this.stage(o, x, 0.5, 2); this.now = 0.9; this.stage(o, x, 0.5, 2); this.taps = []; this.nth = 0; this.now = 0; } // 点一下要用的颜料也先备着
     for (const k of s.need) need.add(k);
-    const show = (p: number, sec: number) => { this.now = sec; if (this.wet) { lab.giveRub(this.mark); this.wet = false; } this.stage(o, x, p, sec); lab.cast(s, o.dpr * this.cq, o.pic, o.lite ? 0.85 : 0.5); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); };
+    const paint = (p: number, sec: number) => { this.now = sec; if (this.wet) { lab.giveRub(this.mark); this.wet = false; } this.stage(o, x, p, sec, tier); lab.cast(s, pace.fine, o.pic, o.lite ? 0.85 : 0.5, false, Math.min(o.dpr, Math.max(pace.fine, 2.2))); }, show = (p: number, sec: number) => { paint(p, sec); g.transferFromImageBitmap(lab.cv.transferToImageBitmap()); drawn++; };
     const frame = () => {
       if (off) return;
       if (lab.lost) { off = true; return on('end'); }
       const now = performance.now();
       if (!t0) {
         if (!lab.ready(need)) { if (now - born < (this.fixed ? 20000 : film ? 6000 : o.lite ? 2600 : 1600)) return void setTimeout(frame, 16); if (o.lite) { off = true; return on('end'); } } // 实在等不到：入场招就算了
-        t0 = now; on('go');
+        if (tries.length) {
+          const p = tries.shift()!, a = performance.now(); began ||= a; paint(p, (p * ms) / 1000 + 2); const cpu = performance.now() - a;
+          return this.after((gpu) => {
+            if (off) return; cost.push([gpu, cpu]); if (performance.now() - began > 420) tries.length = 0;
+            // 头一轮要现铺画布，不准；看第二轮里最费劲的那一帧
+            if (!tries.length && !known) { const n = o.lite ? 2 : 3, L = cost.length > n ? cost.slice(n) : cost.slice(-1); pace.trial(Math.max(...L.map((q) => q[0])), Math.max(...L.map((q) => q[1]))); if (pace.tier > tier && (!film || lab.ready(needsOf(sig!, pace.tier)))) spare(tier = pace.tier); }
+            this.now = 0; frame();
+          });
+        }
+        t0 = performance.now(); on('go');
         if (still) { const g = !o.lite && sigOf(o.aura, o.move); show(g ? SIGS[g].pose : 0.46, 3); return; }
       } else {
-        slow = slow * 0.72 + (now - last) * 0.28;
-        // 掉帧了：放粗一档，粒子也少撒一点
-        if (++seen > 8 && slow > 25 && this.cq > 0.4 && !this.fixed) { this.cq = Math.max(0.4, this.cq * 0.84); seen = 0; slow = 0; this.keep(this.q, this.cq); }
-        // 还是吃力：换省力的画法。先在旁边调好，调好了再换
-        if (film && this.rank > tier && lab.ready(needsOf(sig!, this.rank))) spare(tier = this.rank, true);
+        // 吃力：换省力的画法。先在旁边调好，调好了再换
+        if (pace.tier > tier && (!film || lab.ready(needsOf(sig!, pace.tier)))) spare(tier = pace.tier, true);
       }
-      last = now;
-      const p = (now - t0) / ms;
-      if (p >= 1) { off = true; lab.givePage(null); this.plan = null; g.transferFromImageBitmap(null); if (slow && slow < 18 && this.cq < 1) { this.cq = Math.min(1, this.cq * 1.06); this.keep(this.q, this.cq); } return on('end'); }
-      if (flying < this.lane) { flying++; show(p, (now - t0) / 1000 + 2); this.after(() => { flying--; }); }
+      const p = Math.max(0, (now - t0) / ms);
+      if (p >= 1) { close(); g.transferFromImageBitmap(null); return on('end'); }
+      if (flying < this.lane) { flying++; const a = performance.now(); show(p, (now - t0) / 1000 + 2); const b = performance.now(); this.after((wait) => { flying--; const end = b + wait; if (!this.fixed) pace.note(end - Math.max(b, freed), b - a); freed = end; }); }
       next(frame);
     };
     frame();
-    return () => { off = true; lab.givePage(null); this.plan = null; };
+    return close;
   }
 }

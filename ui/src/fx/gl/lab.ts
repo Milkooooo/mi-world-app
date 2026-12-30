@@ -138,11 +138,14 @@ export class Lab {
 
   /* ---------- 页面 ---------- */
   private pg: { pic: WebGLTexture; map: WebGLTexture; rub: WebGLTexture } | null = null;
+  /** 拓下来的那一页有多白（0 到 1）；这一帧里纸上的白算多亮 */
+  private paper = 0; wh = 1.7;
   /** 拓下来的那一页；用完了传 null 收掉 */
   givePage(pic: TexImageSource | null, map?: TexImageSource) {
     const { gl } = this;
     if (this.pg) { for (const t of Object.values(this.pg)) gl.deleteTexture(t); this.pg = null; }
     if (!pic || !map) return;
+    { const c = new OffscreenCanvas(9, 16).getContext('2d', { willReadFrequently: true })!; c.imageSmoothingQuality = 'high'; c.drawImage(pic as CanvasImageSource, 0, 0, 9, 16); const d = c.getImageData(0, 0, 9, 16).data; let v = 0; for (let i = 0; i < d.length; i += 4) v += (d[i] * 0.3 + d[i + 1] * 0.5 + d[i + 2] * 0.2) * (d[i + 3] / 255); this.paper = v / (9 * 16 * 255); }
     gl.activeTexture(gl.TEXTURE0); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     const mk = (up: () => void, mip: boolean) => { const t = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, t); up(); if (mip) gl.generateMipmap(gl.TEXTURE_2D); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
     const put = (im: TexImageSource) => () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
@@ -188,11 +191,15 @@ export class Lab {
   puffs(d: Float32Array<ArrayBuffer>) { this.crowd('puff', [4, 4, 4, 4], d, d.length / PUFF_N, 1); }
   solids(d: Float32Array<ArrayBuffer>) { this.crowd('solid', [4, 4, 4, 4, 4, 4], d, d.length / SOLID_N, 1); }
   tufts(d: Float32Array<ArrayBuffer>) { this.crowd('tuft', [4, 4, 4, 4], d, d.length / TUFT_N, 1); }
+  /** 眼下一个屏幕像素画几个点 */
+  fine = 1;
+  /** 本来就软的东西（光晕、影子、云、雾、虚焦）用多大的画布：k 是占整张的几成。画面再高清，它们也只按 1.5 倍的细度算，放大了看不出来，力气省给字和刀口。p 小一点就多跟着细一点 */
+  half(k = 0.5, p = 1) { return k * Math.min(1, (1.5 / this.fine) ** p); }
   /** 装页面颜色的画布：不用存很亮的光，省一半地方 */
   private buf8(name: string, w: number, h: number): Buf { const was = this.hdr; this.hdr = false; const b = this.buf(name, w, h); this.hdr = was; return b; }
 
   /* ---------- 立体兵器 ---------- */
-  private forged = new Map<string, { vao: WebGLVertexArrayObject; n: number; type: number; box: Mesh['box'] } | null>(); private anvil: { w: number; h: number; ms: WebGLFramebuffer; fb: WebGLFramebuffer; tex: WebGLTexture; rb: WebGLRenderbuffer[] } | null = null;
+  private forged = new Map<string, { vao: WebGLVertexArrayObject; n: number; type: number; box: Mesh['box'] } | null>(); private anvil: { w: number; h: number; n: number; ms: WebGLFramebuffer; fb: WebGLFramebuffer; tex: WebGLTexture; rb: WebGLRenderbuffer[] } | null = null;
   /** 打好的兵器：第一次要用的时候才打，打一件十几毫秒 */
   mesh(id: string) {
     let x = this.forged.get(id); if (x !== undefined) return x;
@@ -204,14 +211,14 @@ export class Lab {
   }
   /** 打铁的台子：带远近、抗锯齿的一块画布，只增不减 */
   private table(w: number, h: number) {
-    const { gl } = this, a = this.anvil; if (a && a.w >= w && a.h >= h) return a;
+    const { gl } = this, a = this.anvil; if (a && a.w >= w && a.h >= h && (a.n > 2 || this.fine > 2)) return a;
     const W = Math.ceil(Math.max(w, a?.w || 0) / 128) * 128, H = Math.ceil(Math.max(h, a?.h || 0) / 128) * 128; if (a) { gl.deleteTexture(a.tex); gl.deleteFramebuffer(a.ms); gl.deleteFramebuffer(a.fb); for (const r of a.rb) gl.deleteRenderbuffer(r); }
-    const n = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number), tex = gl.createTexture()!, fb = gl.createFramebuffer()!, ms = gl.createFramebuffer()!, c = gl.createRenderbuffer()!, d = gl.createRenderbuffer()!;
+    /* 画面够细的时候，边上取两个点就很顺了 */ const n = Math.min(this.fine > 2 ? 2 : 4, gl.getParameter(gl.MAX_SAMPLES) as number), tex = gl.createTexture()!, fb = gl.createFramebuffer()!, ms = gl.createFramebuffer()!, c = gl.createRenderbuffer()!, d = gl.createRenderbuffer()!;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, W, H); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.RGBA8, W, H); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, W, H);
     gl.bindFramebuffer(gl.FRAMEBUFFER, ms); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
-    return (this.anvil = { w: W, h: H, ms, fb, tex, rb: [c, d] });
+    return (this.anvil = { w: W, h: H, n, ms, fb, tex, rb: [c, d] });
   }
   /** 画几件立体的东西（它们之间自己分前后），再合进 b。s：一个屏幕像素几个点 */
   steel(sc: Pick<Scene, 'cam' | 'cx' | 'cy' | 'h' | 'R' | 't' | 'A' | 'W' | 'key' | 'edge' | 'amb'>, L: Part[], o: ModelOpt, k: number, s: number, b: Buf, bush?: { sc: Sown; G: Grove; o: GroveOpt & { near: number; z: [number, number]; k: number } }) {
@@ -312,7 +319,7 @@ export class Lab {
     // 影子落在卡面上：把那一丛顺着光推到墙上，看盖住哪一块
     if (o.wall !== undefined && o.near < -50) { const W = o.wall, slide = (c: V3): V3 => { const t = Math.max(0, c[2] - W) / Math.max(0.2, lamp.z[2]); return [c[0] - lamp.z[0] * t, c[1] - lamp.z[1] * t, W]; }, w = seen(corner.map(slide), 0.18 * R); if (w) {
       /* 影子本来就是软的：画面大的时候只按一半的细度算，再放大铺上去，省四分之三 */
-      const half = b.w * b.h > 150000, d = half ? this.buf8('dusk', b.w >> 1, b.h >> 1) : b, f = half ? 0.5 : 1; if (half) this.into(d); else { gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); gl.viewport(0, 0, b.w, b.h); } gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(w[0] * f), Math.floor(w[1] * f), Math.ceil(w[2] * f) + 1, Math.ceil(w[3] * f) + 1);
+      const half = b.w * b.h > 150000, d = half ? this.buf8('dusk', Math.round(b.w * this.half()), Math.round(b.h * this.half())) : b, f = half ? d.w / b.w : 1; if (half) this.into(d); else { gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); gl.viewport(0, 0, b.w, b.h); } gl.enable(gl.SCISSOR_TEST); gl.scissor(Math.floor(w[0] * f), Math.floor(w[1] * f), Math.ceil(w[2] * f) + 1, Math.ceil(w[3] * f) + 1);
       const p = dress(this.prog('wall'), 0); this.bind(p, 'uSa', 5, U.sa); p.f('uPx', (lb[2] + lb[3]) / U.dw).f('uK', (o.dark ?? 0.5) * o.k); if (half) p.v2('uO', ox * d.w / b.w, oy * d.h / b.h).v2('uS', d.w, d.h).f('uR', R * d.w / b.w); this.square();
       if (half) { gl.bindFramebuffer(gl.FRAMEBUFFER, b.fb); gl.viewport(0, 0, b.w, b.h); gl.scissor(...w); const q = this.prog('meld').use(); this.bind(q, 'uH', 1, d.tex); q.v2('uPx', 1 / b.w, 1 / b.h).v2('uMv', 0, 0).v4('uSm', 0, 0, 0, 0).v3('uSw', [0, 0, 0]).f('uHalo', 0).f('uBl', 0).f('uK', 1).v3('cA', sc.A).v3('cW', sc.W); this.square(); }
       gl.disable(gl.SCISSOR_TEST);
@@ -385,12 +392,16 @@ export class Lab {
     this.bind(p, 'uPic', 5, t || this.noise);
     p.f('uPk', t ? back : 0).v4('uPm', m ? m[0] / px : 0, m ? m[1] / px : 0, m ? m[2] : 0, m ? m[3] : 0).v2('uPf', (pic?.foot?.[0] || 0) * px, (pic?.foot?.[1] || 0) * px);
   }
-  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点；see：底下的页面被照亮几成；share：跟小卡片共用一张大画布，不改它的大小。返回画面从画布的哪一行开始 */
+  /** 整屏的大画布用完就还：高清的一套要两百多兆，不能一直占着 */
+  shed() { const { gl } = this, a = this.anvil; for (const [k, b] of this.bufs) if (b.w * b.h > 6e5) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fb); this.bufs.delete(k); } if (a && a.w * a.h > 9e5) { gl.deleteTexture(a.tex); gl.deleteFramebuffer(a.ms); gl.deleteFramebuffer(a.fb); for (const r of a.rb) gl.deleteRenderbuffer(r); this.anvil = null; } }
+  /** 整屏：画到工作台上。scale：一个屏幕像素画几个点；see：底下的页面被照亮几成；share：跟小卡片共用一张大画布，不改它的大小；crisp：最后交出去的那张每个屏幕像素几个点（比 scale 大就描细了再交）。返回画面从画布的哪一行开始 */
   private pastAt = -1e9;
-  cast(s: Scene, scale: number, pic?: PicOn, see = 0, share = false) {
-    const { gl } = this, w = Math.max(8, Math.round(s.w * scale)), h = Math.max(8, Math.round(s.h * scale));
-    if (share) this.sheet(w, h); else if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
-    this.shot = pic; const G = this.page = this.sheetOf(s, w, h), wet = s.wet.length > 0 || s.sea[0] > 0.5, H = this.buf(wet ? 'main2' : 'main', w, h);
+  cast(s: Scene, scale: number, pic?: PicOn, see = 0, share = false, crisp = scale) {
+    // 刚接手和快收场的时候，纸就是手机上那个白；中间收一收，给火光、刀光留出余地。白天的页面收得少些，不然一片灰
+    if (s.paged) this.wh = 4.6 + ((this.paper > 0.5 ? 2.8 : 1.7) - 4.6) * s.mid;
+    const { gl } = this, w = Math.max(8, Math.round(s.w * scale)), h = Math.max(8, Math.round(s.h * scale)), up = crisp > scale * 1.04, OW = up ? Math.round(s.w * crisp) : w, OH = up ? Math.round(s.h * crisp) : h, oz = up ? crisp : scale; this.fine = scale;
+    if (share) this.sheet(OW, OH); else if (this.cv.width !== OW || this.cv.height !== OH) { this.cv.width = OW; this.cv.height = OH; }
+    this.shot = pic; const G = this.page = this.sheetOf(s, OW, OH), wet = s.wet.length > 0 || s.sea[0] > 0.5, H = this.buf(wet ? 'main2' : 'main', w, h);
     if (wet) this.water(s, this.buf('main', w, h), H, scale, true); else this.draw(s, H, scale, true);
     this.page = null;
     const F = pic && this.pics.has(pic.id) && s.post.front < 1 ? this.foreTo(s, H, scale, 'fore') : null;
@@ -400,27 +411,27 @@ export class Lab {
     const L: Buf[] = [];
     let from = H;
     gl.disable(gl.BLEND);
-    for (let i = 0; i < 5; i++) { const b = this.buf('b' + i, Math.max(2, from.w >> 1), Math.max(2, from.h >> 1)); this.into(b, false); const p = this.prog('down').use(); this.bind(p, 'uH', 1, from.tex); p.v2('uPx', 0.5 / from.w * (i ? 2 : 1), 0.5 / from.h * (i ? 2 : 1)).f('uTh', i ? 0 : 0.75); this.square(); L.push(b); from = b; }
+    for (let i = 0; i < 5; i++) { const z = i ? 0.5 : this.half(), b = this.buf('b' + i, Math.max(2, i ? from.w >> 1 : Math.round(from.w * z)), Math.max(2, i ? from.h >> 1 : Math.round(from.h * z))); this.into(b, false); const p = this.prog('down').use(); this.bind(p, 'uH', 1, from.tex); p.v2('uPx', i ? 1 / from.w : 0.25 / z / from.w, i ? 1 / from.h : 0.25 / z / from.h).f('uTh', i ? 0 : /* 页面本来就一片白的时候，白纸不算“光”，不然整屏都在发光，最后一步还会以为炸了，把画面压暗 */ s.paged ? Math.max(0.75, this.wh - 1.4) : 0.75); this.square(); L.push(b); from = b; }
     const Y = this.buf('rays', L[1].w, L[1].h), P = s.post;
     this.into(Y); if (P.rays > 0.01) { const p = this.prog('rays').use(); this.bind(p, 'uH', 1, L[1].tex); p.v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uLen', P.reach); this.square(); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     for (let i = 4; i > 0; i--) { this.into(L[i - 1], false); const p = this.prog('up').use(); this.bind(p, 'uH', 1, L[i].tex); p.v2('uPx', 1 / L[i].w, 1 / L[i].h).f('uK', 0.86); this.square(); }
     gl.disable(gl.BLEND);
-    this.into(null, true, w, h);
+    this.into(null, true, OW, OH);
     const p = this.prog('final').use();
     this.noiseTo(p); this.bind(p, 'uH', 1, H.tex); this.bind(p, 'uB', 2, L[0].tex); this.bind(p, 'uY', 3, Y.tex); this.bind(p, 'uAv', 4, L[4].tex);
-    p.v2('uS', w, h).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see).f('uInk', s.onPaper ? 1 : 0);
+    p.v2('uS', OW, OH).f('uUp', up ? 1 : 0).v2('uC', s.cx / s.w, 1 - s.cy / s.h).f('uCh', P.chroma).f('uHeat', P.heat).f('uBl', P.bloom * 0.4).f('uRa', P.rays).f('uEx', P.light).f('uDim', P.dim).f('uFl', P.flash).f('uT', s.t % 100).f('uGr', 0.018 * P.dim).v3('uTint', P.tint).v3('uFlC', s.W).f('uSee', see).f('uWm', s.tan).f('uInk', s.onPaper ? 1 : 0);
     const Q = s.cut; p.v4('uCa', Q ? Q.x : 0, Q ? 1 - Q.y : 0, Q ? Math.cos(Q.ang) : 1, Q ? Math.sin(Q.ang) : 0).v4('uCb', Q ? Q.gap : 0, Q ? Q.slide : 0, Q ? Q.run : 0, Q ? Q.hot : 0).v3('uSA', s.A).v3('uSB', s.B);
     this.aimTo(p, s); const V = s.lens; p.v4('uLe', 1 / (1 + Math.max(0, V.zoom)), V.roll, V.x, V.y).f('uMb', V.blur);
-    this.picTo(p, pic, scale, 1 - P.front, F);
+    this.picTo(p, pic, oz, 1 - P.front, F);
     this.bind(p, 'uPg', 6, G ? G.tex : this.noise); this.bind(p, 'uMp', 7, G ? this.pg!.map : this.noise); p.v4('uPa', G ? 1 : 0, s.amb, s.lit, s.fake ? 1 : 0);
     for (let i = 0; i < 4; i++) { const k = P.waves[i]; p.v4(`uW[${i}]`, k ? k[0] : 0, k ? k[1] : 0, k ? k[2] : 0, k ? k[3] : 0); }
     this.square();
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); return this.cv.height - h;
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); return this.cv.height - OH;
   }
   /** 一张小卡片：画到工作台的 (x, y) 那一块 */
   cell(s: Scene, scale: number, x: number, y: number, o: { dark: boolean; shade: number; loud: number; hole?: number[]; cut?: boolean; edge?: number; tone?: number[]; pic?: PicOn }) {
-    const { gl } = this, w = Math.max(4, Math.round(s.w * scale)), h = Math.max(4, Math.round(s.h * scale)), H = this.buf('cell', w, h, true); this.shot = o.pic;
+    const { gl } = this, w = Math.max(4, Math.round(s.w * scale)), h = Math.max(4, Math.round(s.h * scale)), H = this.buf('cell', w, h, true); this.shot = o.pic; this.fine = scale;
     if (s.wet.length || s.sea[0] > 0.5) this.water(s, this.buf('dip', w, h), H, scale, false); else this.draw(s, H, scale, false);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, H.tex); gl.generateMipmap(gl.TEXTURE_2D);
     const F = o.pic && this.pics.has(o.pic.id) ? this.foreTo(s, H, scale, 'forec') : null;
@@ -451,7 +462,7 @@ export class Lab {
     const { gl } = this;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     if (half && s.soft.length) {
-      const q = this.buf('soft', Math.max(4, H.w >> 1), Math.max(4, H.h >> 1));
+      const q = this.buf('soft', Math.max(4, Math.round(H.w * this.half())), Math.max(4, Math.round(H.h * this.half())));
       this.into(q); for (const d of s.soft) d(this, scale * (q.w / H.w), q);
       this.into(H); gl.disable(gl.BLEND); const p = this.prog('up').use(); this.bind(p, 'uH', 1, q.tex); p.v2('uPx', 0.75 / q.w, 0.75 / q.h).f('uK', 1); this.square(); gl.enable(gl.BLEND);
     } else { this.into(H); for (const d of s.soft) d(this, scale, H); }

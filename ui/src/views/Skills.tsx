@@ -93,7 +93,7 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
       if (w < 50 || h < 50) return;
       el.replaceChildren(cv);
       let went = false;
-      stop = castOn(cv, [table, id], { w, h, dpr: Math.min(devicePixelRatio || 1, 1.4), aura: asNamed(aura, aura.skills[0]?.name), move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(118, h * 0.3), Math.min(w * 0.33, 134)], pic: litBy(el, d.querySelector<HTMLImageElement>('.poster img'), cardIndex(useMi.getState().archive).cover.get(id) || '', [104, 196]) }, false, (m) => {
+      stop = castOn(cv, [table, id], { w, h, dpr: devicePixelRatio || 1, aura: asNamed(aura, aura.skills[0]?.name), move, seed: ringOf(id + 'in'), lite: true, ms: LITE, at: [w / 2, Math.min(118, h * 0.3), Math.min(w * 0.33, 134)], pic: litBy(el, d.querySelector<HTMLImageElement>('.poster img'), cardIndex(useMi.getState().archive).cover.get(id) || '', [104, 196]) }, false, (m) => {
         if (m === 'go') { went = true; el.dataset.on = ''; setTimeout(() => stop && buzz('tap'), LITE * 0.31); return; }
         end();
         if (!went) return pokePoster(d); // 颜料实在没调好：至少让海报自己亮一下
@@ -113,9 +113,12 @@ export function Entrance({ table, id, turned }: { table: string; id: string; tur
 }
 /** 海报就是放招的地方：点一下放一招，再点放下一招 */
 export function PosterTouch({ table, id }: { table: string; id: string }) {
-  const ult = useCast(table, id), at = useRef<[number, number, number] | null>(null);
+  const ult = useCast(table, id), at = useRef<[number, number, number] | null>(null), el = useRef<HTMLDivElement>(null), fire = useRef(() => undefined as void);
+  useEffect(() => { fire.current = () => ult?.fire(); });
+  // 锁着页面玩的时候，海报点不到：那一排里的「再放一招」替它点
+  useEffect(() => { const d = el.current?.closest('dialog'), go = () => fire.current(); d?.addEventListener('mi-again', go); return () => d?.removeEventListener('mi-again', go); }, [!ult]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ult) return null;
-  return <div className="poster-touch" aria-hidden="true" onPointerDown={(e) => { at.current = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; }} onClick={(e) => { const p = at.current; at.current = null; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 9 && e.timeStamp - p[2] < 600) ult.fire(); }} />;
+  return <div ref={el} className="poster-touch" aria-hidden="true" onPointerDown={(e) => { at.current = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null; }} onClick={(e) => { const p = at.current; at.current = null; if (p && Math.hypot(e.clientX - p[0], e.clientY - p[1]) < 9 && e.timeStamp - p[2] < 600) ult.fire(); }} />;
 }
 
 /* ---------- 整屏放招 ---------- */
@@ -174,7 +177,7 @@ function Cast({ x }: { x: Casting }) {
     let mend: (() => void) | null = null;
     if (slit) el.dataset.slit = '';
     const foot = art ? art.getBoundingClientRect().bottom : 0;
-    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: Math.min(devicePixelRatio || 1, 1.5), aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: x.egg ? EGG : 1, beat, pic: art ? litOnScreen(art, mine, [foot - 70, foot]) : hand ? litAs(hand.img, mine, hand.at) : undefined }, still, (m) => {
+    const stop = castOn(c, [x.table, x.id], { w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1, aura, move: x.move, seed: ringOf(x.id + x.move), ms, combo: x.egg ? EGG : 1, beat, pic: art ? litOnScreen(art, mine, [foot - 70, foot]) : hand ? litAs(hand.img, mine, hand.at) : undefined }, still, (m) => {
       if (m === 'end') return won ? undefined : shut();
       setGo(true); t0 = performance.now(); if (x.egg && sig) hatch(sig, 'big');
       // 起头和收尾都跟底下的真页面叠着淡一下，接得上
@@ -193,7 +196,7 @@ function Cast({ x }: { x: Casting }) {
     const skip = (e: Event) => {
       const t = performance.now(), key = e.type === 'keydown'; if (key && (e as KeyboardEvent).key !== 'Escape') return;
       e.preventDefault(); e.stopPropagation();
-      if (key || !e.isTrusted || (e.target as Element).closest?.('.cast-skip')) { buzz('tick'); shut(); return; }
+      if (key || !e.isTrusted || (e.target as Element).closest?.('.cast-skip')) { buzz('tick'); if (d) d.dataset.skip = ''; shut(); return; }
       if (still) { shut(); hush(); return; } // 关了动效，就是一张画：点一下收走
       if (t - t0 < 200 || t - drew < 350) return; // 松手放招时浏览器补的那一下点击、刚划完抬手的那一下，都不算点
       const { clientX, clientY } = e as MouseEvent; knockOn(clientX, clientY); buzz(knocked.length ? 'tap' : 'tick');

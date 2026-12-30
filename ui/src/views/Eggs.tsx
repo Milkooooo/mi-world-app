@@ -25,6 +25,7 @@ export function Eggs({ table, id }: { table: string; id: string }) {
           <Shell on={on} i={i} />
           <div><b>{on ? e.title : '还没找到'}</b><small>{on ? `「${e.say}」` : `线索：${e.hint}`}</small></div>
           {on && e.slot === 'big' && first && <button type="button" className="egg-again" onClick={() => cast({ table, id, move: first.move, name: first.name, egg: true })}><Icon name="spark" size={13} />再看</button>}
+          {!on && (e.slot === 'one' || e.slot === 'two') && <button type="button" className="egg-again egg-seek" onClick={(q) => { const d = q.currentTarget.closest('dialog')!; setOpen(false); buzz('tap'); d.scrollTo({ top: 0, behavior: 'smooth' }); setTimeout(() => d.dispatchEvent(new Event('mi-play')), 260); }}>去找</button>}
         </li>); })}</ul>}
     </div>
   );

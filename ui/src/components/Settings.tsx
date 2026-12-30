@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { APP_VERSION } from '../data/config';
 import { displayNameOf } from '../data/session';
 import { revisionOf } from '../data/sync';
+import { lastCast, onGpu, setWish, wish } from '../fx/live';
 import { READING_SIZES } from '../lib/theme';
 import { canBuzz, loadBuzz, setBuzz } from '../motion/haptic';
 import { MOTION_LEVELS } from '../motion/level';
@@ -21,6 +22,7 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(loadBuzz);
+  const [fine, setFine] = useState(wish), sharp = lastCast();
   const current = displayNameOf(session?.user);
 
   useEffect(() => { if (open) { setName(current); setNote(''); } }, [open, current]);
@@ -80,6 +82,15 @@ export function Settings({ open, onClose }: { open: boolean; onClose: () => void
         </div>
         <p className="muted small">{motion === 'off' && fxLevel !== 'off' ? '动效关着，特效也跟着歇了；想看就把上面的动效打开。' : { full: '翻开档案先亮一招，停下来不划的时候卡片轮流放小招；点一下档案顶上的海报，就放下一招。', calm: '特效都在，但不会自己放：手指碰到哪张，哪张才动。', off: '卡片都素着，只留按钮和翻页的动效。' }[fxLevel]}{fxLevel !== 'off' && ' 单独一张想换，去它的档案里点「换特效」。'}</p>
       </div>
+      {onGpu() && fxLevel !== 'off' && motion !== 'off' && (
+        <div className="dsec" id="miFine">
+          <h4>放招画质</h4>
+          <div className="seg" role="radiogroup" aria-label="放招画质">
+            {([['hd', '高清'], ['swift', '流畅']] as const).map(([v, t]) => <button key={v} role="radio" aria-checked={fine === v} className={fine === v ? 'on' : ''} onClick={() => { setFine(v); setWish(v); }}>{t}</button>)}
+          </div>
+          <p className="muted small">{fine === 'hd' ? '先保清楚：字和刀口都按手机屏的细度画。真带不动，才一点点放粗。' : '先保顺滑：奔着每秒六十帧去，画面会软一点。'}{sharp && ` 上一招画了 ${Math.round(innerWidth * sharp[0])} × ${Math.round(innerHeight * sharp[0])} 个点，每秒 ${sharp[1]} 帧。`}</p>
+        </div>
+      )}
       {canBuzz() && (
         <div className="dsec" id="miHaptic">
           <h4>震动</h4>

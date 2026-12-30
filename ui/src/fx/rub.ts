@@ -3,6 +3,7 @@
 // 只读不改：真页面一根指头也不碰。画得不全也不要紧，开头和结尾都是淡进淡出地换过来。
 import { topModal } from '../motion/modals';
 import type { Held } from '../motion/unfold';
+import { FINE } from './gl/pace';
 
 export type Box = [x: number, y: number, w: number, h: number, r: number];
 /** 后台那边要用的几何：都是屏幕像素。blocks 最外层的一块块（互不重叠），inner 嵌在里面的小框，lines 一行行字，hero 人物大图（face 是整张图铺在哪儿，有一部分露在外面） */
@@ -223,8 +224,8 @@ export function rub(scale: number): Omit<Rub, 'pic' | 'map'> & { cv: OffscreenCa
   blocks.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
   return { plan: { w: W, h: H, blocks, inner, lines, hero, face, bg, ink: body.color }, cv, rel, els };
 }
-/** 拓好了直接打包成能送去后台的 */
-export function rubbed(scale = 1.4): (Rub & { ms: number }) | null {
+/** 拓好了直接打包成能送去后台的。整屏放招时字全靠这一张，手机屏多密就拓多密，拓粗了招里的字就是糊的 */
+export function rubbed(scale = Math.min(FINE[0], Math.max(1.4, devicePixelRatio || 1))): (Rub & { ms: number }) | null {
   const t0 = performance.now();
   try {
     const r = rub(scale);

@@ -79,6 +79,7 @@ function signature(b: Scene, x: Cast, id: Sig, p: number, o: { lite?: boolean; m
   paintInk(b, x.main, x);
   if (o.lite) { b.k = seg(p, 0, 0.05) * (1 - io(seg(p, 0.86, 1))); b.post.dim = 0.32 * b.k; b.post.bloom = 0.62; b.ahead(() => LITE[id](b, p, x)); return; }
   if (!b.plan) { b.plan = blankPlan(b.w, b.h); b.fake = true; }
+  b.mid = io(clamp(Math.min(p, 1 - p) * b.dur / 0.7));
   if (!side) return roll(b, id, p);
   // 开头结尾和真页面一模一样，换过来看不出来
   b.k = 1 - io(seg(p, 0.93, 0.995)); b.lit = b.k; b.sheet('plain');

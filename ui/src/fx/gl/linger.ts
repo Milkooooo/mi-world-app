@@ -3,6 +3,7 @@ import type { Aura } from '../catalog';
 import type { Rub } from '../rub';
 import type { Arm } from './wield';
 import type { Bench } from './bench';
+import { mid } from './pace';
 import { idleInk, type Cast } from './direct';
 import { RUB_H, RUB_W } from './lab';
 import { World, type Act, type Buzz, type Hot, type Toy } from './stay';
@@ -14,7 +15,7 @@ export type Heard = { k: 'live' } | { k: 'hot'; L: Hot[]; wet: [number, number, 
 export type Poke = { how: 'down' | 'move' | 'up' | 'off'; x: number; y: number; g?: number; at: number };
 
 export class Linger {
-  w = new World(RUB_W, RUB_H); private toy: Toy | null; private off = false; private nap = false; private hold = true; private g; private flying = 0; private last = 0; private timer: ReturnType<typeof setTimeout> | undefined; private live = false; private hots = ''; private hotAt = 0; private ready = false; private born = 0; private slow = 0; private z = 1; private from = 0;
+  w = new World(RUB_W, RUB_H); private toy: Toy | null; private off = false; private nap = false; private hold = true; private g; private flying = 0; private last = 0; private timer: ReturnType<typeof setTimeout> | undefined; private live = false; private hots = ''; private hotAt = 0; private ready = false; private born = 0; private slow: number[] = []; private z = 1; private from = 0;
   constructor(private b: Bench, private cv: OffscreenCanvas, private o: Stay, private x: Cast, private say: (m: Heard) => void) {
     this.g = cv.getContext('2d')!; const { w } = this; w.w = o.w; w.h = o.h; w.day = o.day; w.seed = o.seed; w.opened = o.opened; w.salt(o.seed + performance.now() / 1e7); this.toy = toyFor(x); this.born = performance.now(); this.from = o.seed * 40;
   }
@@ -65,7 +66,7 @@ export class Linger {
     if (w.marked) { lab.giveRub(w.mark as Uint8Array<ArrayBuffer>); w.marked = false; }
     const z = o.dpr * this.z, W = Math.round(o.w * z), H = Math.round(o.h * z), y = lab.cast(s, z, undefined, 0, true); if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; }
     const pic = lab.cv.transferToImageBitmap(); this.g.globalCompositeOperation = 'copy'; this.g.drawImage(pic, 0, y, W, H, 0, 0, W, H); pic.close(); this.flying++;
-    b.after((ms) => { this.flying--; if (b.fixed) return; this.slow = this.slow * 0.8 + Math.min(ms, 1500) * 0.2; if (this.slow > 26 && this.z > 0.62) { this.z = Math.max(0.62, this.z * 0.85); this.slow = 14; } });
+    b.after((ms) => { this.flying--; if (b.fixed) return; /* 一直慢才画粗一点，偶尔顿一下不算 */ this.slow.push(ms); if (this.slow.length < 9) return; const m = mid(this.slow); this.slow.shift(); if (m > 28 && this.z > 0.6) { this.z = Math.max(m > 90 ? 0.4 : 0.6, this.z * 0.86); this.slow = []; } });
     if (!this.live) { this.live = true; this.say({ k: 'live' }); }
   }
 }

@@ -1,6 +1,6 @@
 // 往云端写东西的那几样（提修改 / 撤回、长按拖动排序、参考图），和各种卡片的手感（翻面、鉴赏、转场）。手机尺寸 + 真触摸事件跑一遍。
 // 云端是内存里的假数据，会像真的一样记住写进去的东西；不碰真实账号和档案。
-// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|leaf|pack|fx|big|shelf|space|unfold|gl|sig|egg|stay|kin|ways]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
+// 用法：npm run build && node scripts/edit-smoke.mjs [edit|sort|group|photo|cards|things|touch|cover|leaf|pack|fx|big|shelf|space|unfold|gl|sig|egg|stay|fine|kin|ways]   （不写就一起跑；SHOT_DIR=目录 可以顺便存截图）
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -10,8 +10,8 @@ import { bundleText } from './textzoom.mjs';
 // 几段互不相干，各开一个浏览器；最多四段同时跑，免得抢不到力气反而超时。
 // 要画立体画面的两段（纵览）没有显卡时全靠处理器硬算，很吃力：排在最后，一段一段单独跑
 const PART = process.argv[2];
-const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'egg', 'stay', 'kin'], GPU = ['gl', 'sig', 'egg', 'stay'].includes(PART);
-const NEWER = ['ways', 'touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'kin'].includes(PART); // 这几段共用一套假数据
+const HEAVY = ['big', 'space', 'unfold', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'], GPU = ['gl', 'sig', 'egg', 'stay', 'fine'].includes(PART);
+const NEWER = ['ways', 'touch', 'cover', 'leaf', 'pack', 'fx', 'unfold', 'gl', 'sig', 'egg', 'stay', 'fine', 'kin'].includes(PART); // 这几段共用一套假数据
 if (!PART) {
   const runs = [];
   const run = (part) => new Promise((ok) => {
@@ -23,7 +23,7 @@ if (!PART) {
   });
   const all = (parts, n) => Promise.all(Array.from({ length: n }, async () => { while (parts.length) runs.push(await run(parts.shift())); }));
   // 打包机上拆成三台同时跑（SHARD=light / gpu / deck），本机不写就全跑
-  const LIGHT = ['ways', 'shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
+  const LIGHT = ['ways', 'shelf', 'cards', 'things', 'cover', 'leaf', 'pack', 'fx', 'touch', 'edit', 'photo', 'sort', 'group'], SHARDS = { light: [LIGHT, []], gpu: [[], ['gl', 'sig', 'egg', 'stay', 'fine']], deck: [[], ['big', 'space', 'unfold', 'kin']] };
   if (process.env.SHARD && !SHARDS[process.env.SHARD]) throw new Error('没有这一组：' + process.env.SHARD);
   const [L, H] = SHARDS[process.env.SHARD] || [LIGHT, [...HEAVY]];
   await all([...L], 4);
@@ -86,6 +86,7 @@ if (PART === 'fx' || GPU) { // 有本事的几个人：有星座的、会元素�
     const [role_label, abilities, 专属武器] = { water: ['水系术士', '操控水流。', '三叉戟'], grass: ['草系术士', '操控植物藤蔓。', '镰刀'], metal: ['金系术士', '操控金属。', '合金爪'], ice: ['冰系术士', '操控冰霜。', '飞刀·苦无'], bolt: ['雷系术士', '操控雷电。', '长鞭'], light: ['光系术士', '操控光。', '光锏'], fire: ['火系术士', '操控火焰。', '双枪'], earth: ['土系术士', '操控大地。', '锁链刀盘'], wind: ['风系术士', '操控风。', '长弓'], void: ['暗系术士', '操控黑暗，切割空间，打开虫洞。', '黑色长剑'] }[process.env.STAY || 'water'];
     Object.assign(DB.characters[3], { role_label, abilities, personality_core: '安静，不爱说话，可是谁有事都会先去找 TA。', appearance: '灰眼睛，个子很高，总穿同一件深色外套。', base_profile: '在灯塔值夜的人，左手有一道旧伤，说话很轻。喜欢把旧信按潮汐排好，从不解释为什么。', hard_rules: '不能离开灯塔太久。', profile_facets: { 专属武器, 小档案: { 口头禅: '再等一下', 喜欢: '旧信、潮汐表、热汤', 讨厌: '断电' } } });
   }
+  if (PART === 'fine') { const [, role_label, abilities, 专属武器] = WAYS.find((w) => w[0] === (process.env.WAY || 'bolt')); Object.assign(DB.characters[0], { role_label, abilities, profile_facets: { ...DB.characters[0].profile_facets, 专属武器 } }); } // 有封面的人放专属大招：WAY=元素 可以换一个人看
   Object.assign(DB.characters[1], { role_label: '金系元素使／黑客', abilities: '金元素：操控金属。擅长电脑技术、破解密码。' });
   DB.relationship_stage_history = ['初识', '第一次争吵', '和解', '心动', '告白'].map((stage_name, i) => ({ id: 'h' + i, relationship_id: 'r1', story_order: i + 1, stage_name, stage_detail: '这一步的经过 ' + (i + 1), emotional_change: '心情 ' + (i + 1), active: i === 2 }));
 }
@@ -155,7 +156,7 @@ function rpc(r, name, b) {
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
 const GL = HEAVY.includes(PART), PATIENCE = GL ? 4 : 2; // 打包机慢：多等一会儿，条件一满足就往下走，不耽误快的机器
 const browser = await chromium.launch({ args: GL ? ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] : [] }); // 纵览要用显卡，没有显卡就让浏览器自己算
-const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOT ? 2 : 1, isMobile: true, hasTouch: true, locale: 'zh-CN' });
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: Number(process.env.DPR) || (SHOT || PART === 'fine' ? 2 : 1), isMobile: true, hasTouch: true, locale: 'zh-CN' });
 await ctx.route('**/*', async (r) => {
   const req = r.request(), u = new URL(req.url()), method = req.method();
   if (u.hostname === 'app.local') {
@@ -1858,7 +1859,21 @@ check('正玩着的这几秒：按久了不会选中字', (await page.evaluate((
 const y1 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
 await touch('touchStart', 210, 660); await settle(320); for (let i = 1; i <= 9; i++) { await touch('touchMove', 210, 660 - i * 26); await settle(20); } await touch('touchEnd'); await settle(200);
 check('先按住再竖着拖：也是在玩，页面不跟着滚', Math.abs((await page.evaluate(() => document.querySelector('dialog.record').scrollTop)) - y1) < 3 && (await dialogs()) === 1);
-check('歇一会儿就又能选字、能滚了', await until(() => !document.querySelector('dialog.record.toying'), null, 12000) && (await sel()) !== 'none', await sel());
+/* 玩起来就锁：手指只管玩，底下的按钮点不着，页面划不走、拽不下来 */
+const locked = () => page.evaluate(() => document.querySelector('dialog.record')?.dataset.lock !== undefined), where = () => page.evaluate(() => { const d = document.querySelector('dialog.record'); return [d.scrollTop, d.getBoundingClientRect().top, new DOMMatrix(getComputedStyle(d).transform).e].map(Math.round).join(); });
+const swipe = async (x0, y0, dx, dy) => { await touch('touchStart', x0, y0); for (let i = 1; i <= 9; i++) { await touch('touchMove', x0 + (dx * i) / 9, y0 + (dy * i) / 9); await settle(12); } await touch('touchEnd'); await settle(260); };
+check('抓着玩过以后，页面自己锁上了', (await locked()) && (await until(() => { const r = document.querySelector('.play-bar').getBoundingClientRect(), b = document.querySelector('.play-done').getBoundingClientRect(); return r.height > 40 && r.height < 70 && b.height >= 44 && b.bottom < innerHeight && b.right <= innerWidth && getComputedStyle(document.querySelector('.play-bar')).opacity === '1'; }, null, 2000)));
+await page.evaluate(() => { window.__hit = []; document.addEventListener('click', (e) => { if (!e.target.closest('.play')) window.__hit.push(e.target.className || e.target.tagName); }, true); }); const spot0 = await where();
+for (const q of ['.skill-swap', '.close', '.poster img']) { const c = await page.evaluate((q) => { const r = document.querySelector('dialog.record ' + q)?.getBoundingClientRect(); return r && r.width ? [r.left + r.width / 2, r.top + Math.min(r.height / 2, 140)] : null; }, q); if (c) { await page.touchscreen.tap(c[0], c[1]); await settle(160); } }
+check('锁着的时候：点在按钮、叉叉、封面上都没事', (await page.evaluate(() => window.__hit.length)) === 0 && (await dialogs()) === 1 && (await locked()), JSON.stringify(await page.evaluate(() => window.__hit)));
+await swipe(350, 520, -300, 8); await swipe(60, 560, 300, 6); check('锁着的时候：横着使劲甩，不翻页', (await name()) === was && (await where()) === spot0, await where());
+await swipe(210, 260, 6, 420); await swipe(210, 720, 4, -420); check('锁着的时候：往下拽关不掉，往上甩也不滚', (await dialogs()) === 1 && (await where()) === spot0, await where()); await shot('m22-3b-lock-' + who);
+await back(); check('返回键先解锁，档案还开着', !(await locked()) && (await dialogs()) === 1 && !(await page.evaluate(() => document.querySelector('dialog.record').matches('.closing, .folding'))));
+check('歇一会儿就又能选字、能滚了', await until(() => !document.querySelector('dialog.record.toying') && document.querySelector('dialog.record').dataset.lock === undefined, null, 20000) && (await sel()) !== 'none', await sel());
+const chip = await page.evaluate(() => { const c = document.querySelector('.play-chip').getBoundingClientRect(); return { w: c.width, h: c.height, over: [...document.querySelectorAll('dialog.record button, dialog.record summary')].filter((b) => { if (b.closest('.play')) return false; const r = b.getBoundingClientRect(); return r.width && r.top < c.bottom - 4 && r.bottom > c.top + 4 && r.left < c.right - 4 && r.right > c.left + 4 && r.width < 120; }).map((b) => b.textContent.slice(0, 10)) }; });
+check('平时角上留一颗「玩一会儿」，够大好按', chip.h >= 44 && chip.w >= 44, JSON.stringify(chip)); await shot('m22-3c-chip-' + who);
+await page.evaluate(() => { const c = document.querySelector('.play-chip').getBoundingClientRect(); window.__c = [c.left + 22, c.top + 22]; }); await page.touchscreen.tap(...(await page.evaluate(() => window.__c))); check('点一下它就锁上', await until(() => document.querySelector('dialog.record').dataset.lock !== undefined, null, 1500));
+await page.evaluate(() => { const c = document.querySelector('.play-done').getBoundingClientRect(); window.__c = [c.left + c.width / 2, c.top + c.height / 2]; }); await page.touchscreen.tap(...(await page.evaluate(() => window.__c))); check('点「玩好了」就解开', await until(() => document.querySelector('dialog.record').dataset.lock === undefined && getComputedStyle(document.querySelector('.play-veil')).display === 'none', null, 1500)); await settle(300);
 const y0 = await page.evaluate(() => document.querySelector('dialog.record').scrollTop);
 // 直接一划：前几下得紧跟着按下去发。一下下等回音的话，机器一挤就成了“按住半秒再划”，那本来就算在玩
 await Promise.all([touch('touchStart', 200, 640), touch('touchMove', 200, 618), touch('touchMove', 200, 596)]); for (let i = 3; i <= 10; i++) { await touch('touchMove', 200, 640 - i * 22); await settle(16); } await touch('touchEnd');
@@ -1879,6 +1894,39 @@ await calm(); await settle(500); await back(); check('档案收起来，这一�
 await calm();
 };
 
+/* ---------- 画质：放招时封面不能黑掉，字和框按手机屏的细度画 ---------- */
+PARTS.fine = async () => {
+await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); localStorage.setItem('mi_fx_q', '[0.45,0.4]'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
+await page.click('.bottom .nav[data-go="peoplePage"]'); await page.selectOption('#peoplePage select', 'p1');
+check('走的是显卡那套', await until(() => document.documentElement.dataset.miFx === 'gl', null, 15000));
+await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .poster img');
+await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await settle(600);
+/** 封面那一块有多亮、中间那张脸有多亮 */
+const bright = async () => { const b = await page.evaluate(() => { const r = document.querySelector('dialog.record .poster').getBoundingClientRect(); return { x: r.x, y: Math.max(0, r.y), width: r.width, height: Math.min(r.height, 320) }; }); const png = (await page.screenshot({ clip: b })).toString('base64'); return page.evaluate(async (d) => { const im = new Image(); im.src = 'data:image/png;base64,' + d; await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 40; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0, 40, 40); const p = g.getImageData(0, 0, 40, 40).data; let s = 0, f = 0, n = 0; for (let i = 0; i < p.length; i += 4) { const v = p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11, x = (i / 4) % 40, y = (i / 160) | 0; s += v; if (x > 18 && x < 27 && y > 8 && y < 18) { f += v; n++; } } return [s / 1600, f / n]; }, png); };
+const calmly = await bright(), seen = []; await shot('fine-0-page');
+const nth = await page.evaluate(() => [...document.querySelectorAll('dialog.record .skill')].findIndex((e) => /·/.test(e.textContent)));
+await page.click(`dialog.record .skill >> nth=${Math.max(0, nth)}`);
+check('放的是专属大招', await until(() => document.querySelector('.cast-all.go')?.dataset.sig, null, 40000), (await texts('dialog.record .skill')).join());
+for (let i = 1; await page.evaluate(() => !!document.querySelector('.cast-all.go')) && i < 14; i++) { seen.push(await bright()); await shot('fine-' + i); await settle(SHOT ? 200 : 60); }
+check('放招时封面还在，不会被压成一片黑', seen.length > 1 && !seen.some(([all, face]) => all > calmly[0] * 0.3 && face < 5), JSON.stringify([calmly, ...seen].map((v) => v.map(Math.round))));
+await until(() => !document.querySelector('.cast-all'), null, 30000); await calm();
+await until(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last, null, 12000); /* 没有显卡的机器一帧要画好几秒，台前收场了，后台那帧还没画完，记录会晚到一步 */ const last = await page.evaluate(() => JSON.parse(localStorage.getItem('mi_fx_hd') || 'null')?.last), dpr = await page.evaluate(() => devicePixelRatio);
+check('按手机屏的细度画，不是糊的', last && last[0] >= Math.min(2.5, dpr) - 0.01, JSON.stringify([last, dpr]));
+/* 大招一放完，满页都是能玩的：先锁上。自己点了「跳过」的是有正事，不锁 */
+check('大招看完，页面自己锁上让人放心玩', await until(() => document.querySelector('dialog.record')?.dataset.lock !== undefined, null, 9000)); await settle(500); await shot('fine-90-lock');
+await page.evaluate(() => document.querySelector('.play-again').click()); check('「再放一招」真的再放', await until(() => document.querySelector('.cast-all.go'), null, 40000));
+await settle(300); await page.evaluate(() => { const r = document.querySelector('.cast-skip').getBoundingClientRect(); window.__c = [r.left + r.width / 2, r.top + r.height / 2]; }); await page.touchscreen.tap(...(await page.evaluate(() => window.__c))); await until(() => !document.querySelector('.cast-all'), null, 30000); await settle(1200);
+check('点了「跳过」的，不锁', await page.evaluate(() => document.querySelector('dialog.record')?.dataset.lock === undefined));
+// 彩蛋册里的「去找」：合上册子，页面锁好，直接能找
+await until(() => { const e = document.querySelector('dialog.record .entrance'); return !e || (!e.hasAttribute('data-on') && !e.firstChild); }, null, 20000); await page.click('dialog.record .eggs-row'); await until(() => document.querySelector('.egg-seek')); await settle(400); await shot('fine-91-eggs');
+check('彩蛋册里点「去找」：册子合上，页面锁好', await page.evaluate(() => { const b = document.querySelector('.egg-seek'); b?.click(); return !!b; }) && await until(() => document.querySelector('dialog.record')?.dataset.lock !== undefined && !document.querySelector('.egg-seek'), null, 6000));
+await page.evaluate(() => document.querySelector('.play-done')?.click()); await until(() => document.querySelector('dialog.record')?.dataset.lock === undefined, null, 3000); await back(); await until(() => !document.querySelector('dialog[open]'), null, 6000); await settle(300);
+await page.click('.top [aria-label*="设置"]'); await page.waitForSelector('#miFine'); await page.evaluate(() => document.querySelector('#miFine').scrollIntoView({ block: 'center' })); await settle(300); await shot('fine-92-settings');
+check('设置里写着上一招画得多细、每秒几帧', /上一招画了 \d+ × \d+ 个点，每秒 \d+ 帧/.test((await texts('#miFine p'))[0]), (await texts('#miFine')).join());
+check('这一栏没有字冲出去', await page.evaluate(() => [...document.querySelectorAll('#miFine, #miFine *')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline')));
+await page.click('#miFine button >> nth=1'); check('改成「流畅」记得住', (await page.evaluate(() => document.querySelector('#miFine .on')?.textContent)) === '流畅' && /流畅|swift/.test(await page.evaluate(() => JSON.stringify(localStorage)))); await page.click('#miFine button >> nth=0'); await back();
+check('老版本越记越糊的那条记录清掉了', await page.reload().then(() => page.waitForSelector('.bottom .nav')).then(() => until(() => localStorage.getItem('mi_fx_q') === null, null, 9000)));
+};
 /* ---------- 各人的脾气：按、展开、往下读、翻到头还往外拽、翻页、关上 ---------- */
 PARTS.ways = async () => {
 await page.evaluate(() => { localStorage.setItem('mi_turn_tip', '9'); }); if (process.env.NIGHT) await page.evaluate(() => { document.documentElement.dataset.miTheme = 'night'; });
@@ -1926,5 +1974,5 @@ check('页面没有报错', errors.length === 0, errors.slice(0, 4).join(' | '))
 await browser.close();
 for (const [s, n, x] of results) console.log(s === 'PASS' ? '  ✓' : '  ✗', n, x ? '→ ' + x : '');
 const bad = results.filter((r) => r[0] === 'FAIL').length;
-console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', ways: '各人的手感', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
+console.log(`\n${{ gl: '显卡特效', sig: '专属大招', egg: '彩蛋和改招名', stay: '余韵', fine: '画质', edit: '提修改', sort: '排顺序', group: '分段和多选', photo: '参考图', cards: '人物卡牌', things: '各种卡片', touch: '小反馈', cover: '换封面', kin: '联动卡共用图', ways: '各人的手感', big: '系统字号调大', shelf: '时间线和资料柜', space: '纵览模式', leaf: '档案翻页', pack: '扩展包', fx: '招牌特效', unfold: '翻开和合上' }[PART]}：${results.length - bad}/${results.length} 通过\n`);
 process.exit(bad ? 1 : 0);

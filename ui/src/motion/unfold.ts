@@ -228,11 +228,13 @@ const learn = (n: number) => { try { localStorage.setItem(TIP, String(n)); } cat
 let nudge: (() => void) | null = null;
 
 type Turner = { near: (dir: Side) => Page | null; turn: (dir: Side, from: number) => void; /** 定下来是横着划了：别再把面板往下拽 */ calm: () => void };
-const EDGE = 64;
+const EDGE = 64, FAR = 116;
 /** 档案面板上横着划：整页跟着手指掀起来，过了线松手就翻过去 */
 export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
   let s: { id: number; x: number; y: number; dir: Side; on: boolean; k: number; px: number; pt: number; v: number; lit: boolean } | null = null;
   let lift: Animation | null = null, hint: HTMLDivElement | null = null;
+  /** 页面上还留着能玩的东西：翻页要划得更狠才算，免得玩着玩着把这一页划走了 */
+  const edge = () => (d.querySelector('.stay.up:not(.away)') ? FAR : EDGE);
   const slides = (t: Element | null) => { for (let e = t; e && e !== d; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(e).overflowX)) return true; return false; };
   const down = (e: PointerEvent) => {
     const t = e.target as HTMLElement;
@@ -248,7 +250,7 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     s = null; delete d.dataset.paging;
     if (!me.on) return;
     d.style.userSelect = '';
-    const page = o().near(me.dir), go = e.type === 'pointerup' && page && (me.lit || (Math.abs(me.v) > 0.55 && Math.sign(me.v) === -me.dir && me.k > 24)), a = tilt(me.k, !!page);
+    const page = o().near(me.dir), go = e.type === 'pointerup' && page && (me.lit || (Math.abs(me.v) > 0.55 && Math.sign(me.v) === -me.dir && me.k > (edge() > EDGE ? 64 : 24))), a = tilt(me.k, !!page);
     lift?.cancel(); lift = null; d.style.transformOrigin = '';
     if (hint) { const h = hint; hint = null; h.classList.add('bye'); setTimeout(() => h.remove(), 220); }
     addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => removeEventListener('click', stop, true), 60);
@@ -283,9 +285,9 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     s.v = s.v * 0.6 + ((e.clientX - s.px) / dt) * 0.4; s.px = e.clientX; s.pt = e.timeStamp;
     s.k = Math.max(0, (s.x - e.clientX) * s.dir);
     if (lift) lift.currentTime = tilt(s.k, !!page) * 20;
-    const lit = !!page && s.k > EDGE;
+    const lit = !!page && s.k > edge();
     if (lit !== s.lit) { s.lit = lit; buzz('tick'); hint?.classList.toggle('lit', lit); }
-    hint?.style.setProperty('--k', String(Math.min(1, s.k / EDGE).toFixed(3)));
+    hint?.style.setProperty('--k', String(Math.min(1, s.k / edge()).toFixed(3)));
   };
   d.addEventListener('pointerdown', down);
   const evs = [['pointermove', move], ['pointerup', drop], ['pointercancel', drop]] as const;
