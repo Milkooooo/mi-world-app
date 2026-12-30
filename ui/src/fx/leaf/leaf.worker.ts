@@ -28,18 +28,24 @@ const post = (m: Hear) => (self as unknown as Worker).postMessage(m), now = () =
 /** 上一页还没走完，手指又掀起了下一页：让它在上面赶紧走完，不用一下子没了 */
 let ghost: Play | null = null;
 let press: Press | null = null, top = 1, lv = 0, run: Play | null = null, spin = 0, last = 0;
-type Play = { n: number; id: string; how: 'hold' | 'back' | 'go' | 'shut'; dir: Side; real: boolean; slow: boolean; x: number; want: number; y: number; wy: number; v: number; lit: number; on: boolean; t: number; r: Run | null; m: Move | null; bare: number; baring: boolean; drawn: number; sum: number; cnt: number; gap: number };
+type Play = { n: number; id: string; how: 'hold' | 'back' | 'go' | 'shut'; dir: Side; real: boolean; slow: boolean; x: number; want: number; y: number; wy: number; v: number; lit: number; on: boolean; t: number; r: Run | null; m: Move | null; bare: number; baring: boolean; drawn: number; sum: number; cnt: number; gap: number; /** 最近几帧各用了几毫秒 */ raws: number[] };
 
 const scale = () => Math.min(top, LEVELS[lv]);
+/** 画粗 k 档；比屏幕还细的那几档本来就等于没差，不算数 */
+function coarser(k: number) { const was = lv, end = LEVELS.length - 1; while (lv < end && LEVELS[lv + 1] >= top) lv++; lv = Math.min(end, lv + k); if (lv !== was) post({ k: 'lv', lv }); }
+const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1] || 0;
+/** 正演着就明显跟不上（一秒画不到三十帧）：当场画粗一点，别等下一回。看中间那个数，偶尔顿一下不算。
+ * 正换人的那一小会儿不动：换画布大小要等页面那边点头，它正忙着，画面会跟着停 */
+function pace(p: Play, g: Press) { const a = p.raws; if (p.how === 'go' && !p.baring) return void (p.raws = []); if (a.length < 3 || (a.length < 8 && a.reduce((x, y) => x + y, 0) < 400)) return; const ms = mid(a); p.raws = []; if (ms > 34 && lv < LEVELS.length - 1) { coarser(ms > 100 ? 3 : ms > 55 ? 2 : 1); g.size(g.s!.w, g.s!.h, scale()); } }
 const poseAt = (p: Play, x = p.x): Pose => { const [, , w, h] = press!.s!.R, q = liftBy(Math.max(0, x), p.dir, p.y, w, h, p.real); return { n: q.n, F: q.F, r: q.r, v: 0, at: [p.dir > 0 ? w / 2 - 34 : 34 - w / 2, p.y] }; };
 function frame() {
   const p = run, g = press; spin = 0; if (!p || !g) return; if (g.lost) return gone();
-  const at = now(), raw = at - last, dt = Math.min(0.05, Math.max(0.001, raw / 1000)); last = at;
-  if (p.drawn > 1) { p.gap = Math.max(p.gap, raw); if (raw < 400) { p.sum += raw; p.cnt++; } }
+  const at = now(), raw = at - last, step = Math.max(0.001, raw / 1000), dt = Math.min(0.05, step); last = at;
+  if (p.drawn > 1) { p.gap = Math.max(p.gap, raw); p.sum += raw; p.cnt++; p.raws.push(raw); pace(p, g); }
   if (p.how === 'hold') { const k = 1 - Math.exp(-dt / (p.slow ? 0.17 : 0.024)); p.x += (p.want - p.x) * k; p.y += (p.wy - p.y) * (1 - Math.exp(-dt / 0.09)); p.lit += ((p.on ? 1 : 0) - p.lit) * (1 - Math.exp(-dt / 0.06)); }
   if (p.how === 'back') { const w = 19; p.v += (-w * w * p.x - 2 * w * p.v) * dt; p.x += p.v * dt; p.lit *= Math.exp(-dt / 0.05); if (p.x < 0.6 && Math.abs(p.v) < 40) return done(p); }
   if (p.how === 'hold' || p.how === 'back') { const q = poseAt(p); g.lift(q, p.dir, p.lit); }
-  else { if (p.drawn) p.t += dt; if (p.baring) p.bare = Math.min(1, p.bare + dt / 0.18); if (p.t >= p.m!.T && (p.bare >= 1 || p.how === 'shut' || p.t > p.m!.T + 2)) return done(p); g.play(p.m!, p.r!, Math.min(p.t, p.m!.T), p.how === 'shut' ? 0 : p.dir, p.bare); }
+  else { if (p.drawn) p.t += Math.min(0.1, step); if (p.baring) p.bare = Math.min(1, p.bare + dt / 0.18); if (p.t >= p.m!.T && (p.bare >= 1 || p.how === 'shut' || p.t > p.m!.T + 2)) return done(p); g.play(p.m!, p.r!, Math.min(p.t, p.m!.T), p.how === 'shut' ? 0 : p.dir, p.bare); }
   if (ghost) { const q = ghost; q.t += dt * 1.7; if (q.t < q.m!.T && g.use(q.id)) g.play(q.m!, q.r!, q.t, q.dir, 1, true); else ghost = null; g.use(p.id); }
   if (++p.drawn === 2) post({ k: 'shown', n: p.n });
   go();
@@ -51,13 +57,13 @@ function gone() { run = ghost = null; post({ k: 'gone' }); }
 let later: Extract<Say, { k: 'under' | 'drop' }>[] = [];
 const seat = (m: (typeof later)[number]) => { if (m.k === 'drop') return press!.drop(m.id); press!.under(m.side, m.pic, m.id); m.pic?.close(); };
 const settle = () => { for (const m of later.splice(0)) seat(m); };
-function done(p: Play) { press!.wipe(); run = ghost = null; settle(); const ms = p.cnt ? p.sum / p.cnt : 0; /* 跟不上：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && lv < LEVELS.length - 1 && LEVELS[lv + 1] >= 0.7) { while (LEVELS[lv] >= top && lv < LEVELS.length - 2) lv++; lv++; post({ k: 'lv', lv }); } tell(p, ms); }
+function done(p: Play) { press!.wipe(); run = ghost = null; settle(); const ms = p.cnt ? p.sum / p.cnt : 0; /* 差一口气（掉帧但不严重）：下回画粗一档 */ if (p.cnt > 10 && ms > 21 && ms <= 34) coarser(1); tell(p, ms); }
 /** 报一声：演完了，平均一帧几毫秒，最久停了多久 */
 function tell(p: Play, ms = p.cnt ? p.sum / p.cnt : 0) { post({ k: 'over', n: p.n, ms, gap: Math.round(p.gap), frames: p.drawn }); }
 function start(p: Partial<Play> & Pick<Play, 'n' | 'how' | 'dir'>, id: string): Play | null {
   const g = press; if (!g) return null; if (g.lost) { gone(); return null; } if (!g.use(id)) return null;
   if (run?.how === 'go' && run.baring && run.id !== id) ghost = run; settle(); top = Math.max(0.5, g.s!.top); g.size(g.s!.w, g.s!.h, scale());
-  run = { id, real: true, slow: false, x: 0, want: 0, y: 0, wy: 0, v: 0, lit: 0, on: false, t: 0, r: null, m: null, bare: 0, baring: false, drawn: 0, sum: 0, cnt: 0, gap: 0, ...p }; last = now(); go(); return run;
+  run = { id, real: true, slow: false, x: 0, want: 0, y: 0, wy: 0, v: 0, lit: 0, on: false, t: 0, r: null, m: null, bare: 0, baring: false, drawn: 0, sum: 0, cnt: 0, gap: 0, raws: [], ...p }; last = now(); go(); return run;
 }
 self.onmessage = ({ data: m }: MessageEvent<Say>) => {
   if (m.k === 'cv') { lv = m.lv; try { press = new Press(m.cv); if (!m.force && !press.real) press = null; } catch { press = null; } if (!press) return post({ k: 'up', ok: false }); const warm = () => { if (press!.warm()) setTimeout(warm, 40); else post({ k: 'up', ok: !press!.lost }); }; return void setTimeout(warm, 0); }

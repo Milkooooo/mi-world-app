@@ -233,7 +233,7 @@ type Turner = { near: (dir: Side) => Page | null; turn: (dir: Side, from: number
 const EDGE = 64, FAR = 116;
 /** 档案面板上横着划：整页跟着手指掀起来，过了线松手就翻过去 */
 export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
-  let s: { id: number; x: number; y: number; dir: Side; on: boolean; k: number; px: number; pt: number; v: number; lit: boolean } | null = null;
+  let s: { id: number; x: number; y: number; dir: Side; on: boolean; k: number; px: number; pt: number; v: number; lit: boolean; /** 划起来的时候上一页还没翻完 */ wait?: boolean } | null = null;
   let lift: Animation | null = null, held: Grip | null = null, hint: HTMLDivElement | null = null;
   /** 页面上还留着能玩的东西：翻页要划得更狠才算，免得玩着玩着把这一页划走了 */
   const edge = () => (d.querySelector('.stay.up:not(.away)') ? FAR : EDGE);
@@ -252,7 +252,7 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     const me = s, g = held;
     s = held = null; delete d.dataset.paging; d.style.willChange = '';
     if (!me.on) { // 上一下还没翻完就又划了一下：记着，等新的一页露面接着翻
-      const dx = e.clientX - me.x; if (turning() && e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - me.y) * 1.6) { const dir: Side = dx < 0 ? 1 : -1; afterLand(() => { if (o().near(dir)) o().turn(dir, 0); }); }
+      const dx = e.clientX - me.x; if ((turning() || me.wait) && e.type === 'pointerup' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - me.y) * 1.6) { const dir: Side = dx < 0 ? 1 : -1; afterLand(() => { if (o().near(dir)) o().turn(dir, 0); }); }
       return;
     }
     d.style.userSelect = '';
@@ -274,10 +274,10 @@ export function pageable(d: HTMLDialogElement, o: () => Turner): () => void {
     if (!s.on) {
       if (Math.hypot(dx, dy) < 12) return;
       if (Math.abs(dx) < Math.abs(dy) * 1.6) { s = null; d.style.willChange = ''; return; } // 竖着：是在翻看，或者要把面板拽下去
-      if (turning()) return; // 上一下还没翻完：先等等，露面了就从手指这会儿的位置掀起
+      if (turning()) { s.wait = true; return; } // 上一下还没翻完：先等等，露面了就掀起来追上手指
       if (d.dataset.play !== undefined) { s = null; d.style.willChange = ''; return; } // 手指底下有能玩的东西（擦水珠、拨藤蔓）：这一下不是翻页
       d.dataset.paging = '';
-      s.on = true; s.dir = dx < 0 ? 1 : -1; s.x = e.clientX; s.px = e.clientX;
+      s.on = true; s.dir = dx < 0 ? 1 : -1; if (!s.wait) s.x = e.clientX; /* 等着的那会儿划过的路也算数 */ s.px = e.clientX;
       o().calm();
       learn(9);
       getSelection()?.removeAllRanges(); // 用鼠标划的时候，别把字选蓝了

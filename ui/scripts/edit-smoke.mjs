@@ -1997,6 +1997,8 @@ await flick(-150, { up: false }); await settle(120);
 const held = await page.evaluate(() => { const d = document.querySelector('dialog.record'), l = document.querySelector('.leaf:popover-open'), h = document.querySelector('.turn-hint.next.lit'); return { how: l?.dataset.how, still: getComputedStyle(d).transform, hint: h?.textContent, order: !!l && !!h && !!(l.compareDocumentPosition(h) & 4) }; });
 check('往左划：纸跟着手指弯起来，底下的面板一动不动', held.how === 'hold' && held.still === 'none', JSON.stringify(held));
 check('旁边写着下一份是谁，没被纸盖住', /角色04/.test(held.hint || '') && held.order, JSON.stringify(held));
+// 掀着等一会儿：让它自己挑好这台机器带得动的粗细（换粗细的那一下不算数）
+await page.evaluate(async () => { let was = localStorage.getItem('mi_leaf_lv'), at = performance.now(); const t0 = at; while (performance.now() - at < 900 && performance.now() - t0 < 9000) { await new Promise((f) => setTimeout(f, 60)); const v = localStorage.getItem('mi_leaf_lv'); if (v !== was) { was = v; at = performance.now(); } } });
 // 松手的同时，让页面这边整整卡死六百毫秒：纸照样一帧接一帧地走
 await page.evaluate(() => { addEventListener('pointerup', () => { const t = performance.now(); while (performance.now() - t < 600); }, { once: true }); });
 await touch('touchEnd'); const went = await turned(n0);

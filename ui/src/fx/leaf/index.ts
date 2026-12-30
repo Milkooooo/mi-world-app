@@ -171,7 +171,7 @@ async function land(j: Job, mat: Mat, commit: () => void) {
   markBusy(1300); recap(j, 5000); buzz('tap'); if (THUD[mat]) setTimeout(() => buzz('thud'), THUD[mat]);
   await seen(j, 260); const { d } = j; d.dataset.enter = 'still'; flushSync(commit); d.scrollTop = 0;
   const pics = [...d.querySelectorAll<HTMLImageElement>('.poster img, .rhead img')].map((i) => i.decode().catch(() => undefined)); await Promise.race([Promise.all(pics), new Promise((go) => setTimeout(go, 220))]); await frames(2);
-  if (job !== j) return; j.landed = true; say({ k: 'bare' }); if (j.then) j.then(); else keepers.get(d)?.soon(130);
+  if (job !== j) { /* 半路被叫停了：排着队的那一下还是要翻 */ if (j.then && keepers.has(d) && d.open) j.then(); return; } j.landed = true; say({ k: 'bare' }); if (j.then) j.then(); else keepers.get(d)?.soon(130);
 }
 /** 关上：这一页照 TA 的脾气走，底下的列表马上就能摸到。wait 好了就可以真的关掉面板 */
 export function shut(d: HTMLDialogElement): { ms: number; end: () => void; wait: Promise<void> } | null {
