@@ -217,6 +217,8 @@ dialog.closing { animation: mi-dialog-out .19s ease-in forwards; pointer-events:
 @keyframes mi-dialog-out { to { opacity: 0; transform: translateY(14px) scale(.98); } }
 dialog::backdrop { background: #1a1424b0; animation: mi-fade-in .3s ease; }
 dialog.closing::backdrop { animation: mi-fade-out .19s ease forwards; }
+dialog[data-sink] { pointer-events: none; }
+dialog[data-sink]::backdrop { animation: mi-fade-out .24s ease forwards !important; } /* 拽下去的时候，后面那层暗也跟着亮回来，别等关完了才一下子跳亮 */
 @keyframes mi-fade-in { from { opacity: 0; } }
 @keyframes mi-fade-out { to { opacity: 0; } }
 .grab { display: none; }

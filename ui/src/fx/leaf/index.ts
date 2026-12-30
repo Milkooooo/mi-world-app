@@ -42,7 +42,7 @@ function hear(m: Hear) {
     ok = false; if (job) close(job); w?.terminate(); box?.remove(); box = null; kept.length = 0; whole.clear(); for (const k of keepers.values()) k.forget(); w = ++tries < 4 ? undefined : null; for (const k of keepers.values()) k.soon(1200);
   } else if (m.k === 'lv') { try { localStorage.setItem(LV, String(m.lv)); } catch { /* 记不住就下次再量 */ } }
   else if (m.k === 'shown') { if (job?.n === m.n) { job.shown = true; for (const f of job.on.splice(0)) f(); } }
-  else if (m.k === 'over') { if (box && m.frames) { box.dataset.ms = m.ms.toFixed(1); box.dataset.gap = String(m.gap); box.dataset.frames = String(m.frames); } if (job?.n === m.n) close(job); }
+  else if (m.k === 'over') { if (m.frames) tries = 0; if (box && m.frames) { box.dataset.ms = m.ms.toFixed(1); box.dataset.gap = String(m.gap); box.dataset.frames = String(m.frames); } if (job?.n === m.n) close(job); }
 }
 /** 这一出演完了：画布收起来 */
 function close(j: Job) {

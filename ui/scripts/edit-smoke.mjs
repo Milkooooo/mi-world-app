@@ -1317,6 +1317,13 @@ if (link) {
 } else check('剧情也能一段一段翻', false, '没找到剧情入口');
 await back(); await until(() => !document.querySelector('dialog[open]'));
 
+/* 按住小横条往下拽：松手接着手指的快慢往下沉，后面那层暗跟着亮回来 */
+await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .turns'); await flat(); await settle(300);
+await page.evaluate(() => { const d = document.querySelector('dialog.record'); window.__sink = null; const way = []; addEventListener('pointermove', (e) => way.push([e.timeStamp, e.clientY]), true); const hand = () => { const z = way.at(-1), a = way.filter((q) => z[0] - q[0] <= 110)[0]; return z[0] > a[0] ? Math.round(((z[1] - a[1]) / (z[0] - a[0])) * 1000) : 0; }; new MutationObserver(() => { if (d.dataset.sink === undefined || window.__sink) return; const a = d.getAnimations().find((x) => x.effect.getKeyframes().length === 2 && /translateY/.test(x.effect.getKeyframes()[1].transform || '')); if (!a) return; const [k0, k1] = a.effect.getKeyframes().map((k) => parseFloat(/translateY\(([-\d.]+)/.exec(k.transform)[1])), t = a.effect.getTiming(), [x, y] = /\(([^)]+)/.exec(t.easing)[1].split(',').map(Number); window.__sink = { hand: hand(), from: k0, to: k1, speed: Math.round(((y / x) * (k1 - k0)) / (t.duration / 1000)), dim: getComputedStyle(d, '::backdrop').animationName }; }).observe(d, { attributes: true, attributeFilter: ['data-sink'] }); });
+{ const g = await center('dialog.record .grab'); await touch('touchStart', g.x, g.y); for (let i = 1; i <= 10; i++) { await touch('touchMove', g.x, g.y + i * 26); await settle(16); } await touch('touchEnd'); const gone = await until(() => !document.querySelector('dialog[open]')), k = await page.evaluate(() => window.__sink);
+check('拽下去关：不顿一下，接着手指往下沉，暗的那层一起亮回来', gone && !!k && k.from > 60 && k.to > 600 && k.hand > 0 && k.speed > k.hand * 0.4 && k.speed < k.hand * 1.3 && k.dim === 'mi-fade-out' && (await page.evaluate(() => { const d = document.querySelector('dialog.record'); return !d || (d.dataset.sink === undefined && !d.getAnimations().length); })), JSON.stringify(k)); }
+await page.click('.page.active [data-char="c01"]'); await page.waitForSelector('dialog.record[open] .turns'); check('拽下去关掉以后再打开，好好的在原位', (await flat()) !== false && (await page.evaluate(() => { const r = document.querySelector('dialog.record').getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) < 3; }))); await back(); await until(() => !document.querySelector('dialog[open]'));
+
 /* 动效调小、关掉：没有花样，照样翻得动 */
 check('关上时飘出来的东西，自己收干净', await until(() => !document.querySelector('.flight'), null, 2500), await page.evaluate(() => [...document.querySelectorAll('.flight')].map((x) => x.className).join()));
 for (const lv of ['soft', 'off']) {
